@@ -153,7 +153,21 @@ int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t byte
   `{"kind":"table","para_after":3,"y":120000,"h":24000,"label":"Table (3×2) — not editable in this version"}`.
   Shells MUST draw a visible, labelled placeholder box (and expose it to the a11y tree). No construct may become
   invisible.
+  **Clarification (v1.1, normative):** `blocks` is ONE flat top-level array, a sibling of `lines` — not nested per
+  page. Its `y`/`h` use the same stacked-canvas coordinates as `lines[].y`: absolute milli-points from the top of
+  page 1, where page `n` (0-based) starts at `n * page.h`, pages stacked without gaps. The top-level `"pages"`
+  (page count) and per-run `"advances"` the core already emits are part of the contract. Key order is not significant.
 - Manual page breaks (`w:br w:type="page"`) start a new page in layout.
+
+## nl_doc_boundary clarifications (v1.1, normative)
+
+- `byte_offset` must be a UTF-8 scalar boundary within the paragraph (`0..=len`), else `NL_E_RANGE`.
+- An offset strictly inside a grapheme cluster (on a scalar boundary) is valid: `PREV` returns that cluster's start
+  and `NEXT` its end. The same holds for `NL_BOUNDARY_WORD`: `PREV` returns the nearest word boundary `< offset`
+  (or the offset itself at paragraph start), and `NEXT` the nearest boundary `> offset` (or itself at the end).
+- For `NL_BOUNDARY_WORD`, the caret stops at both word starts and word ends (UAX #29 boundaries). Whether a
+  shell's Ctrl+Arrow skips whitespace runs is left to the shell, but it MUST be done by calling the function again,
+  never by inspecting the text.
 - Each line gets `"soft_break_after": true|false` (U+000B).
 
 ## Fidelity report v1.1
