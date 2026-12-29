@@ -1,0 +1,276 @@
+/// The document: blocks, transactions and undo. Every change is a block-range replacement whose
+/// inverse is the range it removed, so abort, undo and redo restore the exact earlier blocks.
+namespace nightlife.model
+
+pub struct Delta {
+    priv at: u64
+    priv new_len: u64
+    priv old: Vec<Block>
+}
+
+pub struct Step {
+    priv before: u64
+    priv after: u64
+    priv deltas: Vec<Delta>
+}
+
+pub struct Document {
+    priv blocks: Vec<Block>
+    /// Block index of each paragraph.
+    priv para_at: Vec<u64>
+    priv undo: Vec<Step>
+    priv redo: Vec<Step>
+    priv open: Option<Step>
+    /// Identity of the current committed content; `saved` is the one last opened or saved.
+    priv state: u64
+    priv saved: u64
+    priv next_state: u64
+}
+
+pub fn Document.new(move blocks: Vec<Block>) -> Document {
+    let d = Document {
+        blocks: move blocks, para_at: [], undo: [], redo: [], open: .None, state: 0, saved: 0, next_state: 1,
+    }
+    d.reindex()
+    d
+}
+
+priv fn Document.reindex(mut d: Document) {
+    d.para_at.clear()
+    for i in 0..d.blocks.len() {
+        if d.blocks[i] is .Para { .. } { d.para_at.push(i) }
+    }
+}
+
+pub fn Document.blocks(d: Document) -> [Block] { d.blocks.view_of() }
+pub fn Document.paragraph_count(d: Document) -> u64 { d.para_at.len() }
+pub fn Document.in_txn(d: Document) -> bool { d.open.is_some() }
+pub fn Document.undo_depth(d: Document) -> u64 { d.undo.len() }
+pub fn Document.redo_depth(d: Document) -> u64 { d.redo.len() }
+
+pub fn Document.is_dirty(d: Document) -> bool {
+    if d.open is .Some(step) && step.deltas.len() > 0 { return true }
+    d.state != d.saved
+}
+
+pub fn Document.mark_saved(mut d: Document) { d.saved = d.state }
+
+pub fn Document.paragraph(d: Document, para: u64) -> view Paragraph fails { EditError } {
+    if para >= d.para_at.len() { fail .NoParagraph }
+    match d.blocks[d.para_at[para]] {
+        .Para { p } => p,
+        .Opaque { .. } => fail .NoParagraph,
+    }
+}
+
+/// Swap `d`'s blocks `[delta.at, +new_len)` with `delta.old`; the result undoes exactly that.
+priv fn Document.apply(mut d: Document, move delta: Delta) -> Delta {
+    let Delta { at, new_len, old } = move delta
+    let put = old.len()
+    let taken: Vec<Block> = []
+    if put == new_len {
+        let i = at
+        for b in move old {
+            taken.push(d.blocks.replace(i, move b) ?? Block.Opaque { span: Span { start: 0, end: 0 } })
+            i += 1
+        }
+    } else {
+        let all = std.mem.take(mut d.blocks)
+        let next: Vec<Block> = Vec.with_capacity(all.len() + put - std.num.min(new_len, all.len() + put))
+        let i: u64 = 0
+        let fresh: Option<Vec<Block>> = .Some(move old)
+        for b in move all {
+            if i == at { drain_into(mut next, mut fresh) }
+            if i >= at && i < at + new_len { taken.push(move b) } else { next.push(move b) }
+            i += 1
+        }
+        drain_into(mut next, mut fresh)
+        d.blocks = move next
+        d.reindex()
+    }
+    Delta { at, new_len: put, old: move taken }
+}
+
+priv fn drain_into(mut out: Vec<Block>, mut from: Option<Vec<Block>>) {
+    let got = std.mem.replace(mut from, .None)
+    if move got is .Some(v) {
+        for b in move v { out.push(move b) }
+    }
+}
+
+/// Undo `deltas` newest first; the returned list redoes them the same way.
+priv fn Document.unwind(mut d: Document, move deltas: Vec<Delta>) -> Vec<Delta> {
+    let back: Vec<Delta> = []
+    while deltas.try_pop() is .Some(x) { back.push(d.apply(move x)) }
+    back
+}
+
+priv fn Document.replace(mut d: Document, at: u64, count: u64, move with: Vec<Block>) fails { EditError } {
+    if d.open.is_none() { fail .NoOpenTxn }
+    let inverse = d.apply(Delta { at, new_len: count, old: move with })
+    if d.open is .Some(_) {
+        let step = std.mem.replace(mut d.open, .None)
+        if move step is .Some(s) {
+            s.deltas.push(move inverse)
+            d.open = .Some(move s)
+        }
+    }
+}
+
+pub fn Document.begin(mut d: Document) fails { EditError } {
+    if d.open.is_some() { fail .TxnOpen }
+    d.open = .Some(Step { before: d.state, after: d.state, deltas: [] })
+}
+
+/// One commit is one undo step. A transaction that changed nothing leaves the history alone.
+pub fn Document.commit(mut d: Document) fails { EditError } {
+    let taken = std.mem.replace(mut d.open, .None)
+    let .Some(step) = move taken else { fail .NoOpenTxn }
+    if step.deltas.len() == 0 { return }
+    step.after = d.next_state
+    d.state = d.next_state
+    d.next_state += 1
+    d.redo.clear()
+    d.undo.push(move step)
+    if d.undo.len() > UNDO_DEPTH { let _ = d.undo.try_remove(0) }
+}
+
+pub fn Document.abort(mut d: Document) fails { EditError } {
+    let taken = std.mem.replace(mut d.open, .None)
+    let .Some(step) = move taken else { fail .NoOpenTxn }
+    let _ = d.unwind(move step.deltas)
+}
+
+pub fn Document.undo(mut d: Document) -> bool fails { EditError } {
+    if d.open.is_some() { fail .TxnOpen }
+    let top = d.undo.try_pop()
+    let .Some(step) = move top else { return false }
+    let Step { before, after, deltas } = move step
+    let back = d.unwind(move deltas)
+    d.state = before
+    d.redo.push(Step { before, after, deltas: move back })
+    true
+}
+
+pub fn Document.redo(mut d: Document) -> bool fails { EditError } {
+    if d.open.is_some() { fail .TxnOpen }
+    let top = d.redo.try_pop()
+    let .Some(step) = move top else { return false }
+    let Step { before, after, deltas } = move step
+    let back = d.unwind(move deltas)
+    d.state = after
+    d.undo.push(Step { before, after, deltas: move back })
+    true
+}
+
+/// First character XML 1.0 cannot carry (`\v` is our soft break and is written as markup).
+priv fn check_text(s: str) fails { EditError } {
+    let at: u64 = 0
+    while at < s.len() {
+        let dec = std.text.decode_char(s, at)
+        let c: u32 = dec.c
+        if (c < 0x20 && c != 0x09 && c != 0x0A && c != 0x0B && c != 0x0D) || c == 0xFFFE || c == 0xFFFF {
+            fail .BadChar { at }
+        }
+        at += dec.len
+    }
+}
+
+priv fn check_offset(p: Paragraph, off: u64) fails { EditError } {
+    if off > p.len() { fail .OutOfRange }
+    if !p.is_boundary(off) { fail .NotBoundary }
+}
+
+/// `\n`, `\r\n` and `\r` all start a new paragraph.
+pub fn Document.insert_text(mut d: Document, para: u64, off: u64, s: str) fails { EditError } {
+    if d.open.is_none() { fail .NoOpenTxn }
+    check_offset(d.paragraph(para)?, off)?
+    check_text(s)?
+    if s.len() == 0 { return }
+    let lines: Vec<str> = if s.contains("\r") { s.replace("\r\n", "\n").replace("\r", "\n").split("\n") } else { s.split("\n") }
+    let at = d.para_at[para]
+    let fresh: Vec<Block> = []
+    if lines.len() == 1 {
+        fresh.push(.Para { p: d.paragraph(para)?.inserted(off, lines[0]) })
+    } else {
+        let (head, tail) = d.paragraph(para)?.split(off)
+        let last = lines.len() - 1
+        let head_len = head.len()
+        for i in 0..last {
+            if i == 0 {
+                fresh.push(.Para { p: grown(head, head_len, lines[0]) })
+            } else {
+                // Middle paragraphs look like the first half with its content removed.
+                fresh.push(.Para { p: blank_like(tail).inserted(0, lines[i]) })
+            }
+        }
+        fresh.push(.Para { p: grown(tail, 0, lines[last]) })
+    }
+    d.replace(at, 1, move fresh)?
+}
+
+priv fn grown(p: Paragraph, off: u64, s: str) -> Paragraph {
+    if s.len() == 0 { p.clone() } else { p.inserted(off, s) }
+}
+
+priv fn blank_like(p: Paragraph) -> Paragraph {
+    let items: Vec<Inline> = []
+    if first_text(p.inlines) is .Some(i) { items.push(text_like(p.inlines[i], "")) }
+    let out = edited(p, move items)
+    out.attrs = ""
+    out.section = ""
+    out.lost_sections = 0
+    out
+}
+
+/// A paragraph break counts as one byte, so deleting past the end joins with the next paragraph.
+/// Unmodelled blocks between joined paragraphs are kept, right after the merged paragraph.
+pub fn Document.delete_text(mut d: Document, para: u64, off: u64, len: u64) fails { EditError } {
+    if d.open.is_none() { fail .NoOpenTxn }
+    check_offset(d.paragraph(para)?, off)?
+    if len == 0 { return }
+    let avail = d.paragraph(para)?.len() - off
+    let at = d.para_at[para]
+    if len <= avail {
+        check_offset(d.paragraph(para)?, off + len)?
+        let p = d.paragraph(para)?.removed(off, off + len)
+        d.replace(at, 1, [.Para { p }])?
+        return
+    }
+    // Find the paragraph and offset where the range ends.
+    let rem = len - avail
+    let last = para
+    let end: u64 = 0
+    loop {
+        last += 1
+        if last >= d.para_at.len() { fail .OutOfRange }
+        rem -= 1
+        let n = d.paragraph(last)?.len()
+        if rem <= n { end = rem; break }
+        rem -= n
+    }
+    check_offset(d.paragraph(last)?, end)?
+    let merged = d.paragraph(para)?.removed(off, off + avail)
+    for i in para + 1..=last {
+        let q = d.paragraph(i)?
+        let cut = if i == last { end } else { q.len() }
+        merged = merged.joined(q.removed(0, cut))
+    }
+    let stop = d.para_at[last]
+    let fresh: Vec<Block> = [.Para { p: move merged }]
+    for i in at + 1..stop {
+        if d.blocks[i] is .Opaque { span } { fresh.push(.Opaque { span }) }
+    }
+    d.replace(at, stop - at + 1, move fresh)?
+}
+
+pub fn Document.set_format(mut d: Document, para: u64, off: u64, len: u64, mask: u32, values: u32) fails { EditError } {
+    if d.open.is_none() { fail .NoOpenTxn }
+    if (mask & ~FORMAT_MASK) != 0 || (values & ~FORMAT_MASK) != 0 { fail .BadFormatBits }
+    check_offset(d.paragraph(para)?, off)?
+    if len > d.paragraph(para)?.len() - off { fail .OutOfRange }
+    check_offset(d.paragraph(para)?, off + len)?
+    let next = d.paragraph(para)?.formatted(off, off + len, mask, values)
+    let at = d.para_at[para]
+    if move next is .Some(p) { d.replace(at, 1, [.Para { p: move p }])? }
+}

@@ -1,0 +1,281 @@
+/// Pure edits on one paragraph. Offsets are bytes of the paragraph text and are checked by the caller.
+namespace nightlife.model
+
+priv fn text_like(it: Inline, move text: str) -> Inline {
+    match it {
+        .Text { props, attrs, fmt, .. } => .Text { text, props: props.clone(), attrs: attrs.clone(), fmt },
+        .Open { .. } | .Close { .. } | .Opaque { .. } => .Text { text, props: "", attrs: "", fmt: 0 },
+    }
+}
+
+/// Merge equal neighbours and drop empty text, keeping one empty text item when no other text is
+/// left so the formatting survives for the next insertion.
+priv fn tidy(move items: Vec<Inline>) -> Vec<Inline> {
+    let has_text = items.any({ it => if it is .Text { text, .. } { text.len() > 0 } else { false } })
+    let out: Vec<Inline> = []
+    let kept_empty = false
+    for it in move items {
+        if it is .Text { text, props, attrs, fmt } {
+            if text.len() == 0 {
+                if has_text || kept_empty { continue }
+                kept_empty = true
+            } else if out.len() > 0 {
+                let last = out.len() - 1
+                let same = if out[last] is .Text { props: p2, attrs: a2, fmt: f2, .. } {
+                    p2 == props && a2 == attrs && f2 == fmt
+                } else { false }
+                if same {
+                    let joined = if out[last] is .Text { text: t2, .. } { t2.clone() } else { "" }
+                    joined.push(text)
+                    let merged = text_like(it, move joined)
+                    out[last] = move merged
+                    continue
+                }
+            }
+        }
+        out.push(move it)
+    }
+    out
+}
+
+priv fn edited(p: Paragraph, move items: Vec<Inline>) -> Paragraph {
+    Paragraph {
+        inlines: tidy(move items),
+        props: p.props.clone(),
+        attrs: p.attrs.clone(),
+        section: p.section.clone(),
+        origin: .None,
+        lost_sections: p.lost_sections,
+    }
+}
+
+/// Where text typed at a boundary goes. Prefer the run on the left, then the one on the right, but
+/// do not extend a hyperlink or tracked insertion that ends or starts exactly there.
+@derive(Copy)
+priv enum Slot {
+    Inside { idx: u64, at: u64 }
+    NewAt { idx: u64, like: u64 }
+}
+
+priv fn find_slot(p: Paragraph, off: u64) -> Slot {
+    let pos: u64 = 0
+    let depth: u64 = 0
+    let outer: u64 = 0
+    let left: Option<(u64, u64)> = .None
+    let left_exit: Option<u64> = .None
+    let empty: Option<u64> = .None
+    let like: u64 = p.inlines.len()
+    for i in 0..p.inlines.len() {
+        match p.inlines[i] {
+            .Text { text, .. } => {
+                let n = text.len()
+                if n == 0 {
+                    if depth == 0 && empty.is_none() { empty = .Some(i) }
+                    like = i
+                } else {
+                    if pos < off && off < pos + n { return .Inside { idx: i, at: off - pos } }
+                    if pos + n == off {
+                        if depth == 0 { return .Inside { idx: i, at: n } }
+                        left = .Some((i, depth))
+                        left_exit = .None
+                    } else if pos == off {
+                        // First text to the right of the boundary.
+                        if depth == 0 { return .Inside { idx: i, at: 0 } }
+                        if left is .Some(l) {
+                            if left_exit is .Some(x) { return .NewAt { idx: x, like: l.0 } }
+                            return .Inside { idx: l.0, at: text_len(p.inlines[l.0]) }
+                        }
+                        return .NewAt { idx: outer, like: i }
+                    }
+                    pos += n
+                }
+            },
+            .Open { .. } => {
+                if depth == 0 { outer = i }
+                depth += 1
+            },
+            .Close { .. } => {
+                if depth > 0 { depth -= 1 }
+                if depth == 0 && left.is_some() && left_exit.is_none() { left_exit = .Some(i + 1) }
+            },
+            .Opaque { .. } => (),
+        }
+    }
+    if left is .Some(l) {
+        if left_exit is .Some(x) { return .NewAt { idx: x, like: l.0 } }
+        return .Inside { idx: l.0, at: text_len(p.inlines[l.0]) }
+    }
+    if empty is .Some(i) { return .Inside { idx: i, at: 0 } }
+    .NewAt { idx: p.inlines.len(), like }
+}
+
+priv fn text_len(it: Inline) -> u64 {
+    if it is .Text { text, .. } { text.len() } else { 0 }
+}
+
+pub fn Paragraph.inserted(p: Paragraph, off: u64, s: str) -> Paragraph {
+    let slot = find_slot(p, off)
+    let out: Vec<Inline> = []
+    for i in 0..=p.inlines.len() {
+        if slot is .NewAt { idx, like } && idx == i {
+            // Carry the visible formatting over but not the container's own run properties.
+            let fmt: u32 = if like < p.inlines.len() {
+                if p.inlines[like] is .Text { fmt: f, .. } { f } else { 0 }
+            } else { 0 }
+            out.push(.Text { text: s.clone(), props: "", attrs: "", fmt })
+        }
+        if i == p.inlines.len() { break }
+        let it = p.inlines[i]
+        if slot is .Inside { idx, at } && idx == i {
+            if it is .Text { text, .. } {
+                let t = text[..at].clone()
+                t.push(s)
+                t.push(text[at..])
+                out.push(text_like(it, move t))
+            }
+        } else {
+            out.push(it.clone())
+        }
+    }
+    edited(p, move out)
+}
+
+/// Remove the text bytes `[from, to)`. Zero-width items stay.
+pub fn Paragraph.removed(p: Paragraph, from: u64, to: u64) -> Paragraph {
+    let out: Vec<Inline> = []
+    let pos: u64 = 0
+    for it in p.inlines {
+        if it is .Text { text, .. } {
+            let end = pos + text.len()
+            if end <= from || pos >= to {
+                out.push(it.clone())
+            } else {
+                let t = ""
+                if from > pos { t.push(text[..from - pos]) }
+                if to < end { t.push(text[to - pos..]) }
+                out.push(text_like(it, move t))
+            }
+            pos = end
+        } else {
+            out.push(it.clone())
+        }
+    }
+    edited(p, move out)
+}
+
+/// Split at `off`. The second half ends where the original did, so it keeps the section break.
+pub fn Paragraph.split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
+    let left: Vec<Inline> = []
+    let right: Vec<Inline> = []
+    let stack: Vec<Inline> = []
+    let pos: u64 = 0
+    let going_right = off == 0
+    for it in p.inlines {
+        if going_right { right.push(it.clone()); continue }
+        match it {
+            .Text { text, .. } => {
+                let end = pos + text.len()
+                if end <= off && !(pos == off && text.len() > 0) {
+                    left.push(it.clone())
+                } else {
+                    if pos < off { left.push(text_like(it, text[..off - pos].clone())) }
+                    going_right = true
+                    reopen(mut left, mut right, stack)
+                    right.push(text_like(it, text[off - pos..].clone()))
+                }
+                pos = end
+            },
+            .Open { .. } => {
+                if pos == off {
+                    going_right = true
+                    reopen(mut left, mut right, stack)
+                    right.push(it.clone())
+                } else {
+                    left.push(it.clone())
+                    stack.push(it.clone())
+                }
+            },
+            .Close { .. } => {
+                left.push(it.clone())
+                let _ = stack.try_pop()
+            },
+            .Opaque { .. } => left.push(it.clone()),
+        }
+    }
+    // Keep typing formatting on whichever side ended up without text.
+    let donor_l = last_text(left)
+    if donor_l.is_none() && first_text(p.inlines) is .Some(i) { left.push(text_like(p.inlines[i], "")) }
+    if first_text(right).is_none() && last_text(p.inlines) is .Some(i) { right.push(text_like(p.inlines[i], "")) }
+    let a = edited(p, move left)
+    a.section = ""
+    let b = edited(p, move right)
+    b.attrs = ""
+    b.lost_sections = 0
+    (move a, move b)
+}
+
+priv fn reopen(mut left: Vec<Inline>, mut right: Vec<Inline>, stack: Vec<Inline>) {
+    let i = stack.len()
+    while i > 0 {
+        i -= 1
+        if stack[i] is .Open { close, splits, .. } && splits { left.push(.Close { raw: close.clone() }) }
+    }
+    for it in stack {
+        if it is .Open { splits, .. } && splits { right.push(it.clone()) }
+    }
+}
+
+priv fn first_text(items: Vec<Inline>) -> Option<u64> {
+    items.find_index({ it => it is .Text { .. } })
+}
+
+priv fn last_text(items: Vec<Inline>) -> Option<u64> {
+    let i = items.len()
+    while i > 0 {
+        i -= 1
+        if items[i] is .Text { .. } { return .Some(i) }
+    }
+    .None
+}
+
+/// Append `next` to `p`. `p`'s paragraph properties win; the section break that ends later wins, and
+/// a second one is counted as lost.
+pub fn Paragraph.joined(p: Paragraph, next: Paragraph) -> Paragraph {
+    let items = p.inlines.clone()
+    for it in next.inlines { items.push(it.clone()) }
+    let out = edited(p, move items)
+    out.lost_sections += next.lost_sections
+    if next.section.len() > 0 {
+        if p.section.len() > 0 { out.lost_sections += 1 }
+        out.section = next.section.clone()
+    }
+    out
+}
+
+/// `.None` when nothing would change.
+pub fn Paragraph.formatted(p: Paragraph, from: u64, to: u64, mask: u32, values: u32) -> Option<Paragraph> {
+    let out: Vec<Inline> = []
+    let pos: u64 = 0
+    let changed = false
+    for it in p.inlines {
+        if it is .Text { text, props, attrs, fmt } {
+            let end = pos + text.len()
+            let want = (fmt & ~mask) | (values & mask)
+            let a = std.num.max(from, pos)
+            let b = std.num.min(to, end)
+            if a >= b || want == fmt {
+                out.push(it.clone())
+            } else {
+                changed = true
+                if a > pos { out.push(text_like(it, text[..a - pos].clone())) }
+                out.push(.Text { text: text[a - pos..b - pos].clone(), props: props.clone(), attrs: attrs.clone(), fmt: want })
+                if b < end { out.push(text_like(it, text[b - pos..].clone())) }
+            }
+            pos = end
+        } else {
+            out.push(it.clone())
+        }
+    }
+    if !changed { return .None }
+    .Some(edited(p, move out))
+}

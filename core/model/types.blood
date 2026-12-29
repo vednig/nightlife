@@ -1,0 +1,96 @@
+/// Format-agnostic document model. Strings named `raw`, `props`, `attrs` and `section` belong to the
+/// codec that read the file: the model carries and copies them but never looks inside.
+namespace nightlife.model
+
+pub const BOLD: u32 = 1
+pub const ITALIC: u32 = 2
+pub const UNDERLINE: u32 = 4
+pub const FORMAT_MASK: u32 = 7
+pub const UNDO_DEPTH: u64 = 100
+
+/// Soft line break inside a paragraph (`\n` always means "new paragraph" at the ABI).
+pub const LINE_BREAK: u8 = 11
+
+/// A byte range of the source part a block was read from.
+@derive(Copy, Eq, Show)
+pub struct Span {
+    pub start: u64
+    pub end: u64
+}
+
+/// One item of a paragraph. Only `Text` has a length; everything else is a zero-width anchor that
+/// editing moves along with the text around it and never deletes.
+@derive(Eq)
+pub enum Inline {
+    Text { text: str, props: str, attrs: str, fmt: u32 }
+    /// Start of a container (hyperlink, tracked insertion, ...). `close` is the matching end markup.
+    /// `splits`: splitting the paragraph inside it closes it in the first half and reopens it in the
+    /// second; otherwise the container just spans both paragraphs (complex fields).
+    Open { raw: str, close: str, splits: bool }
+    Close { raw: str }
+    Opaque { raw: str }
+}
+
+@derive(Eq)
+pub struct Paragraph {
+    pub inlines: Vec<Inline>
+    pub props: str = ""
+    pub attrs: str = ""
+    /// Raw section break carried by this paragraph, or empty.
+    pub section: str = ""
+    /// Verbatim source range while the paragraph is unedited; `.None` after any edit.
+    pub origin: Option<Span> = .None
+    /// Section breaks that joining paragraphs forced us to drop (reported as content loss).
+    pub lost_sections: u64 = 0
+}
+
+@derive(Eq)
+pub enum Block {
+    Para { p: Paragraph }
+    /// Not modelled: written back verbatim from the source range.
+    Opaque { span: Span }
+}
+
+@derive(Copy, Eq, Show)
+pub enum EditError {
+    NoParagraph
+    OutOfRange
+    NotBoundary
+    NoOpenTxn
+    TxnOpen
+    BadFormatBits
+    /// Text holds a character XML 1.0 cannot store; `at` is its byte offset.
+    BadChar { at: u64 }
+}
+
+pub fn Paragraph.empty() -> Paragraph {
+    Paragraph { inlines: [Inline.Text { text: "", props: "", attrs: "", fmt: 0 }] }
+}
+
+pub fn Paragraph.len(p: Paragraph) -> u64 {
+    let n: u64 = 0
+    for it in p.inlines {
+        if it is .Text { text, .. } { n += text.len() }
+    }
+    n
+}
+
+pub fn Paragraph.text(p: Paragraph) -> str {
+    let out = ""
+    for it in p.inlines {
+        if it is .Text { text, .. } { out.push(text) }
+    }
+    out
+}
+
+/// Is `off` a UTF-8 boundary of the paragraph text? (Offsets past the end are not.)
+pub fn Paragraph.is_boundary(p: Paragraph, off: u64) -> bool {
+    let at: u64 = 0
+    for it in p.inlines {
+        if it is .Text { text, .. } {
+            if off <= at + text.len() { return text.is_char_boundary(off - at) }
+            at += text.len()
+        }
+    }
+    off == at
+}

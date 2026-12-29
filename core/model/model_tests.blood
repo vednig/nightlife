@@ -1,0 +1,289 @@
+namespace nightlife.model
+
+priv fn t(text: str, fmt: u32) -> Inline { .Text { text: text.clone(), props: "", attrs: "", fmt } }
+priv fn mark(name: str) -> Inline { .Opaque { raw: name.clone() } }
+priv fn link_open() -> Inline { .Open { raw: "<L>", close: "</L>", splits: true } }
+priv fn link_close() -> Inline { .Close { raw: "</L>" } }
+
+priv fn doc_of(move paras: Vec<Vec<Inline>>) -> Document {
+    let blocks: Vec<Block> = []
+    let i: u64 = 0
+    for items in move paras {
+        blocks.push(.Para { p: Paragraph { inlines: move items, attrs: " id=\"$i\"", origin: .Some(Span { start: i, end: i + 1 }) } })
+        i += 1
+    }
+    Document.new(move blocks)
+}
+
+/// Paragraph texts joined with `\n`.
+priv fn flat(d: Document) -> str {
+    let parts: Vec<str> = []
+    for i in 0..d.paragraph_count() {
+        let s = try { d.paragraph(i)?.text() } catch { _ => "<error>" }
+        parts.push(move s)
+    }
+    std.text.join(parts, "\n")
+}
+
+/// Flattened markup of one paragraph, to see where anchors ended up.
+priv fn shape(p: Paragraph) -> str {
+    let out = ""
+    for it in p.inlines {
+        match it {
+            .Text { text, fmt, .. } => { out.push("[$fmt:$text]") },
+            .Open { raw, .. } => out.push(raw),
+            .Close { raw } => out.push(raw),
+            .Opaque { raw } => out.push(raw),
+        }
+    }
+    out
+}
+
+test "insert, delete and format inside one paragraph" {
+    let d = doc_of([[t("hello world", 0)]])
+    d.begin()?
+    d.insert_text(0, 5, ",")?
+    d.set_format(0, 0, 5, BOLD, BOLD)?
+    d.delete_text(0, 6, 1)?
+    d.commit()?
+    assert flat(d) == "hello,world"
+    assert shape(d.paragraph(0)?) == "[1:hello][0:,world]"
+    assert d.paragraph(0)?.origin.is_none()
+}
+
+test "newlines split and deleting past the end joins" {
+    let d = doc_of([[t("onetwo", 0)], [t("three", 2)]])
+    d.begin()?
+    d.insert_text(0, 3, "\r\nX\n")?
+    assert flat(d) == "one\nX\ntwo\nthree"
+    d.delete_text(2, 3, 1)?
+    assert flat(d) == "one\nX\ntwothree"
+    d.delete_text(0, 1, 6)?
+    assert flat(d) == "owothree"
+    d.commit()?
+    assert d.undo()?
+    assert flat(d) == "onetwo\nthree"
+}
+
+test "edits never drop anchors and links do not swallow text typed after them" {
+    let d = doc_of([[t("see ", 0), link_open(), t("site", 4), link_close(), mark("<img>"), t(" end", 0)]])
+    d.begin()?
+    d.insert_text(0, 8, "!")?
+    assert shape(d.paragraph(0)?) == "[0:see ]<L>[4:site]</L><img>[0:! end]"
+    d.insert_text(0, 6, "\n")?
+    assert shape(d.paragraph(0)?) == "[0:see ]<L>[4:si]</L>"
+    assert shape(d.paragraph(1)?) == "<L>[4:te]</L><img>[0:! end]"
+    d.delete_text(1, 0, 7)?
+    assert shape(d.paragraph(1)?) == "<L>[4:]</L><img>"
+    d.insert_text(1, 0, "z")?
+    assert shape(d.paragraph(1)?) == "<L></L><img>[4:z]"
+    d.abort()?
+    assert shape(d.paragraph(0)?) == "[0:see ]<L>[4:site]</L><img>[0: end]"
+    assert d.paragraph(0)?.origin.is_some()
+}
+
+test "text typed after a trailing link leaves the link" {
+    let d = doc_of([[link_open(), t("site", 4), link_close()]])
+    d.begin()?
+    d.insert_text(0, 4, "x")?
+    assert shape(d.paragraph(0)?) == "<L>[4:site]</L>[4:x]"
+    d.insert_text(0, 0, "y")?
+    assert shape(d.paragraph(0)?) == "[4:y]<L>[4:site]</L>[4:x]"
+}
+
+test "opaque blocks survive a join across them" {
+    let blocks: Vec<Block> = [
+        .Para { p: Paragraph { inlines: [t("a", 0)] } },
+        .Opaque { span: Span { start: 5, end: 9 } },
+        .Para { p: Paragraph { inlines: [t("b", 0)] } },
+    ]
+    let d = Document.new(move blocks)
+    d.begin()?
+    d.delete_text(0, 1, 1)?
+    d.commit()?
+    assert flat(d) == "ab"
+    assert d.blocks().len() == 2
+    assert d.blocks()[1] == Block.Opaque { span: Span { start: 5, end: 9 } }
+}
+
+test "section breaks: kept on split, second one counted on join" {
+    let d = Document.new([
+        .Para { p: Paragraph { inlines: [t("ab", 0)], section: "<s1>" } },
+        .Para { p: Paragraph { inlines: [t("c", 0)], section: "<s2>" } },
+    ])
+    d.begin()?
+    d.insert_text(0, 1, "\n")?
+    assert d.paragraph(0)?.section == "" && d.paragraph(1)?.section == "<s1>"
+    d.delete_text(0, 1, 1)?
+    assert d.paragraph(0)?.section == "<s1>" && d.paragraph(0)?.lost_sections == 0
+    d.delete_text(0, 2, 1)?
+    assert d.paragraph(0)?.section == "<s2>" && d.paragraph(0)?.lost_sections == 1
+    d.commit()?
+    assert d.undo()?
+    assert d.paragraph(0)?.lost_sections == 0
+}
+
+priv fn code_of(r: Result<(), EditError>) -> str {
+    match r { .Ok(_) => "ok", .Err(e) => "$e" }
+}
+
+test "errors leave the document alone" {
+    let d = doc_of([[t("héllo", 0)]])
+    assert code_of(try d.insert_text(0, 0, "x")) == "EditError.NoOpenTxn"
+    assert code_of(try d.commit()) == "EditError.NoOpenTxn"
+    assert code_of(try d.abort()) == "EditError.NoOpenTxn"
+    d.begin()?
+    assert code_of(try d.begin()) == "EditError.TxnOpen"
+    assert code_of(try d.insert_text(0, 2, "x")) == "EditError.NotBoundary"
+    assert code_of(try d.insert_text(0, 7, "x")) == "EditError.OutOfRange"
+    assert code_of(try d.insert_text(1, 0, "x")) == "EditError.NoParagraph"
+    assert code_of(try d.delete_text(0, 1, 1)) == "EditError.NotBoundary"
+    assert code_of(try d.delete_text(0, 0, 7)) == "EditError.OutOfRange"
+    assert code_of(try d.delete_text(0, 0, std.u64.MAX)) == "EditError.OutOfRange"
+    assert code_of(try d.set_format(0, 0, std.u64.MAX, 1, 1)) == "EditError.OutOfRange"
+    assert code_of(try d.set_format(0, 0, 1, 8, 0)) == "EditError.BadFormatBits"
+    assert !d.is_dirty()
+    d.commit()?
+    assert d.undo_depth() == 0
+    assert flat(d) == "héllo"
+}
+
+test "control characters are refused, not dropped" {
+    let d = doc_of([[t("", 0)]])
+    d.begin()?
+    let bad = std.text.from_utf8_slice(b"ab\x01")?
+    let got = try d.insert_text(0, 0, bad)
+    assert got == Result<(), EditError>.Err(.BadChar { at: 2 })
+}
+
+test "undo keeps exactly 100 steps and dirty follows the saved state" {
+    let d = doc_of([[t("", 0)]])
+    for i in 0..130 {
+        d.begin()?
+        d.insert_text(0, i, "x")?
+        d.commit()?
+        if i == 99 { d.mark_saved() }
+    }
+    assert d.undo_depth() == UNDO_DEPTH
+    assert d.is_dirty()
+    for _ in 0..30 { assert d.undo()? }
+    assert !d.is_dirty()
+    for _ in 0..70 { assert d.undo()? }
+    assert !(d.undo()?)
+    assert d.paragraph(0)?.len() == 30
+    for _ in 0..100 { assert d.redo()? }
+    assert !(d.redo()?)
+    assert d.paragraph(0)?.len() == 130
+    assert d.undo()?
+    d.begin()?
+    d.insert_text(0, 0, "y")?
+    d.commit()?
+    assert d.redo_depth() == 0
+}
+
+// Random edits against a plain-string oracle.
+
+const PIECES: [str; 8] = ["a", "é", "漢字", "🙂", " ", "x\ny", "\n", "word "]
+
+priv fn boundary_near(s: str, at: u64) -> u64 { s.floor_char_boundary(at) }
+
+/// (paragraph, offset in it) of byte `at` of the flat text.
+priv fn locate(s: str, at: u64) -> (u64, u64) {
+    let para: u64 = 0
+    let start: u64 = 0
+    for i in 0..at {
+        if s.byte(i) == '\n' { para += 1; start = i + 1 }
+    }
+    (para, at - start)
+}
+
+priv fn anchors(d: Document) -> u64 {
+    let n: u64 = 0
+    for b in d.blocks() {
+        match b {
+            .Opaque { .. } => { n += 1 },
+            .Para { p } => { n += p.inlines.count({ it => it is .Opaque { .. } }) },
+        }
+    }
+    n
+}
+
+priv fn balanced(d: Document) -> bool {
+    for b in d.blocks() {
+        if b is .Para { p } {
+            let depth: u64 = 0
+            for it in p.inlines {
+                if it is .Open { .. } { depth += 1 }
+                if it is .Close { .. } {
+                    if depth == 0 { return false }
+                    depth -= 1
+                }
+            }
+            if depth != 0 { return false }
+        }
+    }
+    true
+}
+
+test "random edits match a string oracle, and undo-all restores the original exactly" (seed: u64) {
+    verify.property(seed: seed + 1, trials: 60) { mut tape =>
+        let d = Document.new([
+            .Para { p: Paragraph { inlines: [t("alpha ", 0), mark("<m1>"), link_open(), t("bétа", 4), link_close(), t(" tail", 1)], origin: .Some(Span { start: 0, end: 9 }) } },
+            .Opaque { span: Span { start: 9, end: 20 } },
+            .Para { p: Paragraph { inlines: [mark("<m2>")], origin: .Some(Span { start: 20, end: 29 }) } },
+            .Para { p: Paragraph { inlines: [t("漢字🙂", 2)], section: "<s>", origin: .Some(Span { start: 29, end: 40 }) } },
+        ])
+        let original = d.blocks.clone()
+        let want = flat(d)
+        let good = true
+        let steps: u64 = 0
+        for _ in 0..tape.pick(25) {
+            let before = d.blocks.clone()
+            let before_text = want.clone()
+            let ok = try {
+                d.begin()?
+                for _ in 0..tape.pick(4) {
+                    let at = boundary_near(want, tape.pick(want.len() + 1))
+                    let (para, off) = locate(want, at)
+                    let kind = tape.pick(3)
+                    if kind == 0 {
+                        let s = PIECES[tape.pick(8)]
+                        d.insert_text(para, off, s)?
+                        let w = want[..at].clone()
+                        w.push(s)
+                        w.push(want[at..])
+                        want = move w
+                    } else {
+                        let end = boundary_near(want, at + tape.pick(want.len() - at + 1))
+                        if kind == 1 {
+                            d.delete_text(para, off, end - at)?
+                            let w = want[..at].clone()
+                            w.push(want[end..])
+                            want = move w
+                        } else {
+                            let room = d.paragraph(para)?.len() - off
+                            if end - at <= room {
+                                d.set_format(para, off, end - at, tape.pick(8).to_u32(), tape.pick(8).to_u32())?
+                            }
+                        }
+                    }
+                }
+                true
+            } catch { _ => false }
+            good = good && ok && flat(d) == want && balanced(d) && anchors(d) == 3
+            if tape.pick(3) == 0 {
+                good = good && (try d.abort()).is_ok() && d.blocks == before
+                want = move before_text
+            } else {
+                let had = d.undo_depth()
+                good = good && (try d.commit()).is_ok()
+                if d.undo_depth() > had { steps += 1 }
+            }
+        }
+        let final_blocks = d.blocks.clone()
+        for _ in 0..steps { good = good && (d.undo() ?? false) }
+        good = good && d.blocks == original && !d.is_dirty()
+        for _ in 0..steps { good = good && (d.redo() ?? false) }
+        good && d.blocks == final_blocks
+    }
+}
