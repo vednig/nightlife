@@ -48,6 +48,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         private set
     var commands = CommandRegistry.EMPTY
         private set
+    /** The page zoom, a view preference that outlives the view. */
+    var zoom = 1f
+    /**
+     * Hands a newly opened document to the page at once. Waiting for recomposition would leave the
+     * view on a closed document for a frame, and input arriving then would be lost.
+     */
+    var onSessionInstalled: ((EditorSession) -> Unit)? = null
 
     /** Bumped on every editor change so Compose re-reads selection and dirty state. */
     var tick by mutableLongStateOf(0L)
@@ -239,6 +246,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         old?.removeListener(listener)
         next.addListener(listener)
         session = next
+        onSessionInstalled?.invoke(next)
         report = fidelity
         bannerDismissed = false
         fileUri = uri

@@ -12,11 +12,13 @@ import android.text.InputType
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.Log
+import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
@@ -32,6 +34,7 @@ import org.nightlife.nightword.bridge.NightlifeError
 import org.nightlife.nightword.editor.DisplayList
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.Pos
+import kotlin.math.abs
 
 /**
  * The page canvas: draws the core's display list with Android text and 2D, and turns touch, mouse,
@@ -47,6 +50,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             field = value
             value?.addListener(this)
             scrollPx = 0f
+            viewport.goHome()
             lastText = value?.index?.text ?: ""
             updateMetrics()
             inputManager.restartInput(this)
@@ -69,12 +73,33 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     private val inputManager = context.getSystemService(InputMethodManager::class.java)
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
 
-    /** Pixels per milli-point, and the pixel position of the page's left edge. */
-    private var scale = 1f
-    private var originX = 0f
-    private var panX = 0f
+    /** Zoom and horizontal position; vertical scrolling is kept here. */
+    private val viewport = PageViewport()
     private var scrollPx = 0f
     private val topGap = 12f * density
+
+    /** Pixels per milli-point, and the window x of the page's left edge. */
+    private val scale: Float get() = viewport.scale
+    private val originX: Float get() = viewport.originX
+
+    val pageScale: Float get() = scale
+    val pageLeft: Float get() = originX
+    var onZoomChanged: (Float) -> Unit = {}
+
+    /** 1 is the readable size. */
+    var zoom: Float
+        get() = viewport.zoom
+        set(value) {
+            if (value == viewport.zoom) return
+            viewport.restoreZoom(value)
+            updateMetrics()
+        }
+
+    private var scrollAxis = 0
+    private var flingPans = false
+    private var pinched = false
+    private var pinchX = 0f
+    private var pinchY = 0f
 
     private val scroller = OverScroller(context)
     private var caretVisible = true
@@ -91,6 +116,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     }
 
     init {
+        setViewportWindow()
         id = R.id.document_view
         isFocusable = true
         isFocusableInTouchMode = true
@@ -114,36 +140,56 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         updateMetrics()
-        if (w == oldw && h < oldh) post { scrollToCaret() }
+        // The keyboard opening or a rotation must not leave the caret outside the window.
+        if (oldh != 0 && (w != oldw || h < oldh)) post { scrollToCaret() }
     }
 
-    /**
-     * The page is always the document's own width; fitting it to the window is zoom, done here. A
-     * window narrower than the text column shows the column and crops the margins. Larger text zooms
-     * further and the page then pans sideways.
-     */
+    private fun setViewportWindow() {
+        // 16 sp as the platform resolves it, so the system's text size setting is followed.
+        val body = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, resources.displayMetrics)
+        viewport.setWindow(width, 8 * density, 48 * density, body)
+    }
+
+    /** The page is always laid out at the document's own width; how big it is drawn is decided here. */
     private fun updateMetrics() {
         val list = session?.geometry?.list ?: return
         if (width == 0) return
-        val fontScale = resources.configuration.fontScale.coerceIn(1f, 2f)
-        val column = (list.pageWidth - list.margin - list.marginRight).coerceAtLeast(1)
-        val fit = (width - 16 * density) / column
-        scale = minOf(BASE_DP_PER_POINT * density / 1000f, fit) * fontScale
-        placePage()
+        setViewportWindow()
+        viewport.setPage(list.pageWidth, list.margin, list.marginRight)
         clampScroll()
         invalidate()
     }
 
-    private fun placePage() {
-        val list = session?.geometry?.list ?: return
-        val column = (list.pageWidth - list.margin - list.marginRight) * scale
-        val gutter = 8 * density
-        panX = panX.coerceIn(0f, maxOf(0f, column + 2 * gutter - width))
-        originX = if (column + 2 * gutter <= width + 0.5f) {
-            (width - column) / 2f - list.margin * scale
-        } else {
-            gutter - list.margin * scale - panX
-        }
+    // ---- zoom ----
+
+    fun zoomIn() = zoomAround(ZOOM_STEP, width / 2f, height / 2f)
+
+    fun zoomOut() = zoomAround(1 / ZOOM_STEP, width / 2f, height / 2f)
+
+    /** The whole page across the window, margins included. */
+    fun fitPage() = zoomAround(viewport.fitFactor, width / 2f, height / 2f)
+
+    fun resetZoom() {
+        val before = scale
+        val docY = scrollPx + height / 2f - topGap
+        viewport.resetZoom()
+        scrollPx = docY * (scale / before) + topGap - height / 2f
+        zoomChanged()
+    }
+
+    private fun zoomAround(factor: Float, focusX: Float, focusY: Float) {
+        val docY = scrollPx + focusY - topGap
+        val ratio = viewport.zoomBy(factor, focusX)
+        if (ratio == 1f) return
+        scrollPx = docY * ratio + topGap - focusY
+        zoomChanged()
+    }
+
+    private fun zoomChanged() {
+        scroller.forceFinished(true)
+        clampScroll()
+        onZoomChanged(viewport.zoom)
+        invalidate()
     }
 
     private val contentHeight: Float
@@ -324,10 +370,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         val bottom = top + caret.height * scale
         if (top - scrollPx < 0) scrollPx = top - topGap
         else if (bottom - scrollPx > height) scrollPx = bottom - height + topGap
-        val x = px(caret.x)
-        val gutter = 8 * density
-        if (x < gutter) panX -= gutter - x else if (x > width - gutter) panX += x - (width - gutter)
-        placePage()
+        viewport.follow(caret.x)
         clampScroll()
         invalidate()
     }
@@ -360,6 +403,8 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
             scroller.forceFinished(true)
+            scrollAxis = 0
+            pinched = false
             return true
         }
 
@@ -386,23 +431,65 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
-            scrollPx += distanceY
-            panX += distanceX
-            placePage()
+            if (pinch.isInProgress || e2.pointerCount > 1) return true
+            // A mostly vertical drag must not drift sideways, and the other way round.
+            if (scrollAxis == 0) {
+                scrollAxis = when {
+                    abs(distanceY) > 2 * abs(distanceX) -> AXIS_VERTICAL
+                    abs(distanceX) > 2 * abs(distanceY) -> AXIS_HORIZONTAL
+                    else -> AXIS_VERTICAL or AXIS_HORIZONTAL
+                }
+            }
+            if (scrollAxis and AXIS_VERTICAL != 0) scrollPx += distanceY
+            if (scrollAxis and AXIS_HORIZONTAL != 0) viewport.panBy(distanceX)
             clampScroll()
             invalidate()
             return true
         }
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-            scroller.fling(0, scrollPx.toInt(), 0, -velocityY.toInt(), 0, 0, 0, maxOf(0, (contentHeight - height).toInt()))
+            if (pinched) return true
+            flingPans = scrollAxis and AXIS_HORIZONTAL != 0
+            scroller.fling(
+                viewport.panPosition, scrollPx.toInt(),
+                if (flingPans) -velocityX.toInt() else 0,
+                if (scrollAxis and AXIS_VERTICAL != 0) -velocityY.toInt() else 0,
+                0, viewport.panRange, 0, maxOf(0, (contentHeight - height).toInt()),
+            )
             postInvalidateOnAnimation()
             return true
         }
     })
 
+    private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+            pinched = true
+            dragAnchor = null
+            scroller.forceFinished(true)
+            pinchX = detector.focusX
+            pinchY = detector.focusY
+            return true
+        }
+
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            // Two fingers that move together drag the page while they zoom it.
+            viewport.panBy(pinchX - detector.focusX)
+            scrollPx += pinchY - detector.focusY
+            pinchX = detector.focusX
+            pinchY = detector.focusY
+            zoomAround(detector.scaleFactor, detector.focusX, detector.focusY)
+            clampScroll()
+            invalidate()
+            return true
+        }
+    }).apply {
+        // Double-tap-and-drag would fight double tap to select a word.
+        isQuickScaleEnabled = false
+    }
+
     override fun computeScroll() {
         if (scroller.computeScrollOffset()) {
+            if (flingPans) viewport.panTo(scroller.currX.toFloat())
             scrollPx = scroller.currY.toFloat()
             syncViewport()
             postInvalidateOnAnimation()
@@ -412,6 +499,8 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) return onMouse(event)
+        pinch.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) dragAnchor = null
         val anchor = dragAnchor
         if (anchor != null) {
             when (event.actionMasked) {
@@ -441,7 +530,18 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_SCROLL && event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
-            scrollPx -= event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 48 * density
+            val vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            var horizontal = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+            if (event.metaState and KeyEvent.META_CTRL_ON != 0) {
+                if (vertical != 0f) zoomAround(if (vertical > 0) ZOOM_STEP else 1 / ZOOM_STEP, event.x, event.y)
+                return true
+            }
+            if (event.metaState and KeyEvent.META_SHIFT_ON != 0 && horizontal == 0f) {
+                horizontal = -vertical
+            } else {
+                scrollPx -= vertical * 48 * density
+            }
+            viewport.panBy(horizontal * 48 * density)
             clampScroll()
             invalidate()
             return true
@@ -733,7 +833,9 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH,
         )
         /** One typographic point drawn as 4/3 dp, the usual 100% document zoom. */
-        const val BASE_DP_PER_POINT = 4f / 3f
+        const val ZOOM_STEP = 1.25f
+        const val AXIS_VERTICAL = 1
+        const val AXIS_HORIZONTAL = 2
 
         val CUSTOM_ACTIONS = listOf(
             R.id.a11y_bold to R.string.action_bold,

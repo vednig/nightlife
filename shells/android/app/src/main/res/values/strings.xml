@@ -19,6 +19,10 @@
     <string name="file_save">Save</string>
     <string name="file_save_as">Save As</string>
     <string name="file_info">Info</string>
+    <string name="zoom_in">Zoom in</string>
+    <string name="zoom_out">Zoom out</string>
+    <string name="zoom_fit_page">Fit page width</string>
+    <string name="zoom_reset">Reset zoom</string>
 
     <string name="info_name">Name</string>
     <string name="info_paragraphs">Paragraphs</string>

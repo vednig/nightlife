@@ -6,6 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -37,6 +39,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,7 +77,17 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
     val tablet = LocalConfiguration.current.screenWidthDp >= TABLET_WIDTH_DP
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val view = remember { DocumentView(context).apply { onError = vm::showError } }
+    val view = remember {
+        DocumentView(context).apply {
+            onError = vm::showError
+            zoom = vm.zoom
+            onZoomChanged = { vm.zoom = it }
+        }
+    }
+    DisposableEffect(view) {
+        vm.onSessionInstalled = { view.session = it }
+        onDispose { vm.onSessionInstalled = null }
+    }
     val snackbar = remember { SnackbarHostState() }
 
     FilePickers(vm)
@@ -130,7 +143,7 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
     }
 
     if (sheetOpen) {
-        FileSheet(vm) {
+        FileSheet(vm, view) {
             sheetOpen = false
             view.requestFocus()
         }
@@ -299,7 +312,7 @@ private fun FidelityBanner(vm: EditorViewModel, onDetails: () -> Unit) {
 /** Backstage-lite: New, Open, Save, Save As and Info. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FileSheet(vm: EditorViewModel, onDismiss: () -> Unit) {
+private fun FileSheet(vm: EditorViewModel, page: DocumentView, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var info by rememberSaveable { mutableStateOf(!vm.bannerDismissed && vm.report.unsupported.isNotEmpty()) }
     LaunchedEffect(Unit) { vm.refreshReport() }
@@ -317,11 +330,27 @@ private fun FileSheet(vm: EditorViewModel, onDismiss: () -> Unit) {
                 vm.commands.shortcut(CommandRegistry.SAVE), "sheet_save", run { vm.requestSave() })
             SheetItem(R.drawable.ic_fluent_save_edit_20_regular, stringResource(R.string.file_save_as),
                 vm.commands.shortcut(CommandRegistry.SAVE_AS), "save_as", run { vm.requestSaveAs() })
+            ZoomRow(page, ::run)
             SheetItem(R.drawable.ic_fluent_info_20_regular, stringResource(R.string.file_info), null, "info") {
                 info = !info
             }
             if (info) InfoPanel(vm)
         }
+    }
+}
+
+/** Zoom without a pinch, for one pointer, a keyboard or a screen reader. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ZoomRow(page: DocumentView, run: (() -> Unit) -> () -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.Center) {
+        @Composable
+        fun button(label: Int, tag: String, action: () -> Unit) =
+            TextButton(onClick = run(action), modifier = Modifier.focusRing().testTag(tag)) { Text(stringResource(label)) }
+        button(R.string.zoom_in, "zoom_in") { page.zoomIn() }
+        button(R.string.zoom_out, "zoom_out") { page.zoomOut() }
+        button(R.string.zoom_fit_page, "zoom_fit") { page.fitPage() }
+        button(R.string.zoom_reset, "zoom_reset") { page.resetZoom() }
     }
 }
 
