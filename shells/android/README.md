@@ -25,23 +25,39 @@ On a device or arm64 emulator: `./gradlew connectedDebugAndroidTest`.
 On the host JVM (JNI layer and editor logic on macOS, **not Android evidence**):
 `testsupport/host_tests.sh fake` or `testsupport/host_tests.sh real [REPO_ROOT]` (needs the Blood toolchain).
 
-## UI rationale: the page view
+## UI rationale: Reflow and Page views
 
-The repository has no separate rationale document for the Android shell, so the decisions are recorded here.
+The repository has no separate rationale document for the Android shell, so the decisions are recorded here. The two
+views are DR-0006 (`docs/decisions/` on `g0-g1`). The top bar names the view in use ("View: Reflow" or "View: Page")
+and tapping it switches. Saved files do not depend on the view.
 
-- **One layout width.** The core lays the page out at the document's own width (width 0). Zooming only scales it, so
-  line breaks match the document on every screen.
-- **Readable by default.** At zoom 1, 11 pt body text is drawn at 16 sp, following the system text size.
-- **Margins are never cut or squeezed.** The page is drawn whole. On a window narrower than the page it **starts
-  scrolled to the text column, so the side margins are off screen until you pan or zoom out.** "Fit page width" shows
-  the whole page with its margins. If the column is narrower than the window it is centred.
-- **Sideways panning.** A phone shows a little over half of a US Letter line at the readable size. The view follows
-  the caret, and returns to the start of the column for a new line. A visible caret never moves the page.
-- **Zoom.** Pinch (or Ctrl + mouse wheel), from the whole page up to 400 %. The File sheet has Zoom in, Zoom out, Fit
-  page width and Reset zoom, so no gesture is required.
+**Reflow view** is the default when the smallest screen width is under 600 dp, so a phone stays in it when turned.
 
-Builds up to `0a72fbb`, including every screenshot below, instead **cropped the side margins** to fit the text column
-to the window. That is why the text in them starts near the left edge of a phone.
+- The core lays the document out so that its text column is as wide as the window, with 11 pt body text at 16 sp
+  (following the system text size). The shell assumes 11 pt and does not read the
+  document's body size, so larger or smaller text is drawn in proportion. The core's width is a page width and it adds margins of its own, so the shell
+  asks for more and corrects from the margins it gets back.
+- **The width changes only when the window's width changes (rotation, resize) or a zoom is committed.** Typing does
+  not change it, and the keyboard opening changes only the height. A pinch scales the lines and re-wraps them when
+  the fingers lift.
+- Zoom is the text size, 50 % to 400 % of the 16 sp size.
+- **Margins and page breaks are not shown.** Line and page breaks are not the document's: this view makes no claim
+  about page layout.
+
+**Page view** is the default on tablets.
+
+- The core lays the page out at the document's own width (width 0), so line breaks match the document. Zoom only
+  scales it, 25 % to 400 %, where 100 % is 4/3 dp to the point.
+- It starts with 11 pt text at 16 sp, or with the whole page across the window if that is smaller, as on a phone.
+- **Margins are never cut or squeezed.** Zoomed in past the window's width, the page starts scrolled to the text
+  column, so the side margins are off screen until you pan or zoom out. The view follows the caret sideways and
+  returns to the start of the column for a new line. A visible caret never moves the page.
+
+In both, the File sheet has Zoom in, Zoom out and Reset zoom (and in Page view, Fit page width), so no gesture is
+required. Ctrl + mouse wheel zooms.
+
+Builds up to `0a72fbb`, including every screenshot below, have neither view: they **cropped the side margins** to fit
+the document's text column to the window. That is why the text in them starts near the left edge of a phone.
 
 ## Test double: test-only
 
@@ -51,7 +67,7 @@ a release build.
 
 ## Evidence
 
-**The device results and screenshots here are from before pinch zoom and the readable default** (see "Since the last
+**The device results and screenshots here are from before Reflow view and pinch zoom** (see "Since the last
 device run"). No physical device. Both runs use the **real core** `0513a15` (ABI 1.2, `libnightlife_core.so` SHA-256
 `5c7889fa01230d4f38ae79fee4984a40340eb0e5a69eda0898e0016c4e9d00cc`) on headless arm64 emulators, shell code `0a72fbb`.
 
@@ -103,11 +119,12 @@ core. The phone run used the test APK from before the failure message gained car
 
 ### Since the last device run
 
-**Not run on a device or emulator:** pinch zoom, the readable default, sideways panning and following the caret, the
-zoom commands, the hand-over of a new document, and these instrumented tests:
-`theCaretStaysInViewAlongALineWiderThanTheWindow`, `pinchingZoomsAndSoDoTheZoomCommands`,
-`theCaretIsHeldAtBothEndsForAnyViewportHeight` (passed on the host) and the new waiting condition in the others.
-`assembleDebug assembleDebugAndroidTest` succeeds.
+**Not run on a device or emulator:** Reflow view and the view switch, Page view's zoom, panning and caret following,
+the zoom commands, the hand-over of a new document, and these instrumented tests:
+`aPhoneReflowsToTheScreenAndPageViewIsOneTapAway`, `theCaretStaysInViewAlongALineWiderThanTheWindow`,
+`pinchingZoomsAndSoDoTheZoomCommands`, the three new checks in `CoreContractChecks` (passed on the host) and the new
+waiting condition in the others. The 25 tests above now run with a phone in Reflow view, which none of them has done
+on a device. `assembleDebug assembleDebugAndroidTest assembleRelease` succeeds.
 
 ### Host tests (macOS JVM, not Android evidence)
 
@@ -115,11 +132,19 @@ zoom commands, the hand-over of a new document, and these instrumented tests:
 
 | Core | Tests | Failures | Skipped by assumption |
 |---|---|---|---|
-| Real, built for macOS, with its DOCX corpus | 48 | 0 | trap |
-| Test double | 48 | 0 | loss by editing; corpus walk |
+| Real, built for macOS, with its DOCX corpus | 57 | 0 | trap |
+| Test double | 57 | 0 | loss by editing; corpus walk |
 
-The zoom and panning arithmetic is in `PageViewport`, tested by `PageViewportTest` (12 tests). Gestures, drawing and
-the Android glue around it are not covered by host tests.
+For DR-0006, on both cores:
+
+| Test | Shows |
+|---|---|
+| `theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping` | Records every width passed to the core: one value through typing, new paragraphs, delete, undo, redo, select all and bold; unchanged by a height-only resize or an uncommitted pinch; new on rotation and zoom commit; 0 in Page view |
+| `theReflowColumnFitsTheWindowWhateverTheDocumentsMargins` | The column is within 1 pt of the one asked for, and no visible text passes it, for margins from 0 to 2 inches |
+| `PageViewportTest` (15), `PageGapsTest` (4) | Zoom, framing, panning, and the removal of page margins in Reflow |
+
+These drive `PageModel`, which the view calls. That the view calls it at the right moments (size change, end of pinch,
+zoom command, view switch) is read from the code, not tested on the host. Gestures and drawing are not covered.
 
 ### Screenshots (`reports/g1/android/`)
 
@@ -144,9 +169,10 @@ the Android glue around it are not covered by host tests.
 | Shortcuts from `nl_command_list` | Verified |
 | IME composition and surrounding text | Verified through `InputConnection` |
 | Fidelity banner, Info, placeholder box, loss warning | Verified |
-| Long document with range layout | Verified, apart from the intermittent failure above |
+| Long document with range layout | Verified in the old view, apart from the intermittent failure above |
 | Page stays above an open on-screen keyboard | Verified on both AVDs |
-| Pinch zoom, zoom commands, readable default, panning | **Not run on a device** |
+| Reflow view, view switch | **Not run on a device**; width and column rules tested on the host |
+| Pinch zoom, zoom commands, Page view panning | **Not run on a device** |
 | Tablet ribbon | Drawn and not painted over; its Bold button is clicked by a test |
 | Accessibility node and actions | Verified through the node API. **TalkBack not run** |
 | Forward Delete, unshifted arrows, word and page movement | Not verified on device |
@@ -155,8 +181,11 @@ the Android glue around it are not covered by host tests.
 
 ## Known defects and gaps
 
-- Reading on a phone needs sideways panning at the readable size; there is no reflowed "mobile view". Ctrl with + or
-  - does not zoom, because the command registry assigns zoom no shortcut.
+- Page view on a phone is either small (the whole width) or needs sideways panning.
+- The view and zoom chosen are forgotten when the process ends. Ctrl with + or - does not zoom, because the command
+  registry assigns zoom no shortcut.
+- Opening in Reflow view lays the document out twice or more: at its own width, then at the window's. Rotation and
+  zoom commit re-lay out on the main thread.
 - On the tablet with the on-screen keyboard open, title bar, ribbon and keyboard leave about a quarter of the screen
   for the page.
 - Info lists the report in the core's own codes (`w:tbl`, `placeholder-rendered`).
