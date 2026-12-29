@@ -44,7 +44,7 @@ Test run for .../Nightlife.Interop.RealCore.Tests.dll (.NETCoreApp,Version=v8.0)
 VSTest version 18.0.0-preview-25502-107 (arm64)
 Starting test execution, please wait...
 A total of 1 test files matched the specified pattern.
-Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4, Duration: 233 ms - Nightlife.Interop.RealCore.Tests.dll (net8.0)
+Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4, Duration: 268 ms - Nightlife.Interop.RealCore.Tests.dll (net8.0)
 ```
 
 ## Known gaps
