@@ -395,8 +395,9 @@ static void test_pl022_trap_in_buf_len(void) {
   STUB_ASSERT(g_stub.calls_after_trap == 0);
   g_clear_error(&err);
 
-  /* Subsequent bridge calls on the trapped bridge must not invoke core functions */
+  /* Subsequent bridge calls on the trapped bridge must not invoke core functions and return NL_E_TRAP */
   STUB_ASSERT(!nl_bridge_doc_close(&b, doc, &err));
+  STUB_ASSERT(err != NULL && err->code == NL_E_TRAP);
   STUB_ASSERT(g_stub.calls_after_trap == 0);
   g_clear_error(&err);
   nl_bridge_shutdown(&b);

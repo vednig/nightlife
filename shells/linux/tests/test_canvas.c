@@ -527,6 +527,7 @@ int main(int argc, char **argv) {
   NL_TEST_ASSERT(!nl_bridge_doc_open_docx(&bridge, (const uint8_t *)"not-a-zip", 9, &bad_doc, &bad_err));
   NL_TEST_ASSERT(bad_err != NULL && bad_err->code == NL_E_FORMAT);
   NL_TEST_ASSERT(strstr(bad_err->message, "Error.Malformed") == NULL);
+  NL_TEST_ASSERT(strstr(bad_err->message, "Word") == NULL);
   fprintf(stderr, "  user error dialog text (NL_E_FORMAT): %s\n", bad_err->message);
   g_clear_error(&bad_err);
 

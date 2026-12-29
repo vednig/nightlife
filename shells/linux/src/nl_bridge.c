@@ -31,7 +31,7 @@ static const char *status_name(int32_t s) {
  */
 #define NL_CALL_CHECKED(b, op_name, call_expr, error)                          \
   (((b) && (b)->trapped && strcmp((op_name), "nl_ctx_free") != 0)              \
-       ? nl_bridge_check((b), NL_E_INTERNAL, (op_name), (error))               \
+       ? nl_bridge_check((b), NL_E_TRAP, (op_name), (error))                   \
        : nl_bridge_check((b), (call_expr), (op_name), (error)))
 
 static bool status_has_user_detail(int32_t s) {
@@ -110,8 +110,8 @@ int32_t nl_bridge_check(NlBridge *b, int32_t status, const char *op, GError **er
   if (b && b->trapped && strcmp(op ? op : "", "nl_ctx_free") != 0) {
     g_debug("%s aborted: core context was lost due to an earlier trap",
             op ? op : "bridge call");
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "%s", nl_status_text(NL_E_INTERNAL));
-    return NL_E_INTERNAL;
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_TRAP, "%s", nl_status_text(NL_E_TRAP));
+    return NL_E_TRAP;
   }
   int32_t checked = nl_check(status);
   if (checked == NL_E_TRAP) {
@@ -430,7 +430,7 @@ bool nl_bridge_txn_abort(NlBridge *b, uint64_t txn, GError **error) {
 bool nl_bridge_doc_mark_saved(NlBridge *b, uint64_t doc, GError **error) {
   if (!b || !b->initialized || doc == 0) return false;
   if (b->trapped) {
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "%s", nl_status_text(NL_E_INTERNAL));
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_TRAP, "%s", nl_status_text(NL_E_TRAP));
     return false;
   }
   if (!nl_bridge_has_v11(b)) {
@@ -444,7 +444,7 @@ bool nl_bridge_doc_boundary(NlBridge *b, uint64_t doc, uint64_t para, uint64_t b
                             uint32_t kind, uint32_t dir, uint64_t *out_byte_offset, GError **error) {
   if (!b || !b->initialized || doc == 0 || !out_byte_offset) return false;
   if (b->trapped) {
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "%s", nl_status_text(NL_E_INTERNAL));
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_TRAP, "%s", nl_status_text(NL_E_TRAP));
     return false;
   }
   if (!nl_bridge_has_v11(b)) {
