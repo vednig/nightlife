@@ -1,1 +1,61 @@
-<Application x:Class="NightWord.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><Application.Resources><ResourceDictionary><ResourceDictionary.ThemeDictionaries><ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="PageBrush" Color="#FFF5F6FA"/><SolidColorBrush x:Key="SheetBrush" Color="White"/><SolidColorBrush x:Key="InkBrush" Color="#FF171923"/></ResourceDictionary><ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="PageBrush" Color="#FF181923"/><SolidColorBrush x:Key="SheetBrush" Color="#FF252735"/><SolidColorBrush x:Key="InkBrush" Color="#FFF4F4F8"/></ResourceDictionary><ResourceDictionary x:Key="HighContrast"><SolidColorBrush x:Key="PageBrush" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="SheetBrush" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="InkBrush" Color="{ThemeResource SystemColorWindowTextColor}"/></ResourceDictionary></ResourceDictionary.ThemeDictionaries></ResourceDictionary></Application.Resources></Application>
+<Application
+    x:Class="NightWord.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- The styles of every WinUI control. Must come first. -->
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+                <!-- Merged last, so its TextControl brushes win over the controls' own. -->
+                <ResourceDictionary>
+                    <!--
+                        The page follows the theme: a white sheet in light, a dark sheet in dark, system colours in high contrast.
+                        ../check_xaml.py checks the contrast of these pairs: text 4.5:1, caret, focus ring and outlines 3:1.
+                    -->
+                    <ResourceDictionary.ThemeDictionaries>
+                        <ResourceDictionary x:Key="Light">
+                            <SolidColorBrush x:Key="DeskBrush" Color="#FFE8E9F0" />
+                            <SolidColorBrush x:Key="SheetBrush" Color="#FFFFFFFF" />
+                            <SolidColorBrush x:Key="SheetBorderBrush" Color="#FFC4C6D0" />
+                            <SolidColorBrush x:Key="InkBrush" Color="#FF171923" />
+                            <SolidColorBrush x:Key="SelectionBrush" Color="#FFC5CAF5" />
+                            <SolidColorBrush x:Key="SelectedInkBrush" Color="#FF171923" />
+                            <SolidColorBrush x:Key="PlaceholderBrush" Color="#FFF1F1F6" />
+                            <SolidColorBrush x:Key="PlaceholderBorderBrush" Color="#FF6F7285" />
+                            <SolidColorBrush x:Key="FocusRingBrush" Color="#FF3D35A0" />
+                            <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="SheetBrush" />
+                            <StaticResource x:Key="TextControlForegroundFocused" ResourceKey="InkBrush" />
+                        </ResourceDictionary>
+                        <ResourceDictionary x:Key="Dark">
+                            <SolidColorBrush x:Key="DeskBrush" Color="#FF15161C" />
+                            <SolidColorBrush x:Key="SheetBrush" Color="#FF252735" />
+                            <SolidColorBrush x:Key="SheetBorderBrush" Color="#FF4A4D5E" />
+                            <SolidColorBrush x:Key="InkBrush" Color="#FFF4F4F8" />
+                            <SolidColorBrush x:Key="SelectionBrush" Color="#FF4A4796" />
+                            <SolidColorBrush x:Key="SelectedInkBrush" Color="#FFFFFFFF" />
+                            <SolidColorBrush x:Key="PlaceholderBrush" Color="#FF2F3244" />
+                            <SolidColorBrush x:Key="PlaceholderBorderBrush" Color="#FF9194A8" />
+                            <SolidColorBrush x:Key="FocusRingBrush" Color="#FFA5A0FF" />
+                            <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="SheetBrush" />
+                            <StaticResource x:Key="TextControlForegroundFocused" ResourceKey="InkBrush" />
+                        </ResourceDictionary>
+                        <ResourceDictionary x:Key="HighContrast">
+                            <SolidColorBrush x:Key="DeskBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                            <SolidColorBrush x:Key="SheetBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                            <SolidColorBrush x:Key="SheetBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                            <SolidColorBrush x:Key="InkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                            <SolidColorBrush x:Key="SelectionBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                            <SolidColorBrush x:Key="SelectedInkBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                            <SolidColorBrush x:Key="PlaceholderBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                            <SolidColorBrush x:Key="PlaceholderBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                            <SolidColorBrush x:Key="FocusRingBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                            <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="SheetBrush" />
+                            <StaticResource x:Key="TextControlForegroundFocused" ResourceKey="InkBrush" />
+                        </ResourceDictionary>
+                    </ResourceDictionary.ThemeDictionaries>
+                </ResourceDictionary>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

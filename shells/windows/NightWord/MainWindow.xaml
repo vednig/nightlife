@@ -1,6 +1,129 @@
-<Window x:Class="NightWord.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml" Title="NightWord">
-<Grid x:Name="Root" Background="{ThemeResource PageBrush}" RowDefinitions="Auto,Auto,*">
-  <Grid x:Name="TitleRow" Height="42" ColumnDefinitions="Auto,*,Auto"><TextBlock Text="N" FontSize="20" FontWeight="Bold" Margin="16,0" VerticalAlignment="Center"/><TextBlock Text="NightWord" VerticalAlignment="Center"/><TextBox x:Name="TitleEdit" Grid.Column="1" Visibility="Collapsed"/></Grid>
-  <CommandBar Grid.Row="1" DefaultLabelPosition="Right"><AppBarButton Label="File" Click="File_Click"><AppBarButton.Icon><SymbolIcon Symbol="OpenFile"/></AppBarButton.Icon></AppBarButton><AppBarButton Label="Home"><AppBarButton.Icon><SymbolIcon Symbol="Font"/></AppBarButton.Icon></AppBarButton><AppBarSeparator/><AppBarToggleButton x:Name="BoldButton" Label="Bold" Click="Bold_Click"><AppBarToggleButton.Icon><SymbolIcon Symbol="Bold"/></AppBarToggleButton.Icon></AppBarToggleButton><AppBarToggleButton x:Name="ItalicButton" Label="Italic" Click="Italic_Click"><AppBarToggleButton.Icon><SymbolIcon Symbol="Italic"/></AppBarToggleButton.Icon></AppBarToggleButton><AppBarToggleButton x:Name="UnderlineButton" Label="Underline" Click="Underline_Click"><AppBarToggleButton.Icon><SymbolIcon Symbol="Underline"/></AppBarToggleButton.Icon></AppBarToggleButton><AppBarButton Label="Undo" Click="Undo_Click"><AppBarButton.Icon><SymbolIcon Symbol="Undo"/></AppBarButton.Icon></AppBarButton><AppBarButton Label="Redo" Click="Redo_Click"><AppBarButton.Icon><SymbolIcon Symbol="Redo"/></AppBarButton.Icon></AppBarButton></CommandBar>
-  <Grid Grid.Row="2" RowDefinitions="Auto,*"><InfoBar x:Name="FidelityBanner" IsOpen="False" Severity="Warning" Title="Some document features need review" ActionButtonClick="FidelityDetails_Click"/><ScrollViewer Grid.Row="1"><Border Background="{ThemeResource SheetBrush}" Padding="72" Margin="80,30" HorizontalAlignment="Center" Width="816"><canvas:CanvasControl x:Name="DocumentCanvas" Draw="DocumentCanvas_Draw"/></Border></ScrollViewer></Grid>
-</Grid></Window>
+<Window
+    x:Class="NightWord.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:NightWord"
+    Title="NightWord">
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="TitleRow">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="LeftInset" Width="0" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="RightInset" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Image Grid.Column="1" Width="20" Height="20" Margin="16,0,8,0" AutomationProperties.AccessibilityView="Raw" Source="ms-appx:///Assets/SmallLogo.png" />
+            <StackPanel x:Name="QuickAccess" Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                <Button x:Name="QuickSaveButton" AllowFocusOnInteraction="False" Background="Transparent" BorderThickness="0" Click="Save_Click">
+                    <SymbolIcon Symbol="Save" />
+                </Button>
+                <Button x:Name="UndoButton" AllowFocusOnInteraction="False" Background="Transparent" BorderThickness="0" Click="Undo_Click">
+                    <SymbolIcon Symbol="Undo" />
+                </Button>
+                <Button x:Name="RedoButton" AllowFocusOnInteraction="False" Background="Transparent" BorderThickness="0" Click="Redo_Click">
+                    <SymbolIcon Symbol="Redo" />
+                </Button>
+            </StackPanel>
+            <TextBlock x:Name="TitleText" Grid.Column="3" Margin="12,0" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+        </Grid>
+
+        <Grid x:Name="Workspace" Grid.Row="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Padding="8,0" Orientation="Horizontal" Spacing="4">
+                <Button x:Name="FileButton" VerticalAlignment="Center" AccessKey="F" Click="File_Click" Content="File" Style="{ThemeResource AccentButtonStyle}" />
+                <SelectorBar x:Name="RibbonTabs" AutomationProperties.Name="Ribbon tabs">
+                    <SelectorBarItem AccessKey="H" IsSelected="True" Text="Home" />
+                </SelectorBar>
+            </StackPanel>
+
+            <Border Grid.Row="1" Margin="8,4,8,8" Padding="8,6" Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <StackPanel Spacing="4">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <Button x:Name="PasteButton" AccessKey="V" AllowFocusOnInteraction="False" Click="Paste_Click">
+                                <SymbolIcon Symbol="Paste" />
+                            </Button>
+                            <Button x:Name="CutButton" AccessKey="X" AllowFocusOnInteraction="False" Click="Cut_Click">
+                                <SymbolIcon Symbol="Cut" />
+                            </Button>
+                            <Button x:Name="CopyButton" AccessKey="C" AllowFocusOnInteraction="False" Click="Copy_Click">
+                                <SymbolIcon Symbol="Copy" />
+                            </Button>
+                        </StackPanel>
+                        <TextBlock HorizontalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" Text="Clipboard" />
+                    </StackPanel>
+                    <Border Width="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                    <StackPanel Spacing="4">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <ToggleButton x:Name="BoldButton" AccessKey="1" AllowFocusOnInteraction="False" Click="Bold_Click">
+                                <SymbolIcon Symbol="Bold" />
+                            </ToggleButton>
+                            <ToggleButton x:Name="ItalicButton" AccessKey="2" AllowFocusOnInteraction="False" Click="Italic_Click">
+                                <SymbolIcon Symbol="Italic" />
+                            </ToggleButton>
+                            <ToggleButton x:Name="UnderlineButton" AccessKey="3" AllowFocusOnInteraction="False" Click="Underline_Click">
+                                <SymbolIcon Symbol="Underline" />
+                            </ToggleButton>
+                        </StackPanel>
+                        <TextBlock HorizontalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" Text="Font" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <InfoBar x:Name="FidelityBanner" Grid.Row="2" Title="Parts of this document can't be edited here" Severity="Warning">
+                <InfoBar.ActionButton>
+                    <Button Click="FidelityDetails_Click" Content="Details" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
+            <local:DocumentView
+                x:Name="Document"
+                Grid.Row="3"
+                Desk="{ThemeResource DeskBrush}"
+                Ink="{ThemeResource InkBrush}"
+                PlaceholderBorder="{ThemeResource PlaceholderBorderBrush}"
+                PlaceholderFill="{ThemeResource PlaceholderBrush}"
+                SelectedInk="{ThemeResource SelectedInkBrush}"
+                SelectionFill="{ThemeResource SelectionBrush}"
+                Sheet="{ThemeResource SheetBrush}"
+                SheetBorder="{ThemeResource SheetBorderBrush}" />
+        </Grid>
+
+        <!-- The File view. Part of the window, not a dialog, so its commands can open dialogs. -->
+        <Grid x:Name="Backstage" Grid.Row="1" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="220" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Padding="12" AutomationProperties.LandmarkType="Navigation" AutomationProperties.Name="File" Spacing="4">
+                <Button x:Name="BackButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="Back_Click" Content="Back to document" />
+                <Button x:Name="NewButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AccessKey="N" Click="New_Click" />
+                <Button x:Name="OpenButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AccessKey="O" Click="Open_Click" />
+                <Button x:Name="SaveButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AccessKey="S" Click="Save_Click" />
+                <Button x:Name="SaveAsButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AccessKey="A" Click="SaveAs_Click" />
+                <Button x:Name="CloseButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AccessKey="C" Click="Close_Click" />
+            </StackPanel>
+            <ScrollViewer Grid.Column="1" Padding="24,16">
+                <StackPanel MaxWidth="720" HorizontalAlignment="Left" Spacing="8">
+                    <TextBlock AutomationProperties.HeadingLevel="Level1" Style="{ThemeResource TitleTextBlockStyle}" Text="Info" />
+                    <TextBlock x:Name="InfoName" IsTextSelectionEnabled="True" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="InfoPath" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                    <TextBlock Margin="0,16,0,0" AutomationProperties.HeadingLevel="Level2" Style="{ThemeResource SubtitleTextBlockStyle}" Text="Fidelity" />
+                    <TextBlock x:Name="InfoFidelity" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Window>

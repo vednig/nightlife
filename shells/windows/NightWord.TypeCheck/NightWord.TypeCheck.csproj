@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compiles the WinUI shell's C# (code-behind included) against the real Windows reference assemblies on any host,
+    macOS and Linux included. It proves types, members and signatures. It proves nothing about XAML or behaviour:
+    XAML compilation needs Windows, so XamlStubs.cs stands in for what the XAML compiler would generate.
+    ../check_xaml.py keeps XamlStubs.cs in step with the XAML, and NightWord.XamlLint checks the XAML's names and types.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <OutputType>Library</OutputType>
+    <RootNamespace>NightWord</RootNamespace>
+    <UseWinUI>true</UseWinUI>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <WindowsPackageType>None</WindowsPackageType>
+    <!-- Resource indexing is a packaging step whose tools exist only on Windows. -->
+    <EnableCoreMrtTooling>false</EnableCoreMrtTooling>
+    <Win2DWarnNoPlatform>false</Win2DWarnNoPlatform>
+    <PlatformTarget>x64</PlatformTarget>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="XamlStubs.cs" />
+    <Compile Include="../NightWord/**/*.cs" Exclude="../NightWord/bin/**;../NightWord/obj/**" LinkBase="NightWord" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002" />
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.3.2" />
+    <ProjectReference Include="../NightWord.Editing/NightWord.Editing.csproj" />
+  </ItemGroup>
+</Project>
