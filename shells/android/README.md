@@ -66,17 +66,24 @@ Headless emulator, AVD `Medium_Phone_API_36.0`, no physical device or tablet. **
 
 In the UI tests only the system file picker is stubbed, with `file://` results.
 
-**Not run on a device:** everything committed after `cdf6836` (single-call delete, trap latch, range layout) and the
-uncommitted v1.2 changes. The run was blocked by free disk space below the 2 GB floor.
+**Not run on a device:** everything committed after `cdf6836`: single-call delete, trap latch, range layout, the
+ABI 1.2 changes, the keyboard inset fix and NFC drawing. No Gradle build or APK has been made with the last three.
+Free disk space stayed below the 2 GB floor (about 1 GB). Also never run on a device:
+`rangeLayoutFetchesTheViewportAndFollowsTheCaret`, `anUnreadableFileIsExplainedInASentenceForTheUser` and
+`aLongDocumentFollowsTheCaretFromEndToEnd`.
 
-### Host runs at `67f2a46`
+### Host runs of the current source (macOS JVM, not Android evidence)
 
-| Core | Tests | Passed | Skipped |
+Core `104c565` (ABI 1.2). To save disk these ran **without Gradle**: all Kotlin was compiled with the cached compiler
+and Compose plugin (`R` and `BuildConfig` stubbed), then JUnit ran the classes. The JNI glue also passes an NDK
+`clang -fsyntax-only` for arm64.
+
+| Core | Tests | Failures | Skipped by assumption |
 |---|---|---|---|
-| Real, built for macOS from `f81e2e7` | 32 | 30 | 2 (trap; range layout) |
-| Test double | 32 | 30 | 2 (loss by editing; corpus walk) |
+| Real, built for macOS from `104c565`, with its DOCX corpus | 34 | 0 | trap |
+| Test double | 34 | 0 | loss by editing; corpus walk |
 
-Range layout (`nl_doc_layout_range`) has **only been tested against the test double**.
+Range layout runs against the real core here; it has not run on Android.
 
 ### Screenshots (`reports/g1/android/`)
 
@@ -107,8 +114,10 @@ Range layout (`nl_doc_layout_range`) has **only been tested against the test dou
 
 ## Known defects and gaps
 
-- **With the soft keyboard open the page area on a phone is about one line tall** (see screenshots 01-03): the
-  keyboard height is applied twice. A fix is written but uncommitted and not compiled.
+- Screenshots 01-08 show the page area about one line tall with the soft keyboard open, because the keyboard height
+  was applied twice. The fix has **not been run on a device**.
+- The page is laid out at the document's own width and only zoomed, so text on a phone is smaller than in the
+  screenshots, and large text pans sideways.
 - Composition is minimal: the composing text is in the document (one undo step per word), a cursor position other than
   the end is not honoured, and cancelling an empty composition can leave a redo entry.
 - No selection handles, magnifier, context menu or pinch zoom.
