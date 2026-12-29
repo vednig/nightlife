@@ -67,14 +67,15 @@ Headless emulator, AVD `Medium_Phone_API_36.0`, no physical device or tablet. **
 In the UI tests only the system file picker is stubbed, with `file://` results.
 
 **Not run on a device:** everything committed after `cdf6836`: single-call delete, trap latch, range layout, the
-ABI 1.2 changes, the keyboard inset fix and NFC drawing. No Gradle build or APK has been made with the last three.
-Free disk space stayed below the 2 GB floor (about 1 GB). Also never run on a device:
+ABI 1.2 changes, the keyboard inset fix and NFC drawing. `assembleDebug assembleDebugAndroidTest assembleRelease`
+succeeds with the real 1.2 library (SHA-256 `d2edb493ba88bf8587c38747044c9c398dc88432a8c1f769dee62410c952f1c3`), but
+there was not enough free disk to boot an emulator. Also never run on a device:
 `rangeLayoutFetchesTheViewportAndFollowsTheCaret`, `anUnreadableFileIsExplainedInASentenceForTheUser` and
 `aLongDocumentFollowsTheCaretFromEndToEnd`.
 
 ### Host runs of the current source (macOS JVM, not Android evidence)
 
-Core `104c565` (ABI 1.2). To save disk these ran **without Gradle**: all Kotlin was compiled with the cached compiler
+Core `104c565` (ABI 1.2). To save disk the tests ran **without Gradle**: all Kotlin was compiled with the cached compiler
 and Compose plugin (`R` and `BuildConfig` stubbed), then JUnit ran the classes. The JNI glue also passes an NDK
 `clang -fsyntax-only` for arm64.
 
