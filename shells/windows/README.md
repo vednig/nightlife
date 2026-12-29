@@ -19,9 +19,9 @@ The packaged app expects the real `nightlife_core` DLL beside the application. `
 | .NET 8 interop class library compiles | `dotnet build shells/windows/Nightlife.Interop/Nightlife.Interop.csproj` | Verified on macOS arm64; fake dylib is not required to compile |
 | Open/edit/save/reopen wrapper round trip | `dotnet test shells/windows/Nightlife.Interop.Tests/Nightlife.Interop.Tests.csproj` | Fake dylib only; its payload is not a DOCX |
 | Invalid UTF-8, invalid handle status, transaction-state status | Same test command | Fake dylib; bridge status mapping verified, not core implementation |
-| Real-core ABI / DOCX fidelity | No `bridge/out` artifact or core source present in this worktree or `/Users/ved/nightlife/bridge/out` | Unverified; no real dylib available |
+| Real-core table preservation, macro fidelity, corrupt/encrypted statuses | `dotnet test shells/windows/Nightlife.Interop.RealCore.Tests/Nightlife.Interop.RealCore.Tests.csproj -p:NightlifeCoreDylib=/tmp/libnightlife_core.dylib -p:CorpusDir=/Users/ved/.t3/worktrees/nightlife/t3-d3da2ee6-a0018fc4d3cbb472/tests/corpus/docx` | Verified on macOS arm64 against the real staticlib linked as a dylib; 4 tests passed |
 | WinUI UI, rendering, MSIX, accessibility, keyboard, TSF/IME | `dotnet build shells/windows/NightWord/NightWord.csproj --verbosity minimal` | Unverified on macOS; exact host error is in the work report below |
-| Windows x64/ARM64 CI and Blood DLL | `.github/workflows/windows-winui.yml` | Unverified; current shell worktree has no Blood source/manifest, and Windows Blood is experimental upstream |
+| Windows x64/ARM64 CI and Blood DLL | `.github/workflows/windows-winui.yml` | Unverified here; workflow now runs `blood build core --emit cdylib --target windows-x64`; Windows Blood is experimental upstream |
 
 WinUI cannot be built or run on this macOS host. The host build fails before XAML compilation (`NETSDK1100`, Windows targeting not enabled on macOS). No Windows-targeting override was applied; the XAML compiler / Windows App SDK behavior is therefore not evidenced here.
 
@@ -37,14 +37,14 @@ Build FAILED.
     1 Error(s)
 ```
 
-Interop test result (the run emits two Clang empty-loop warnings from the test fake):
+Real-core test result (the real staticlib was linked to `/tmp/libnightlife_core.dylib`; no fake was used):
 
 ```text
-Test run for .../Nightlife.Interop.Tests.dll (.NETCoreApp,Version=v8.0)
+Test run for .../Nightlife.Interop.RealCore.Tests.dll (.NETCoreApp,Version=v8.0)
 VSTest version 18.0.0-preview-25502-107 (arm64)
 Starting test execution, please wait...
 A total of 1 test files matched the specified pattern.
-Passed!  - Failed:     0, Passed:     5, Skipped:     0, Total:     5, Duration: 271 ms - Nightlife.Interop.Tests.dll (net8.0)
+Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4, Duration: 233 ms - Nightlife.Interop.RealCore.Tests.dll (net8.0)
 ```
 
 ## Known gaps
@@ -54,7 +54,8 @@ Passed!  - Failed:     0, Passed:     5, Skipped:     0, Total:     5, Duration:
 - The TSF `CoreTextEditContext` scaffold does not yet commit text into transactions or implement composition/selection callbacks. Inline composition rendering is minimal / absent.
 - No custom AutomationPeer with TextPattern/ValuePattern, interaction-level keyboard coverage, focus-ring/contrast audit, or text scaling evidence exists.
 - Atomic save uses a temporary StorageFile followed by `MoveAndReplaceAsync`; Windows behavior is unverified.
+- The core clears dirty state when `nl_doc_save_docx` succeeds, before the StorageFile write. A failed write currently has no ABI operation to restore the core dirty baseline; the shell does not yet provide a separate failed-write dirty indicator.
 - The icon and manifest are authored, but no MSIX package has been built or signed.
-- Upstream Windows Blood support is experimental. The CI job pins v0.0.26 and uses its upstream installer, which checks archive SHA-256; the repository has no Blood manifest/source for producing the requested DLL yet.
+- Upstream Windows Blood support is experimental. The CI job pins v0.0.26 and uses its upstream installer, which checks archive SHA-256. CI has not run on this branch.
 
 `reports/g1/windows/` has no screenshots because no Windows runtime is available.

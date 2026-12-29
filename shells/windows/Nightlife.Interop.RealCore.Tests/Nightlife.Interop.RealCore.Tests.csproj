@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework><IsPackable>false</IsPackable><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries><EnableSourceLink>false</EnableSourceLink></PropertyGroup>
+  <ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0"/><PackageReference Include="xunit" Version="2.9.2"/><PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all"/></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Nightlife.Interop/Nightlife.Interop.csproj"/></ItemGroup>
+  <Target Name="RequireRealCore" BeforeTargets="Build" Condition="'$(NightlifeCoreDylib)' == '' or '$(CorpusDir)' == ''">
+    <Error Text="Set NightlifeCoreDylib and CorpusDir to run the real-core suite." />
+  </Target>
+  <Target Name="CopyRealCoreAndCorpus" BeforeTargets="Build" Condition="'$(NightlifeCoreDylib)' != '' and '$(CorpusDir)' != ''">
+    <Copy SourceFiles="$(NightlifeCoreDylib)" DestinationFolder="$(OutDir)" />
+    <ItemGroup><CorpusFiles Include="$(CorpusDir)/*.docx;$(CorpusDir)/*.docm" /></ItemGroup>
+    <Copy SourceFiles="@(CorpusFiles)" DestinationFolder="$(OutDir)corpus" />
+  </Target>
+</Project>
