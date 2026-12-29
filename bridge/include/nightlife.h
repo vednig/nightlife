@@ -1,5 +1,5 @@
 /*
- * Nightlife core — C ABI v1.1. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
+ * Nightlife core — C ABI v1.2. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
  * bridge/tests/header_diff.sh checks these prototypes against the ones the Blood compiler emits.
  *
  * Rules that hold for every function
@@ -30,7 +30,7 @@ extern "C" {
 #endif
 
 #define NL_ABI_MAJOR 1
-#define NL_ABI_MINOR 1
+#define NL_ABI_MINOR 2
 
 #define NL_OK 0
 #define NL_E_INVALID_HANDLE 1
@@ -56,7 +56,7 @@ extern "C" {
 
 /* ---- Version and context ---- */
 
-/* (major << 16) | minor; v1.1 is 0x00010001. */
+/* (major << 16) | minor; v1.2 is 0x00010002. */
 uint32_t nl_abi_version(void);
 /* NL_E_VERSION if the major version differs or client_minor is newer than the core's. */
 int32_t nl_ctx_new(uint32_t client_major, uint32_t client_minor, uint64_t *out_ctx);
@@ -109,7 +109,8 @@ int32_t nl_txn_begin(uint64_t ctx, uint64_t doc, uint64_t *out_txn);
 /* byte_offset must be a character boundary, else NL_E_RANGE. '\n', "\r\n" and '\r' start a new
  * paragraph. Other control characters except tab and U+000B are NL_E_INVALID_ARG. */
 int32_t nl_txn_insert_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, const uint8_t *text, size_t len);
-/* A paragraph break counts as one byte, so deleting past the end joins with the next paragraph.
+/* A paragraph break counts as one byte, so deleting past the end joins with the next paragraph, and one
+ * call deletes a selection over any number of paragraphs.
  * Images, fields and other anchors in the range are kept, as are tables between joined paragraphs. */
 int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, uint64_t byte_len);
 /* Sets the NL_FORMAT_* bits in mask to their value in values. The range stays in one paragraph. */
@@ -128,6 +129,11 @@ int32_t nl_doc_redo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
 /* Display list as JSON, docs/BRIDGE.md. width_milli_pt is the page width (36000..100000000), e.g.
  * 612000 for US Letter; 0 takes it from the document. Widths assume no kerning and no ligatures: draw with both turned off. */
 int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t *out_buf);
+/* The same, with only the lines and blocks that reach into [y_from, y_to) of the canvas, plus "total_h"
+ * and "rev". Use this one to draw: the core keeps the layout, so after an edit only the paragraphs it
+ * touched are broken into lines again. Asking for another width in between throws that away.
+ * NL_E_INVALID_ARG if y_from > y_to; nothing is an error about a range past the end. */
+int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t y_from, uint64_t y_to, uint64_t *out_buf);
 /* The shared command and shortcut registry, JSON. */
 int32_t nl_command_list(uint64_t ctx, uint64_t *out_buf);
 

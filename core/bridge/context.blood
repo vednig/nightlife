@@ -17,7 +17,7 @@ pub const E_THREAD: i32 = 9
 pub const E_INTERNAL: i32 = 11
 
 pub const ABI_MAJOR: u32 = 1
-pub const ABI_MINOR: u32 = 1
+pub const ABI_MINOR: u32 = 2
 
 pub struct Fault { pub code: i32, pub why: str }
 
@@ -36,6 +36,8 @@ pub struct State {
     base: u64
     issued: u64
     docs: Map<u64, nightlife.docx.Docx>
+    /// Layout kept between calls, by document handle.
+    views: Map<u64, nightlife.layout.View>
     bufs: Map<u64, Vec<u8>>
     /// Open transactions only: handle → document handle.
     txns: Map<u64, u64>
@@ -82,7 +84,7 @@ pub fn State.keep(mut s: State, move bytes: Vec<u8>) -> u64 {
 }
 
 pub fn open_context() -> Option<u64> {
-    let state = State { base: 0, issued: 0, docs: Map.new(), bufs: Map.new(), txns: Map.new(), error: "" }
+    let state = State { base: 0, issued: 0, docs: Map.new(), views: Map.new(), bufs: Map.new(), txns: Map.new(), error: "" }
     let made = std.hot.try_box_new(move state)
     let .Ok(inner) = move made else { return .None }
     match std.hot.try_box_new_shared(Root { thread: std.perf.thread_id(), state: inner }) {

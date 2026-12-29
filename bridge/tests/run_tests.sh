@@ -38,6 +38,15 @@ contract() {
     xcrun clang $warn -O1 -g0 bridge/tests/fuzz_api.c "$t/libcore.a" -o "$t/fuzz_plain" &&
         "$t/fuzz_plain" "$corpus" $((ops * 5)) 5
 }
+# Widths of the core against CoreText, and files made to exhaust a reader.
+native() {
+    until [ -f "$t/contract.status" ]; do sleep 0.2; done # for libcore.a
+    # shellcheck disable=SC2086
+    xcrun clang $warn -framework CoreText -framework CoreFoundation bridge/tests/native_width.c "$t/libcore.a" -o "$t/native_width" &&
+        "$t/native_width" core/fonts &&
+        xcrun clang $warn -D_DARWIN_C_SOURCE bridge/tests/limits.c "$t/libcore.a" -o "$t/limits" &&
+        python3 -I tests/corpus/hostile.py "$t/hostile" && python3 -I bridge/tests/limits.py "$t/limits" "$t/hostile"
+}
 # The same contract test against a scratch copy of the core that also exports a function that traps.
 trap_probe() {
     mkdir -p "$t/probe/tests" && rsync -a --delete --exclude .blood core/ "$t/probe/core/" &&
@@ -68,12 +77,13 @@ step blood_test blood_tests &
 step contract contract &
 step trap_probe trap_probe &
 step fuzz fuzz &
+step native native &
 wait
 status=0
-for name in corpus header_diff blood_test contract trap_probe fuzz; do
+for name in corpus header_diff blood_test contract trap_probe fuzz native; do
     echo "== $name: $(cat "$t/$name.status")"
     cat "$t/$name.log"
     grep -q '^ok' "$t/$name.status" || status=1
 done
-rm -rf "$t/probe" "$t"/*.dSYM
+rm -rf "$t/probe" "$t/hostile" "$t"/*.dSYM
 exit $status

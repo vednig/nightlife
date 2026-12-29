@@ -1,4 +1,4 @@
-/* Contract test for docs/BRIDGE.md v1.1: every function, its error paths, and trap reporting.
+/* Contract test for docs/BRIDGE.md v1.2: every function, its error paths, and trap reporting.
  * usage: contract_test <corpus dir>   (tests/corpus/docx) */
 #include "nightlife.h"
 
@@ -82,12 +82,12 @@ static uint8_t *read_file(const char *dir, const char *name, size_t *len) {
 
 static void test_version_and_context(void) {
     uint64_t ctx = 7;
-    TRUE(nl_abi_version() == 0x00010001u);
+    TRUE(nl_abi_version() == 0x00010002u);
     TRUE(blood_last_trap_code() == 0);
     EXPECT(nl_ctx_new(2, 0, &ctx), NL_E_VERSION);
     TRUE(ctx == 0);
     EXPECT(nl_ctx_new(0, 0, &ctx), NL_E_VERSION);
-    EXPECT(nl_ctx_new(1, 2, &ctx), NL_E_VERSION);
+    EXPECT(nl_ctx_new(1, 3, &ctx), NL_E_VERSION);
     EXPECT(nl_ctx_new(1, 0, NULL), NL_E_INVALID_ARG);
     EXPECT(nl_ctx_new(1, 0, &ctx), NL_OK);
     TRUE(ctx != 0);
@@ -186,6 +186,7 @@ static void test_documents(uint64_t ctx, const char *corpus) {
         EXPECT(nl_doc_undo(ctx, h, &did), NL_E_INVALID_HANDLE);
         EXPECT(nl_doc_redo(ctx, h, &did), NL_E_INVALID_HANDLE);
         EXPECT(nl_doc_layout(ctx, h, 612000, &buf), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_layout_range(ctx, h, 612000, 0, 1, &buf), NL_E_INVALID_HANDLE);
         EXPECT(nl_doc_close(ctx, h), NL_E_INVALID_HANDLE);
         EXPECT(nl_doc_new(h, &n), NL_E_INVALID_HANDLE);
         EXPECT(nl_command_list(h, &n), NL_E_INVALID_HANDLE);
@@ -430,6 +431,76 @@ static void test_boundaries(uint64_t ctx) {
     EXPECT(nl_doc_close(ctx, doc), NL_OK);
 }
 
+static size_t count_of(const char *s, const char *part) {
+    size_t n = 0;
+    for (; (s = strstr(s, part)); s += strlen(part)) n++;
+    return n;
+}
+
+static uint64_t number_after(const char *s, const char *key) {
+    const char *at = strstr(s, key);
+    return at ? strtoull(at + strlen(key), NULL, 10) : UINT64_MAX;
+}
+
+static char *range_of(uint64_t ctx, uint64_t doc, uint32_t width, uint64_t from, uint64_t to) {
+    uint64_t buf = 0;
+    EXPECT(nl_doc_layout_range(ctx, doc, width, from, to, &buf), NL_OK);
+    return text_of(ctx, buf, NULL);
+}
+
+static void test_layout_range(uint64_t ctx) {
+    char text[1000];
+    for (int i = 0; i < 200; i++) memcpy(text + 5 * i, "line\n", 5);
+    uint64_t doc = doc_with(ctx, text, 999), buf = 9, txn = 0;
+    const uint64_t page = 792000, top = 72000, line = 13428; /* 48 lines on a page */
+    char *a = range_of(ctx, doc, 612000, 0, page);
+    TRUE(count_of(a, "\"para\":") == 48 && number_after(a, "\"pages\":") == 5 && number_after(a, "\"total_h\":") == 5 * page);
+    uint64_t rev = number_after(a, "\"rev\":");
+    free(a);
+    a = range_of(ctx, doc, 612000, page + top + line, page + top + 2 * line); /* one line exactly */
+    TRUE(count_of(a, "\"para\":") == 1 && number_after(a, "\"para\":") == 49 && number_after(a, "\"y\":") == page + top + line);
+    TRUE(number_after(a, "\"rev\":") == rev);
+    free(a);
+    a = range_of(ctx, doc, 612000, page + top + line - 1, page + top + 2 * line + 1); /* and its neighbours */
+    TRUE(count_of(a, "\"para\":") == 3);
+    free(a);
+    a = range_of(ctx, doc, 612000, 5 * page, UINT64_MAX);
+    TRUE(count_of(a, "\"para\":") == 0 && strstr(a, "\"lines\":[],\"blocks\":[]") && number_after(a, "\"pages\":") == 5);
+    free(a);
+    a = range_of(ctx, doc, 612000, top + 1, top + 1);
+    TRUE(count_of(a, "\"para\":") == 0);
+    free(a);
+    EXPECT(nl_doc_layout_range(ctx, doc, 612000, 2, 1, &buf), NL_E_INVALID_ARG);
+    TRUE(buf == 0);
+    EXPECT(nl_doc_layout_range(ctx, doc, 35999, 0, 1, &buf), NL_E_RANGE);
+    EXPECT(nl_doc_layout_range(ctx, doc, 612000, 0, 1, NULL), NL_E_INVALID_ARG);
+
+    /* An edit on the first page moves the lines of the others and changes the revision. */
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 3, 0, B("new\n"), 4), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    a = range_of(ctx, doc, 612000, page, page + top + line);
+    TRUE(number_after(a, "\"para\":") == 48 && number_after(a, "\"rev\":") != rev);
+    free(a);
+
+    /* The whole range holds the lines of the full layout, byte for byte. */
+    a = range_of(ctx, doc, 612000, 0, UINT64_MAX);
+    EXPECT(nl_doc_layout(ctx, doc, 612000, &buf), NL_OK);
+    char *full = text_of(ctx, buf, NULL);
+    TRUE(strcmp(strstr(a, "\"lines\":"), strstr(full, "\"lines\":")) == 0);
+    free(a);
+    free(full);
+
+    /* One call deletes a selection over many paragraphs: from (1, 2) to (100, 1). */
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_delete_text(ctx, txn, 1, 2, (4 - 2) + (3 + 1) + 97 * (4 + 1) + 1 + 1), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    uint64_t n = 0;
+    EXPECT(nl_doc_paragraph_count(ctx, doc, &n), NL_OK);
+    TRUE(n == 201 - 99 && para_is(ctx, doc, 0, "line") && para_is(ctx, doc, 1, "liine") && para_is(ctx, doc, 2, "line"));
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+}
+
 /* BA-01, LR-002: a paragraph wider than 2^32 milli-points. */
 static void test_endless_line(uint64_t ctx) {
     const size_t n = 2000000;
@@ -515,6 +586,7 @@ int main(int argc, char **argv) {
     test_transactions(ctx);
     test_layout_and_commands(ctx);
     test_boundaries(ctx);
+    test_layout_range(ctx);
     test_endless_line(ctx);
     test_threads(ctx);
     EXPECT(nl_ctx_free(ctx), NL_OK);

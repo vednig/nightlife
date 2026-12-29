@@ -14,6 +14,16 @@ pub struct Step {
     priv deltas: Vec<Delta>
 }
 
+/// Blocks `[at, +removed)` were replaced by `added` others.
+@derive(Copy)
+pub struct Change { pub at: u64, pub removed: u64, pub added: u64 }
+
+/// What changed since somebody last asked, oldest first; everything may have if `all`.
+pub struct Changes { pub all: bool, pub list: Vec<Change> }
+
+/// More changes than this between two looks are not worth following one by one.
+const MAX_CHANGES: u64 = 64
+
 pub struct Document {
     priv blocks: Vec<Block>
     /// Block index of each paragraph.
@@ -27,12 +37,13 @@ pub struct Document {
     priv saved: u64
     priv written: Option<u64>
     priv next_state: u64
+    priv changes: Changes
 }
 
 pub fn Document.new(move blocks: Vec<Block>) -> Document {
     let d = Document {
         blocks: move blocks, para_at: [], undo: [], redo: [], open: .None, state: 0, saved: 0, written: .None,
-        next_state: 1,
+        next_state: 1, changes: Changes { all: true, list: [] },
     }
     d.reindex()
     d
@@ -46,6 +57,8 @@ priv fn Document.reindex(mut d: Document) {
 }
 
 pub fn Document.blocks(d: Document) -> [Block] { d.blocks.view_of() }
+/// Changes since the last call.
+pub fn Document.take_changes(mut d: Document) -> Changes { std.mem.replace(mut d.changes, Changes { all: false, list: [] }) }
 pub fn Document.paragraph_count(d: Document) -> u64 { d.para_at.len() }
 pub fn Document.in_txn(d: Document) -> bool { d.open.is_some() }
 pub fn Document.undo_depth(d: Document) -> u64 { d.undo.len() }
@@ -79,6 +92,8 @@ pub fn Document.paragraph(d: Document, para: u64) -> view Paragraph fails { Edit
 priv fn Document.apply(mut d: Document, move delta: Delta) -> Delta {
     let Delta { at, new_len, old } = move delta
     let put = old.len()
+    if d.changes.list.len() >= MAX_CHANGES { d.changes = Changes { all: true, list: [] } }
+    if !d.changes.all { d.changes.list.push(Change { at, removed: new_len, added: put }) }
     let taken: Vec<Block> = []
     if put == new_len {
         let i = at

@@ -89,6 +89,7 @@ pub fn State.boundary(s: State, doc: u64, para: u64, at: u64, kind: u32, dir: u3
 pub fn State.close_doc(mut s: State, doc: u64) fails { Fault } {
     let _ = s.doc(doc)?
     let _ = s.docs.remove(doc)
+    let _ = s.views.remove(doc)
     // Its open transaction, if any, goes with it.
     let orphan: Option<u64> = .None
     for t in s.txns.keys_view() { if s.txns.lookup(t) == .Some(doc) { orphan = .Some(t) } }
@@ -103,13 +104,23 @@ pub fn State.paragraph_text(mut s: State, doc: u64, para: u64) -> u64 fails { Fa
     s.keep(std.bytes.of_str(text))
 }
 
-pub fn State.layout(mut s: State, doc: u64, width: u32) -> u64 fails { Fault } {
+/// `range` is the part of the canvas to describe, or `.None` for all of it.
+pub fn State.layout(mut s: State, doc: u64, width: u32, range: Option<(u64, u64)>) -> u64 fails { Fault } {
+    let _ = s.doc(doc)?
     if width != 0 && (width < nightlife.layout.MIN_WIDTH || width > nightlife.layout.MAX_WIDTH) {
-        let _ = s.doc(doc)?
         fail bad(E_RANGE, "page width must be 0 or between 36000 and 100000000 milli-points")
     }
-    let list = nightlife.layout.display_list(s.doc(doc)?.doc, s.doc(doc)?.page_setup(), width)
-    s.keep(std.bytes.of_str(list))
+    if range is .Some(r) && r.0 > r.1 { fail bad(E_INVALID_ARG, "the range ends before it starts") }
+    let changes = s.with_doc(doc) { mut d => d.doc.take_changes() }?
+    let kept = s.views.remove(doc)
+    let view = (move kept) ?? nightlife.layout.View.new()
+    let d = s.doc(doc)?
+    let list = match range {
+        .Some(r) => view.range(d.doc, changes, d.page_setup(), width, r.0, r.1),
+        .None => view.whole(d.doc, changes, d.page_setup(), width),
+    }
+    s.views.insert(doc, move view)
+    s.keep(move list)
 }
 
 pub fn State.begin(mut s: State, doc: u64) -> u64 fails { Fault } {

@@ -1,4 +1,4 @@
-/// The C ABI, exactly the functions of docs/BRIDGE.md v1.1. Each export checks its raw pointers,
+/// The C ABI, exactly the functions of docs/BRIDGE.md v1.2. Each export checks its raw pointers,
 /// runs one operation and stores the result; no other file touches raw memory.
 /// An out-parameter is set to 0 first, so it is 0 after any failure, a trap included.
 namespace nightlife.bridge
@@ -292,7 +292,18 @@ pub fn nl_doc_layout(ctx: u64, doc: u64, width_milli_pt: u32, out_buf: Option<st
 }
 priv fn op_layout(mut s: State, doc: u64, width: u32, missing: bool) -> u64 fails { Fault } {
     need_out(missing)?
-    s.layout(doc, width)?
+    s.layout(doc, width, .None)?
+}
+
+@export("nl_doc_layout_range")
+pub fn nl_doc_layout_range(ctx: u64, doc: u64, width_milli_pt: u32, y_from: u64, y_to: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    provide { std.Unsafe } { clear(out_buf) }
+    let r = run(ctx) { mut s => try op_layout_range(mut s, doc, width_milli_pt, y_from, y_to, out_buf.is_none()) }
+    provide { std.Unsafe } { give(out_buf, r) }
+}
+priv fn op_layout_range(mut s: State, doc: u64, width: u32, from: u64, to: u64, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    s.layout(doc, width, .Some((from, to)))?
 }
 
 @export("nl_command_list")

@@ -30,5 +30,5 @@ prototypes docs/BRIDGE.md > "$out/contract.txt"
 diff -u "$out/normative.txt" "$out/generated.txt"
 diff -u "$out/contract.txt" "$out/normative.txt"
 n=$(wc -l < "$out/normative.txt" | tr -d ' ')
-[ "$n" -eq 27 ] || { echo "expected 27 prototypes, found $n"; exit 1; }
+[ "$n" -eq 28 ] || { echo "expected 28 prototypes, found $n"; exit 1; }
 echo "header_diff: OK, $n prototypes identical in BRIDGE.md, nightlife.h and the generated header"

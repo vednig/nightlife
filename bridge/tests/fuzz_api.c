@@ -225,7 +225,7 @@ static void refuse(Ctx *c) {
     uint32_t flag = 0;
     uint8_t byte = 'x';
     const uint32_t bad = S(1), closed = S(1) | S(6);
-    switch (below(19)) {
+    switch (below(20)) {
     case 0: CALL(bad, nl_buf_len(c->h, h, &out)); break;
     case 1: CALL(bad, nl_buf_copy(c->h, h, &byte, 1)); break;
     case 2: CALL(bad, nl_buf_free(c->h, h)); break;
@@ -244,6 +244,7 @@ static void refuse(Ctx *c) {
     case 15: CALL(closed, nl_txn_delete_text(c->h, h, 0, 0, 1)); break;
     case 16: CALL(bad, nl_doc_mark_saved(c->h, h)); break;
     case 17: CALL(bad, nl_doc_boundary(c->h, h, 0, 0, 1, 1, &out)); break;
+    case 18: CALL(bad, nl_doc_layout_range(c->h, h, 0, 0, 1, &out)); break;
     default:
         /* As a context: never one of the live ones. */
         if (h == ctxs[0].h || h == ctxs[1].h || h == ctxs[2].h) h = 0;
@@ -320,6 +321,19 @@ static void with_doc(Ctx *c, Doc *d) {
     case 5: CALL(open, nl_doc_undo(c->h, d->h, &did)); break;
     case 6: CALL(open, nl_doc_redo(c->h, d->h, &did)); break;
     case 7:
+        if (below(2)) { /* the kept layout, with its edits, against a full one */
+            uint64_t from = below(3) ? 0 : rnd() >> below(64), to = from + (rnd() >> (1 + below(63)));
+            if (from > to) CALL(S(2), nl_doc_layout_range(c->h, d->h, 0, from, to, &h));
+            CALL(S(0), nl_doc_layout_range(c->h, d->h, 0, 0, UINT64_MAX, &h));
+            char *all = (char *)take(c->h, h, &n);
+            CALL(S(0), nl_doc_layout(c->h, d->h, 0, &h));
+            char *full = (char *)take(c->h, h, &m);
+            char *x = memmem(all, n, "\"lines\":", 8), *y = memmem(full, m, "\"lines\":", 8);
+            MUST(x && y && n - (x - all) == m - (y - full) && !memcmp(x, y, m - (y - full)), "kept layout differs from the full one");
+            free(all);
+            free(full);
+            break;
+        }
         if (CALL(S(0) | S(7), nl_doc_layout(c->h, d->h, below(8) ? 100000 + (uint32_t)below(600000) : (uint32_t)rnd(),
                                             &buf)) == 0) {
             uint8_t *p = take(c->h, buf, &n);
