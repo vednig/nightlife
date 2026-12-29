@@ -1,0 +1,129 @@
+{
+  "critic": "bridge-abi",
+  "round": 1,
+  "target": "t3/docx-core-bridge-slice@c24b8ab",
+  "score": 55,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "BA-01",
+      "severity": "blocker",
+      "area": "trap/hostile input",
+      "evidence": "core/layout/layout.blood:106 (and :74 `let x: u32`, :142-144 `let w: u32` / `w += ...`); command: open_trap.c on a 2,995-byte DOCX -> 'trap: integer_overflow in nightlife_core:nightlife.layout.break_lines at layout/layout.blood:106'",
+      "expected": "No public function traps on any file or argument. A file that opens can be laid out, or is refused with a status.",
+      "actual": "Spaces never break a line (`c.c != ' '`), so their advances accumulate in a u32 and overflow at about 1.7 million consecutive spaces (1,000,000 is fine, 1,800,000 traps). nl_doc_open_docx returns 0, nl_doc_layout traps, and the whole context is then lost: saving a second, unrelated document with unsaved edits returns NL_E_INTERNAL (11). Typing or pasting the same text via nl_txn_insert_text also traps.",
+      "repro": "Take tests/corpus/docx/01-plain-text.docx and add to word/document.xml a paragraph <w:p><w:r><w:t xml:space=\"preserve\">a + 1,800,000 spaces</w:t></w:r></w:p> (deflates to about 3 KB). In one context: nl_doc_new, insert text; nl_doc_open_docx the file; nl_doc_layout(612000) -> NL_E_TRAP; nl_doc_save_docx on the first document -> 11.",
+      "required_fix": "Make line widths overflow-safe (u64 or saturating, clamp emitted x/w) in break_lines, push_run and the fold; audit other u32 accumulations.",
+      "acceptance_test": "contract_test: a paragraph of 2,000,000 spaces, both inserted and opened from a DOCX, lays out at widths 36000, 612000 and 100000000 with NL_OK and trap code 0."
+    },
+    {
+      "id": "BA-02",
+      "severity": "major",
+      "area": "fidelity/open-edit-save",
+      "evidence": "core/codecs/docx/read.blood rebinds() at core/codecs/docx/read.blood:95 vs the `nlw:` attribute prefix the core writes; command: uline.c <default-namespace.docx> 4",
+      "expected": "After underline, save and reopen, the document has the same paragraphs and text as before saving.",
+      "actual": "In a valid DOCX whose main part uses WordprocessingML as the default namespace with no prefixed alias, underlining writes <u xmlns:nlw=\"...wordprocessingml...\" nlw:val=\"single\"/>. On reopen rebinds() treats that declaration as a rebinding and keeps the whole paragraph opaque: paragraph count goes 2 -> 1 and the underlined paragraph is not listed, editable or laid out. Every call returns NL_OK; the report says w:p preserved-verbatim with content_loss:false. Bytes stay in the file. Bold and italic do not trigger it. tests/corpus/docx/12-default-namespace.docx hides it because it also binds xmlns:q to the same URI.",
+      "repro": "Replace word/document.xml with <document xmlns=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><body><p><r><t>Quarterly revenue was 4.2 million.</t></r></p><p><r><t>Second paragraph.</t></r></p></body></document>; open, begin, nl_txn_set_format(para 0, 0, 9, 4, 4), commit, save, reopen, count paragraphs.",
+      "required_fix": "Make rebinds() accept an extra prefix bound to the same WordprocessingML URI (only a changed binding of the root prefix, or a foreign URI on it, should make a block opaque).",
+      "acceptance_test": "Round-trip test on a default-namespace file without a prefixed alias: bold, italic and underline each survive save/reopen with unchanged paragraph count and text."
+    },
+    {
+      "id": "BA-03",
+      "severity": "major",
+      "area": "five-target contract tests (CANNOT_RUN evidence)",
+      "evidence": "bridge/tests/run_tests.sh (macOS arm64 only); bridge/tests/contract_test.c:5 `#include <pthread.h>`; command: blood build . --target windows-x64|windows-arm64|linux-x64 --emit cdylib; command: adb devices",
+      "expected": "A contract test per function runs on macOS, Windows, Linux, Android and iOS (charter threshold).",
+      "actual": "All 25 functions are exercised on macOS arm64 (387/0). I also ran macOS x64 under Rosetta (387/0) and iOS simulator 18.5 (387/0, which the builder had not run). CANNOT_RUN: Windows x64 and arm64 (lld-link cannot open kernel32.lib, synchronization.lib, bcrypt.lib; no DLL exists); Linux (static lib builds but is never linked or run; cdylib fails on crti.o, crtbeginS.o, -lm); Android arm64 (.so builds and exports nl_* and blood_*, but adb lists no device and I did not boot an emulator with 3.1 GB free); iOS device (none). The target has no .github/workflows although DR-0002 says they are provided, and the contract test uses POSIX threads so it will not build with MSVC. No shells are in the target, so 'shells stay thin' is also unverified. Per DR-0002 amendment the gatekeeper treats CANNOT_RUN as a gate FAIL.",
+      "repro": "Run the three cdylib builds and adb devices as above; git ls-files .github on c24b8ab returns nothing.",
+      "required_fix": "Add Windows and Linux runners (CI) and an Android emulator run of contract_test; make the test's threading portable; add the iOS simulator run to run_tests.sh.",
+      "acceptance_test": "CI logs show contract_test with 0 failures on windows-latest (DLL), ubuntu (.so), an Android arm64 emulator, an iOS simulator and macOS."
+    },
+    {
+      "id": "BA-04",
+      "severity": "minor",
+      "area": "threading",
+      "evidence": "core/bridge/context.blood:98-108 enter() (claim/put with SPINS=100000); command: wrap.c contention probe",
+      "expected": "Calls from the creating thread succeed; only other threads get NL_E_THREAD.",
+      "actual": "A foreign thread's call temporarily claims the root box. While one or four foreign threads call nl_doc_new on the context (all correctly get NL_E_THREAD), the owner's own calls failed spuriously with NL_E_THREAD 2143 and 2521 times in 1,000,000 iterations. Reachable only when a shell is already misusing the ABI, but the owner is then told it is on the wrong thread.",
+      "repro": "Thread A loops nl_doc_new/nl_doc_close on its context while thread B loops any call on the same context handle; count A's non-zero statuses.",
+      "required_fix": "Read the immutable owner thread without taking exclusive ownership of the box, or keep the owner id in the handle table.",
+      "acceptance_test": "Stress test with 4 foreign threads for 1,000,000 owner iterations: zero owner failures."
+    },
+    {
+      "id": "BA-05",
+      "severity": "minor",
+      "area": "threading",
+      "evidence": "core/bridge/context.blood:83 and :103 (std.perf.thread_id() as owner identity); command: wrap.c exited-owner probe",
+      "expected": "BRIDGE.md: calls must come from the thread that created the context; another thread gets NL_E_THREAD.",
+      "actual": "Thread ids are reused. A thread started after the owner exited used and freed the owner's context successfully in 71 of 200 tries (NL_E_THREAD in the other 129), so the result is nondeterministic.",
+      "repro": "Thread A: nl_ctx_new, nl_doc_new, exit and join. Thread B: nl_doc_paragraph_count on those handles; repeat 200 times.",
+      "required_fix": "Use a never-reused per-thread token, or document that a context must be freed before its thread exits and that reuse is undefined.",
+      "acceptance_test": "The probe returns the same status in all 200 tries."
+    },
+    {
+      "id": "BA-06",
+      "severity": "minor",
+      "area": "memory accounting/test gate",
+      "evidence": "bridge/tests/fuzz_api.c:383 (live_bytes), :425 and :433 (live_bytes printed, never asserted); bridge/BUILD_RESULTS.md Leaks bullet; command: fuzz_shim (malloc interposer)",
+      "expected": "SPEC §4 'leak-tested under fuzz': the gate fails on a leak and reports a trustworthy number.",
+      "actual": "The observed '+830336 after 200 cycles / +977936 at end' (orchestrator: +914640 / +948816) is NOT an accumulating leak. Counting every malloc/calloc/realloc/posix_memalign/aligned_alloc/free on the release library: +136 bytes after 200 whole-corpus cycles and still +136 after 2000; RSS flat. malloc_zone_statistics does not track live blocks here (pure C posix_memalign(64)+free pairs also inflate blocks_in_use); that this also explains the byte figure is inferred. ASan RSS growth 390->487 MB is quarantine: with ASAN_OPTIONS=quarantine_size_mb=1 it stays 26-29 MB. Small residues remain untraced: +6380 B at end of 100k ops vs +9444 B at 500k ops (interposer); `leaks` reports 24 one-time blocks, 10816 B, identical at 100 and 2000 iterations. But the harness prints these numbers and passes whatever they are.",
+      "repro": "Link fuzz_api.c against an interposer dylib and run 200 then 2000 whole_cycle(); compare with the malloc_zone_statistics output.",
+      "required_fix": "Assert a bound in fuzz_api (ASan build: after-200-cycles delta == 0 and end residue below a small cap); drop or label the plain-build figure.",
+      "acceptance_test": "Injecting a one-byte-per-save leak makes run_tests.sh fail."
+    },
+    {
+      "id": "BA-07",
+      "severity": "minor",
+      "area": "fuzz coverage",
+      "evidence": "bridge/tests/fuzz_api.c open_file() (flips bytes of the ZIP container); command: flipcov.py nl/tests/corpus/docx",
+      "expected": "Damaged-input fuzzing reaches the XML reader and writer with hostile content.",
+      "actual": "Replicating that damage 20,000 times, 3,913 files still had a readable main part and 0 of them had XML different from the original, so CRC/inflate checks reject every content change first. An XML-level mutator (6,000 files) immediately produced save/reopen text mismatches (BA-02).",
+      "repro": "python3 -I flipcov.py tests/corpus/docx -> 'main part still readable 3913, of which XML differs from the original 0'.",
+      "required_fix": "Add a mutator that rewrites word/document.xml inside a valid ZIP (correct CRC) and check save/reopen text equality and no trap.",
+      "acceptance_test": "The fuzzer reports a non-zero count of opened files with mutated XML and fails on any trap or text mismatch."
+    },
+    {
+      "id": "BA-08",
+      "severity": "nit",
+      "area": "handle reference-checking",
+      "evidence": "core/bridge/context.blood:66-69 State.issued_as; command: edges.c nl_txn_commit(ctx, doc+2) -> 6",
+      "expected": "nightlife.h: freed, foreign or made-up handles give NL_E_INVALID_HANDLE.",
+      "actual": "A never-issued value (a document handle + 2) passes the range/tag check and returns NL_E_TXN_STATE 'the transaction is already closed'. No state is touched. All other stale, double-free, cross-context and cross-type cases I tried returned NL_E_INVALID_HANDLE; no handle repeated in 300,000 context create/free cycles.",
+      "repro": "d = nl_doc_new; nl_txn_commit(ctx, d + 2).",
+      "required_fix": "Record issued transaction handles (or a bitmap of kinds per counter index).",
+      "acceptance_test": "contract_test: nl_txn_commit/abort(doc + 2) == NL_E_INVALID_HANDLE."
+    },
+    {
+      "id": "BA-09",
+      "severity": "nit",
+      "area": "trap out-parameters",
+      "evidence": "bridge/include/nightlife.h:7 vs :11; command: edges.c prints 'out_buf after the call: dead' after the BA-01 trap",
+      "expected": "'On failure every out-parameter is set to 0', and NL_E_TRAP is a failure.",
+      "actual": "A trapping export returns 0 without writing its out-parameters, so they keep the caller's old value. Blood does return 0 on trap (trap_probe: status 0, code 4), so NL_E_TRAP only exists via nl_check(); that shell-side mapping is allowed by docs/BRIDGE.md.",
+      "repro": "Preset out_buf to 0xdead, trigger BA-01, read out_buf.",
+      "required_fix": "Document the exception in nightlife.h (callers must zero out-parameters first), or add zeroing wrapper helpers beside nl_check().",
+      "acceptance_test": "Header text matches the probe's behaviour."
+    },
+    {
+      "id": "BA-10",
+      "severity": "nit",
+      "area": "command registry",
+      "evidence": "core/bridge/commands.blood:8-23 (hard-coded list); docs/registry/commands.tsv on branch g0-g1",
+      "expected": "BRIDGE.md: nl_command_list is a subset of commands.tsv.",
+      "actual": "The list is a hand-written second copy; the registry file is absent from the reviewed branch and nothing checks the two. Apple strings differ in modifier order (core 'Shift+Cmd+Z', registry 'Cmd+Shift+Z').",
+      "repro": "Compare nl_command_list output with docs/registry/commands.tsv.",
+      "required_fix": "Generate the list from commands.tsv or add a test comparing id, label and shortcuts.",
+      "acceptance_test": "The test fails when either side changes alone."
+    }
+  ],
+  "novel_probes": [
+    "edges.c: handle reuse over 20,000 freed contexts, cross-type/cross-context/closed/forged handles, SIZE_MAX and UINT64_MAX arguments, 1.0M and 1.8M spaces (found BA-01, BA-08, BA-09)",
+    "open_trap.c + 2,995-byte DOCX: trap on layout destroys an unrelated unsaved document (BA-01)",
+    "mutate.py + xmlfuzz.c: 6,000 XML-level mutants, random transactions, save/reopen and undo-all checks; 0 traps, 0 undo mismatches, text mismatches reduced to BA-02; 7,200 seeded sequences on unmodified corpus files: 0 mismatches",
+    "uline.c: underline round trip on a minimal default-namespace DOCX (BA-02)",
+    "wrap.c: no handle repeat in 300,000 context cycles; foreign-thread contention (BA-04); exited-owner thread-id reuse (BA-05)",
+    "interpose.c + fuzz_shim.c + ma.c: exact live-allocation counting vs macOS malloc statistics (BA-06)",
+    "flipcov.py: measures how much changed XML the bundled fuzzer can deliver (BA-07)",
+    "contract_test.c on iOS 18.5 simulator and on the x86_64 dylib under Rosetta; nightlife.h compiled as C99 and C++17 with -Werror -pedantic; re-ran run_tests.sh 20000 (all six steps ok, header_diff 25/25)"
+  ]
+}

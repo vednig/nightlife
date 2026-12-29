@@ -1,0 +1,251 @@
+{
+  "critic": "platform-linux",
+  "round": 1,
+  "target": "t3/build-linux-gtk-shell@47eae1c",
+  "score": 34,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "PL-001",
+      "severity": "blocker",
+      "area": "data loss: New / Open",
+      "evidence": "shells/linux/src/nl_window.c:394-413 and :350-381 (close the old doc with no dirty check), :455-458; command: scratch probe.c P1/P2 against the real core",
+      "expected": "New and Open on a dirty document ask Save / Discard / Cancel before the document is replaced (SHELL_BRIEF §1).",
+      "actual": "Only window close checks dirty. After typing 'UNSAVED IMPORTANT WORK' (nl_doc_is_dirty=1), win.new left an empty document with no dialog; the old handle was closed, so the work is unrecoverable. Opening another file does the same.",
+      "repro": "Type text, press Ctrl/Cmd+N (or open a file from the File tab).",
+      "required_fix": "Route New, Open and command-line open through the same dirty guard as close-request.",
+      "acceptance_test": "Test: dirty doc + win.new / open_path presents a dialog and the old doc stays open until the user answers."
+    },
+    {
+      "id": "PL-002",
+      "severity": "blocker",
+      "area": "rendering: document cannot be scrolled",
+      "evidence": "shells/linux/src/nl_canvas.c:1017-1042 (minimum=240, natural=content height) with shells/linux/src/nl_window.c:826 (plain widget in GtkScrolledWindow); screenshot /private/tmp/claude-502/-Users-ved-nightlife/df4cbc5d-5caf-4826-8475-0647cd357532/scratchpad/shots/long-doc.png",
+      "expected": "The whole document is reachable and the caret is kept in view.",
+      "actual": "GtkViewport allocates a non-scrollable child its minimum or the viewport size. For a 120-paragraph DOCX: canvas natural=3216, allocated=613, vadjustment upper=613=page_size, set_value(end) stays 0. Everything past paragraph 26 cannot be seen. There is also no scroll-to-caret code: after 60 Enters the caret is at y=1516 in a 613 px viewport.",
+      "repro": "Open a DOCX with 120 short paragraphs in a 1024x760 window and try to scroll.",
+      "required_fix": "Report the content size as minimum (or set vscroll-policy NATURAL, or implement GtkScrollable) and scroll the caret into view after every caret move. Cover horizontal scrolling too.",
+      "acceptance_test": "Test: for a 3-page doc vadj upper > page_size; after End-of-document the caret rectangle lies inside [value, value+page_size]."
+    },
+    {
+      "id": "PL-003",
+      "severity": "blocker",
+      "area": "accessibility: AT-SPI text is not NUL-terminated",
+      "evidence": "shells/linux/src/nl_canvas.c:1272 (g_bytes_new without the NUL); command: MallocPreScribble=1 probe.c P3; GTK gtk/a11y/gtkatspitext.c (4.14.5, 4.16.0, 4.24.2) passes g_bytes_get_data() straight to g_variant_new(\"(s)\")",
+      "expected": "GtkAccessibleText contents handed to AT-SPI are a valid C string, as GTK's own widgets return them.",
+      "actual": "20 of 20 slices lack a terminator (len=10, strlen=21, then heap bytes aa aa aa). On Linux, Orca reads would run past the buffer: garbage text, invalid UTF-8 on D-Bus, or a crash. The GTK header says the slice need not be terminated, but GTK's AT-SPI bridge relies on it. tests/test_canvas.c:30-40 compares exact length and so does not catch it. The Linux end-to-end effect is inferred from source; AT-SPI cannot run here.",
+      "repro": "Call iface->get_contents(at,0,10) and compare strlen(data) with g_bytes_get_size().",
+      "required_fix": "Return g_bytes_new_take(g_strndup(p0,n), n+1) or equivalent, matching GtkTextView, for every get_contents / get_contents_at path.",
+      "acceptance_test": "Test: for several ranges including empty, data is non-NULL, data[size-1]==0 and the string equals the expected slice; on Linux, an AT-SPI GetText returns exactly that slice."
+    },
+    {
+      "id": "PL-004",
+      "severity": "blocker",
+      "area": "fidelity: Carlito is not bundled",
+      "evidence": "shells/linux/CMakeLists.txt:112-116 (copies only assets/, no fonts); shells/linux/src/nl_canvas.c:93-120 (fonts read from developer paths, including /Users/ved/.t3/worktrees/...); screenshot /private/tmp/claude-502/-Users-ved-nightlife/df4cbc5d-5caf-4826-8475-0647cd357532/scratchpad/shots/no-carlito.png",
+      "expected": "SHELL_BRIEF §2: the Carlito TTFs that core ships are bundled with the shell, so drawn glyphs match core advances on any machine.",
+      "actual": "No Carlito file is on the branch or in the build output. It works here only because of the builder's worktree and an Apple private-framework Carlito.ttc. With those paths hidden by sandbox-exec, the fallback font is drawn at Carlito positions: runs overlap ('Normal,bolditalic,underlinedand') and punctuation is covered. The CI works around this by installing fonts-crosextra-carlito.",
+      "repro": "sandbox-exec with read denied on the three hard-coded font locations, then open 02-formatted-runs.docx.",
+      "required_fix": "Ship the four OFL TTFs with provenance, register them from the executable/install data dir only, fail loudly if they are missing, and remove the developer and CWD paths.",
+      "acceptance_test": "Test on a host without system Carlito: the Pango family resolved for a run is Carlito from the app's data dir, and drawn run width matches core w within 0.5 pt."
+    },
+    {
+      "id": "PL-005",
+      "severity": "major",
+      "area": "atomic save: permissions and links",
+      "evidence": "shells/linux/src/nl_window.c:255-257 (G_FILE_CREATE_REPLACE_DESTINATION); command: nightword --test-insert X --test-save-to on a 0600 file and on a symlink; GLib gio/glocalfileoutputstream.c fallback_strategy",
+      "expected": "Saving keeps the file's mode, follows a symlink to its target, and is always temp + rename.",
+      "actual": "A -rw------- document becomes -rw-r--r-- on save, so a private file becomes readable by other users. Saving through link.docx replaces the link with a regular file and leaves target.docx unchanged. If the temp file cannot be created, GLib unlinks the destination and then writes in place, which is not atomic (in a read-only dir it reported 'Error removing old file').",
+      "repro": "chmod 600 p.docx; save it; ls -l. ln -s target.docx link.docx; save link.docx; ls -l.",
+      "required_fix": "Resolve symlinks, write a temp file in the target dir with the original mode, fsync, rename; fail without unlinking if the temp cannot be created.",
+      "acceptance_test": "Test: after save, mode is still 0600, the symlink is still a link with updated target, and a forced temp-creation failure leaves the original intact."
+    },
+    {
+      "id": "PL-006",
+      "severity": "major",
+      "area": "error handling: failed open is invisible",
+      "evidence": "shells/linux/src/main.c:100-105 (g_printerr only); screenshot /private/tmp/claude-502/-Users-ved-nightlife/df4cbc5d-5caf-4826-8475-0647cd357532/scratchpad/shots/corrupt.png",
+      "expected": "SHELL_BRIEF §9: the nl_ctx_last_error message is shown to the user.",
+      "actual": "Opening 90-corrupt.docx from the command line (the path a desktop 'Open with' uses) shows a normal blank 'Untitled.docx' and no message. The error goes only to stderr.",
+      "repro": "nightword tests/corpus/docx/90-corrupt.docx",
+      "required_fix": "Present the same AdwAlertDialog as the in-app Open path, after the window is shown.",
+      "acceptance_test": "Test: command-line open of each negative corpus file leaves a visible dialog containing the core message."
+    },
+    {
+      "id": "PL-007",
+      "severity": "major",
+      "area": "chrome assets resolved relative to the working directory",
+      "evidence": "shells/linux/src/main.c:94 passes g_get_prgname() (a basename) to register_app_icons_and_css (main.c:20-66); screenshots /private/tmp/claude-502/-Users-ved-nightlife/df4cbc5d-5caf-4826-8475-0647cd357532/scratchpad/shots/table-light.png vs from-builddir.png",
+      "expected": "Icons and style.css load wherever the app is launched from; CMake has install rules.",
+      "actual": "Launched from the repo root, Undo, Redo, Bold, Italic, Underline and the Home tab all show the broken-image placeholder, and style.css is replaced by the inline fallback. From the build dir they load. CMakeLists.txt has no install() target. A Linux host with adwaita-icon-theme would resolve the standard icon names from the theme (not verifiable here), but the app icon and CSS would still be missed.",
+      "repro": "cd / && <build>/nightword file.docx",
+      "required_fix": "Compile assets into a GResource (or use an installed data dir) and add install rules.",
+      "acceptance_test": "Test: run from an empty CWD; gtk_icon_theme_has_icon is true for every icon used and the stylesheet comes from the resource."
+    },
+    {
+      "id": "PL-008",
+      "severity": "major",
+      "area": "table is invisible; banner does not say so",
+      "evidence": "shells/linux/src/nl_window.c:126-136 ('Preserved verbatim on save.'); screenshot /private/tmp/claude-502/-Users-ved-nightlife/df4cbc5d-5caf-4826-8475-0647cd357532/scratchpad/shots/table-light.png; command: probe.c P4; reports/g1/linux-on-macos/02-edited-bold-reopened.png",
+      "expected": "Content that is not drawn is marked at its position, or the banner and details say it is not shown (SPEC §4; BRIDGE handling 'not-rendered').",
+      "actual": "North/120/South/95 are absent and the text runs from 'Before the table.' to 'After the table.'. Saved bytes keep the table and the banner reports one construct, so this is not silent loss under SPEC. But the banner and Details say only 'preserved-verbatim': nothing says the content is hidden or where. Select All + Delete shows an empty page while the saved file still holds the table's text. The shell must not invent table layout, so the fix is shared with core.",
+      "repro": "Open 03-table.docx; then Select All, Delete, Save and read word/document.xml.",
+      "required_fix": "Core: emit a non-editable placeholder line in the display list and report 'not-rendered'. Shell: draw it, expose it to AT, and say in banner and Details that N items are not shown but are kept on save.",
+      "acceptance_test": "03-table.docx shows a placeholder between the two paragraphs, and the banner text contains 'not shown'."
+    },
+    {
+      "id": "PL-009",
+      "severity": "major",
+      "area": "zoom reflows the document",
+      "evidence": "shells/linux/src/nl_canvas.c:238-246 (layout width = window px / zoom, capped at 612000); command: probe.c P5",
+      "expected": "Zoom only magnifies; line breaks and page width do not depend on it (SPEC §4 deterministic pagination).",
+      "actual": "Same text at a 1024 px window: zoom 0.55 and 1.00 give page.w=612000, 8 lines; 1.45 gives 504827, 10 lines; 2.05 gives 357073, 14; 4.00 gives 183000, 30. Zooming in shrinks the page instead of magnifying it.",
+      "repro": "Click + in the Zoom group several times and watch the line breaks.",
+      "required_fix": "Lay out at the document page width independent of zoom and scroll horizontally. Any narrow-window reflow mode must be a separate, stated choice.",
+      "acceptance_test": "Test: line count and every run x/y from the display list are equal at zoom 0.5, 1.0, 2.0 and 4.0."
+    },
+    {
+      "id": "PL-010",
+      "severity": "major",
+      "area": "system text scaling ignored by the document",
+      "evidence": "shells/linux/src/nl_canvas.c:232 (fixed 96/72 px scale) and :1174 (pango_font_description_set_absolute_size); command: probe.c P7",
+      "expected": "SHELL_BRIEF §8: system text scaling is honoured.",
+      "actual": "With gtk-xft-dpi doubled, canvas natural width stays 864 and layout is unchanged; document glyphs are sized independently of the setting while the chrome scales.",
+      "repro": "Set GNOME Accessibility > Large Text (or gtk-xft-dpi=196608) and open a document.",
+      "required_fix": "Multiply the milli-point to pixel scale by gtk-xft-dpi/96*1024 and react to notify::gtk-xft-dpi.",
+      "acceptance_test": "Test: doubling gtk-xft-dpi doubles canvas pixel size with identical line breaks."
+    },
+    {
+      "id": "PL-011",
+      "severity": "major",
+      "area": "accessibility: text change events and properties",
+      "evidence": "shells/linux/src/nl_canvas.c:611 is the only gtk_accessible_text_update_contents call; :1271-1345 and :1490-1530 in the same file",
+      "expected": "Every content change notifies AT (insert and remove), the text box is marked multi-line, and LINE granularity returns a visual line.",
+      "actual": "Backspace, Delete, selection replace, Undo, Redo, New and Open emit no content notification, so a screen reader keeps stale text. GTK_ACCESSIBLE_PROPERTY_MULTI_LINE is not set. LINE and SENTENCE both return the whole paragraph. Found by source reading; AT-SPI cannot run here.",
+      "repro": "rg -n update_contents shells/linux/src",
+      "required_fix": "Emit REMOVE before and INSERT after each mutation or document swap, set MULTI_LINE, and use display-list lines for LINE.",
+      "acceptance_test": "Linux AT-SPI test: each of the listed operations produces matching text-changed events."
+    },
+    {
+      "id": "PL-012",
+      "severity": "major",
+      "area": "selection: no mouse drag",
+      "evidence": "shells/linux/src/nl_canvas.c:1549 (only GtkGestureClick; no GtkGestureDrag anywhere in shells/linux/src)",
+      "expected": "Dragging with the primary button selects text (SHELL_BRIEF §3 caret and selection; native editor behaviour).",
+      "actual": "Press-drag-release does not extend the selection. Only Shift+click, double-click and Shift+arrows work. It is not listed under Known Limitations.",
+      "repro": "Open any document and drag across a word.",
+      "required_fix": "Add a GtkGestureDrag that moves the caret while keeping the anchor, with autoscroll.",
+      "acceptance_test": "Test: simulated drag from offset a to b gives selection [a,b]."
+    },
+    {
+      "id": "PL-013",
+      "severity": "major",
+      "area": "editing rules implemented in the shell",
+      "evidence": "shells/linux/src/nl_canvas.c:9-13 and :149-167 (paragraph text cache), :524-552 (cross-paragraph delete sequence), :625-665 (delete unit), :993-1004 (word boundary); command: probe.c P8",
+      "expected": "SHELL_BRIEF §3 and SPEC §3: no document logic and no model beyond the display-list cache; all five shells behave the same.",
+      "actual": "The shell decides what a character and a word are. Deletion is per code point: one Backspace after the family emoji leaves U+1F468 U+200D U+1F469 U+200D (a dangling joiner) in the document. Words split only on space and tab. No text measurement is used for logic. Bridge v1.0 has no grapheme or word API, so this is partly a contract gap.",
+      "repro": "Insert 'A' + family emoji, press Backspace once, read nl_doc_paragraph_text.",
+      "required_fix": "Add core functions for previous/next grapheme and word boundary and range delete across paragraphs; make the shell call them.",
+      "acceptance_test": "Backspace after a ZWJ family, a flag pair or base+combining mark removes the whole cluster, with the same result in every shell."
+    },
+    {
+      "id": "PL-014",
+      "severity": "minor",
+      "area": "keyboard navigation and registry commands",
+      "evidence": "shells/linux/src/nl_canvas.c:865-960; shells/linux/src/nl_window.c:638-653; command: probe.c P10 (nl_command_list)",
+      "expected": "Home/End act on the visual line, Up/Down keep a goal column, Ctrl+arrows and PageUp/Down work, and registry commands are honoured or listed as gaps.",
+      "actual": "Home/End go to paragraph start/end; no goal column; Ctrl+arrows, Ctrl+Home/End and PageUp/Down do nothing. The registry lists file.close, edit.cut, edit.copy and edit.paste, but the shell maps none: there is no clipboard at all, and this is not in Known Limitations. Ctrl+A is hard-coded in the canvas instead of taken from the registry. The SHELL_BRIEF §6 minimum shortcut set is mapped.",
+      "repro": "Wrap a long paragraph, press End; press Ctrl+C / Ctrl+W.",
+      "required_fix": "Implement line-based navigation and map or document the remaining registry commands.",
+      "acceptance_test": "Key-event tests for each navigation key; every registry id is either mapped or listed in README gaps."
+    },
+    {
+      "id": "PL-015",
+      "severity": "minor",
+      "area": "save and close flow",
+      "evidence": "shells/linux/src/nl_window.c:573-582 and :296",
+      "expected": "'Save' in the close prompt saves and then closes; Save As proposes the current name.",
+      "actual": "Response 'save' calls trigger_save but never closes the window, so the user must close again. Save As always proposes 'Untitled.docx', even for an opened file.",
+      "repro": "Edit, close the window, choose Save.",
+      "required_fix": "Carry a close-after-save flag into the save completion; seed initial name/folder from current_file.",
+      "acceptance_test": "Test: after choosing Save the window is destroyed once the write succeeds, and stays open if it fails or is cancelled."
+    },
+    {
+      "id": "PL-016",
+      "severity": "minor",
+      "area": "build and binary depend on the developer's machine",
+      "evidence": "shells/linux/CMakeLists.txt:23-34; shells/linux/src/nl_canvas.c:112-115; command: strings nightword | grep /Users/",
+      "expected": "A clean clone builds only from its own tree or explicit paths, and the binary carries no personal paths.",
+      "actual": "CMake falls back to /Users/ved/nightlife/bridge, so this clean clone silently used another checkout's untracked header. The Release binary embeds /Users/ved/... including a worktree path, and also loads fonts from ./core/fonts in whatever directory it is started from.",
+      "repro": "Build the clone and run strings on the binary.",
+      "required_fix": "Delete the absolute and CWD-relative fallbacks.",
+      "acceptance_test": "strings shows no /Users or /home paths; configure without bridge/ and without -DNIGHTLIFE_BRIDGE_OUT fails."
+    },
+    {
+      "id": "PL-017",
+      "severity": "minor",
+      "area": "CI can pass without the real core",
+      "evidence": ".github/workflows/linux-gtk.yml:36-49 and :55-72",
+      "expected": "The only Linux evidence path fails when the real core is absent and verifies the toolchain download.",
+      "actual": "Without bridge/build_all.sh it switches to the fake core in Debug and reports success. When no .sha256 asset exists it prints the hash and continues, although the step is named 'SHA-256 verified'.",
+      "repro": "Run the workflow on this branch, which has no bridge/ directory (not run here).",
+      "required_fix": "Fail if the real core cannot be built; pin the expected hash in the workflow.",
+      "acceptance_test": "Workflow fails on a tree without bridge/ and on a tampered tarball."
+    },
+    {
+      "id": "PL-018",
+      "severity": "minor",
+      "area": "second launch resolves relative paths wrongly",
+      "evidence": "shells/linux/src/main.c:127-153 and :170-172",
+      "expected": "A second 'nightword file.docx' opens the file relative to the caller's directory.",
+      "actual": "With G_APPLICATION_HANDLES_COMMAND_LINE the running instance receives the argument and opens it against its own CWD; g_application_command_line_create_file_for_arg is not used. By source only: single-instance D-Bus forwarding cannot run here.",
+      "repro": "On Linux: start nightword in /tmp, then in another directory run nightword ./a.docx.",
+      "required_fix": "Resolve arguments with g_application_command_line_create_file_for_arg.",
+      "acceptance_test": "D-Bus session test: the second launch opens the caller's file."
+    },
+    {
+      "id": "PL-019",
+      "severity": "minor",
+      "area": "error state and fidelity cache",
+      "evidence": "shells/linux/src/nl_window.c:52-61, :333-345; shells/linux/src/nl_bridge.c:48-66",
+      "expected": "After a core trap the unsaved state is not reported as clean, and content_loss is current at save time.",
+      "actual": "b->trapped only suppresses the last-error lookup; calls continue. If nl_doc_is_dirty then fails, the error is discarded and the window counts as clean, so it closes without a prompt. The fidelity report is read only on open/new, so a later change of content_loss would not warn. By source only.",
+      "repro": "Force nl_doc_is_dirty to fail after an edit and close the window.",
+      "required_fix": "Keep a shell dirty flag set by document-changed, stop calling a trapped context and say so, and re-read the report before each save.",
+      "acceptance_test": "Test with a failing bridge stub: close still prompts; save re-reads content_loss."
+    },
+    {
+      "id": "PL-020",
+      "severity": "nit",
+      "area": "polish",
+      "evidence": "shells/linux/src/nl_window.c:87 and :954-955; shells/linux/src/main.c:108-120; command: px.py on /private/tmp/claude-502/-Users-ved-nightlife/df4cbc5d-5caf-4826-8475-0647cd357532/scratchpad/shots/from-builddir.png",
+      "expected": "User-facing strings and icons are meaningful and test hooks are not in release builds.",
+      "actual": "Status bar shows a byte offset ('Caret: P1:0'). The Home tab icon is the Bold glyph. 'Font'/'Zoom' captions measure 3.21:1 in light (5.78:1 dark), under 4.5:1 for small text. --test-insert/--test-save-to ship in Release and write a blank document even when the input failed to open.",
+      "repro": "Launch the app; run nightword --test-save-to out.docx 90-corrupt.docx.",
+      "required_fix": "Show line/column or nothing, use a neutral tab icon, do not dim captions below 4.5:1, compile test hooks out of Release.",
+      "acceptance_test": "Release binary rejects --test-*; caption contrast >= 4.5:1."
+    },
+    {
+      "id": "PL-021",
+      "severity": "nit",
+      "area": "Linux-only rows CANNOT_RUN",
+      "evidence": "docs/decisions/DR-0002-verification-limits-g1.md; command: uname -sr -> Darwin 24.6.0 (no Linux host or Docker)",
+      "expected": "Wayland, X11, AT-SPI2/Orca, Adwaita/Yaru/Breeze themes, portal file dialogs, IBus/Fcitx IME and a linux-x64 link and run are verified on Linux.",
+      "actual": "CANNOT_RUN, all of them. Quartz GTK is not Linux evidence. .github/workflows/linux-gtk.yml has not run. The ADW_DEBUG_* light/dark/high-contrast screenshots here are macOS-only evidence.",
+      "repro": "n/a on this host.",
+      "required_fix": "Run on an ubuntu-24.04 runner or a Linux desktop with the real linux-x64 core.",
+      "acceptance_test": "CI or desktop evidence for each listed row."
+    }
+  ],
+  "novel_probes": [
+    "Clean clone of 47eae1c, Release build against bridge/out/macos-arm64/libnightlife_core.a: ctest 1/1 passed. NIGHTLIFE_USE_FAKE=ON in Release is rejected at configure.",
+    "Corpus sweep via the headless hook: 01-12 (incl. .docm) open and save with identical ZIP part lists; 90-94 are rejected with core messages.",
+    "Own C harness driving the real NightWordWindow/Canvas: unsaved-work discard on New/Open, AT text termination under MallocPreScribble, edits around an invisible table, zoom reflow, scroll range, 200% text DPI, grapheme deletion, CR/CRLF (core and shell agree: no defect), command registry dump.",
+    "Clean-machine font simulation with sandbox-exec denying the hard-coded Carlito paths (PL-004).",
+    "Save metadata probe on 0600, hard-linked, symlinked and read-only-directory targets (PL-005).",
+    "Linux static archive inspected with llvm-readobj: no R_X86_64_32/32S relocations, so PIE linking should not fail on that account (not linked here).",
+    "API floor: all shell sources pass -fsyntax-only with GTK max 4.14 / libadwaita max 1.5 version macros, no warnings.",
+    "Screenshots with ADW_DEBUG_COLOR_SCHEME=prefer-light/dark and ADW_DEBUG_HIGH_CONTRAST=1 in /private/tmp/claude-502/-Users-ved-nightlife/df4cbc5d-5caf-4826-8475-0647cd357532/scratchpad/shots/: colours follow the theme, no hard-coded colour in src or style.css. Canvas focus ring is 2 logical px, 5.02:1 light and 9.59:1 dark.",
+    "Blue floating button in the builder's 02 screenshot: not app chrome. It carries the macOS Caps Lock glyph and system-accent style, no code in shells/linux creates it, and it is absent from all captures taken here. Identification is by appearance and source; Caps Lock was not toggled to reproduce it."
+  ]
+}

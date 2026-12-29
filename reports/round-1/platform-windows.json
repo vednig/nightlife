@@ -1,0 +1,291 @@
+{
+  "critic": "platform-windows",
+  "round": 1,
+  "target": "t3/build-nightword-winui-shell@ccf6ca9",
+  "score": 12,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "WIN-01",
+      "severity": "blocker",
+      "area": "build",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:79,104-105,193,250,297-300,309,436-437,450,541-546,573,581,594; shells/windows/NightWord/MainWindow.xaml:5. Command: dotnet build of a probe project compiling the code-behind against WindowsAppSDK 1.6.250205002 + Win2D 1.3.2 reference assemblies with stubbed XAML fields",
+      "expected": "The WinUI C# and XAML compile.",
+      "actual": "35 C# error diagnostics over three passes (8 as written; 27 more once declaration errors were patched in a probe copy only), so more may remain hidden. Examples: missing usings for CanvasControl/VirtualKey; FileIO.ReadBytesAsync, Symbol.SaveAs, CanvasFontStyle, CoreTextUnderlineType and AutomationElement do not exist; CoreTextRange has StartCaretPosition/EndCaretPosition, not Start/End; NotifyTextChanged needs 3 arguments; CoreTextTextRequest has no Selection; ITextRangeProvider members missing or wrong; in the accelerator lambda '(_, args)' the '_ = Task' lines assign a Task to the sender parameter. MainWindow.xaml:5 also wires InfoBar.ActionButtonClick, which does not exist.",
+      "repro": "Create a net8.0-windows10.0.19041.0 library with EnableWindowsTargeting=true, reference Microsoft.WinUI.dll, Microsoft.InteractiveExperiences.Projection.dll and Microsoft.Graphics.Canvas.Interop.dll from NuGet, add MainWindow.xaml.cs, App.xaml.cs and stubs for InitializeComponent and named elements, then dotnet build.",
+      "required_fix": "Build the shell on a Windows runner and fix every C# and XAML compiler error.",
+      "acceptance_test": "dotnet build -c Release for x64 and ARM64 on windows-latest exits 0, with the log retained."
+    },
+    {
+      "id": "WIN-02",
+      "severity": "blocker",
+      "area": "bridge-integration",
+      "evidence": "shells/windows/Nightlife.Interop/Bridge.cs:39-42,95; shells/windows/NightWord/MainWindow.xaml.cs:57,290. Test probe against the real core dylib: ctx.Commands() throws JsonException at $",
+      "expected": "The shell parses the real nl_command_list JSON: {\"v\":1,\"commands\":[{id,label,shortcut:{default,apple},owner}]}.",
+      "actual": "Commands() deserializes a bare CommandInfo[] with a string shortcut. The real core returns an object, so JsonException is thrown from the MainWindow constructor: the app would crash at launch even once it compiles. The fake core returns \"[]\", which hides this.",
+      "repro": "Link libnightlife_core.a into a dylib, reference Nightlife.Interop, call new NightlifeContext().Commands().",
+      "required_fix": "Model the real schema (v, commands[], shortcut.default) and make the fake emit the same shape.",
+      "acceptance_test": "A real-core test asserts Commands() returns 14 entries with non-empty shortcut.default, including file.save_as = F12."
+    },
+    {
+      "id": "WIN-03",
+      "severity": "blocker",
+      "area": "data-loss",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:341-357,379,381-412. Test probe running these methods verbatim against the real core",
+      "expected": "Shift+arrow selection never causes an edit to text the user did not select; a selection is either correct across paragraphs or clamped to one.",
+      "actual": "The anchor is a byte offset with no paragraph. After extending across a paragraph break, it is reapplied to the new paragraph. 'abcdefgh|XYZ': caret at start of paragraph 2, Shift+Left once, Backspace deletes all of 'abcdefgh'. Caret at offset 1, Shift+Left twice, Enter turns 'abcdefgh' into 'a'. Shift+Right into a shorter paragraph then Delete throws.",
+      "repro": "Two paragraphs 'abcdefgh','XYZ'; caret=(1,0); MoveCaret(-1,true); DeleteSelectionOrAdjacent(true). Result: ['', 'XYZ'].",
+      "required_fix": "Store anchor as (paragraph, byte) and implement cross-paragraph ranges, or clamp extension to the anchor paragraph. Apply the same to Shift+click and vertical movement.",
+      "acceptance_test": "Tests for the three probe sequences show that only the highlighted characters change and nothing throws."
+    },
+    {
+      "id": "WIN-04",
+      "severity": "blocker",
+      "area": "errors",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:185,198-209,232-251,277,280-281,350,403,410; grep shows no catch or UnhandledException handler in shells/windows/NightWord other than the rethrow at line 277. Test probe: stale caret after Undo throws BridgeException",
+      "expected": "Bridge errors are caught and shown with nl_ctx_last_error text; no input crashes the app (SHELL_BRIEF #9).",
+      "actual": "Every BridgeException, IO error or JSON error escapes event handlers and async void methods, which ends the process and loses unsaved work. Triggers include opening a corrupt or encrypted file (status 4/5), a failed write, a trap, and Enter after Undo (Undo leaves _caretByte=5 in an empty paragraph).",
+      "repro": "Type 'hello' into a new document, Undo, press Enter; or open tests/corpus/docx/90-corrupt.docx.",
+      "required_fix": "Wrap every command in one checked handler that shows an error dialog; clamp caret and anchor after undo/redo; recover or recreate the context after a trap.",
+      "acceptance_test": "Opening corrupt and encrypted files shows a message and keeps the current document; undo followed by typing succeeds."
+    },
+    {
+      "id": "WIN-05",
+      "severity": "blocker",
+      "area": "packaging",
+      "evidence": "shells/windows/NightWord/NightWord.csproj:2-3; .github/workflows/windows-winui.yml:27,32-33; shells/windows/Nightlife.Interop/Native.cs:8",
+      "expected": "nightlife_core.dll for each architecture is included in the app output and MSIX.",
+      "actual": "No item in NightWord.csproj copies or packages the DLL, and the app build ignores NIGHTLIFE_CORE_DLL. Only x64 is built, yet an ARM64 app is also built. The first native call would throw DllNotFoundException.",
+      "repro": "rg -n nightlife_core shells/windows/NightWord returns no project reference.",
+      "required_fix": "Add RID-conditional Content items for the x64 and arm64 DLLs and fail the build when one is missing.",
+      "acceptance_test": "The produced x64 and ARM64 MSIX each contain a matching-architecture nightlife_core.dll."
+    },
+    {
+      "id": "WIN-06",
+      "severity": "blocker",
+      "area": "text-input",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:45-46,540-549; shells/windows/NightWord/Package.appxmanifest:5. Spec https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-api-desktop-app-support",
+      "expected": "Text input works in a WinUI 3 desktop app on the declared minimum Windows version.",
+      "actual": "CoreTextServicesManager.GetForCurrentView() is called unguarded in the window constructor. Microsoft says ForCurrentView methods are unsupported in desktop apps and this class works only on Insider builds (another Microsoft page says Windows 11 only), while the manifest allows 10.0.17763. There is no CharacterReceived fallback and KeyDown handles no characters, so if TSF is unavailable typing is impossible or launch fails. Static finding; not run.",
+      "repro": "Launch on Windows 10 or a stable desktop build; see also microsoft-ui-xaml issue 4239.",
+      "required_fix": "Use a supported desktop text-input route (TSF through COM interop, or a supported hidden text control), and verify it on the minimum version.",
+      "acceptance_test": "On Windows 10 1809 or a raised documented floor and on Windows 11, Latin typing, dead keys and a Japanese IME all commit text."
+    },
+    {
+      "id": "WIN-07",
+      "severity": "blocker",
+      "area": "dialogs-data-loss",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:198-212,223-227,256-259",
+      "expected": "New, Open and Save from File work when the document is dirty or has content loss.",
+      "actual": "The backstage is itself a ContentDialog. Its SelectionChanged handler opens a second ContentDialog (discard prompt or content-loss warning) without closing the first. WinUI allows one open ContentDialog and throws on the second, in an unguarded async void handler. A close request while the backstage is open takes the same path (line 237). Static finding; not run.",
+      "repro": "Type text, choose File, then New.",
+      "required_fix": "Make backstage a non-dialog surface, or Hide() it and await closure before showing another dialog; serialize all dialogs.",
+      "acceptance_test": "UI test: File > New/Open with a dirty document shows Save/Discard/Cancel and each choice behaves correctly."
+    },
+    {
+      "id": "WIN-08",
+      "severity": "blocker",
+      "area": "contrast-theme",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:98,113,123; shells/windows/NightWord/App.xaml:1; shells/windows/NightWord/MainWindow.xaml:5",
+      "expected": "Document text, caret and selection follow theme resources in light, dark and high contrast.",
+      "actual": "Text and caret are drawn with Colors.Black on SheetBrush #252735 in dark theme, about 1.42:1, and on the system window colour in high contrast (1:1 for a black scheme). InkBrush is defined but never used. Selection is a hard-coded ARGB. No redraw on theme change.",
+      "repro": "Switch Windows to dark or a black high-contrast theme and open a document.",
+      "required_fix": "Resolve ink, caret and selection from theme resources (system highlight colours in HC) and invalidate on ActualThemeChanged.",
+      "acceptance_test": "Screenshots and contrast checks: text >=4.5:1 and caret >=3:1 in light, dark and both HC polarities."
+    },
+    {
+      "id": "WIN-09",
+      "severity": "blocker",
+      "area": "accessibility",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:47-51,142-144,553-567; shells/windows/NightWord/MainWindow.xaml:3,5. Command: rg -n AutomationProperties shells/windows returns nothing",
+      "expected": "The document has an accessible name, receives keyboard and UIA focus, and shows a visible focus indicator (>=2 px, >=3:1).",
+      "actual": "No AutomationProperties anywhere. The UIA provider is a separate empty, non-focusable FrameworkElement, not the canvas that takes input. It has no name, keyboard-focus override or focus visual, and CanvasControl is never made a tab stop, so Focus() cannot be relied on.",
+      "repro": "Tab through the window with Narrator running.",
+      "required_fix": "Make one focusable custom control own drawing, input and the automation peer; set Name and IsTabStop; draw a focus visual.",
+      "acceptance_test": "Accessibility Insights: the document is reachable by Tab, announced with a name, and shows focus."
+    },
+    {
+      "id": "WIN-10",
+      "severity": "blocker",
+      "area": "xaml-resources",
+      "evidence": "shells/windows/NightWord/App.xaml:1; shells/windows/NightWord/MainWindow.xaml:4-5",
+      "expected": "App.xaml merges XamlControlsResources so WinUI control styles load.",
+      "actual": "Application.Resources holds only custom brushes. Without XamlControlsResources, InfoBar, NavigationView, CommandBar and the dialogs have no WinUI styles and can fail with missing-resource XamlParseException. Static finding; not run.",
+      "repro": "rg -n XamlControlsResources shells/windows returns nothing.",
+      "required_fix": "Add XamlControlsResources to ResourceDictionary.MergedDictionaries.",
+      "acceptance_test": "App launches on Windows and every control renders with Fluent styling."
+    },
+    {
+      "id": "WIN-11",
+      "severity": "blocker",
+      "area": "rendering",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml:5; shells/windows/NightWord/MainWindow.xaml.cs:56,66-73",
+      "expected": "The page canvas is sized to the layout so the document is visible and scrolls.",
+      "actual": "CanvasControl sits in a ScrollViewer and Border with no Height or MinHeight set in XAML or code. It has no intrinsic content height, so it would measure to zero and draw nothing. Static inference; not run.",
+      "repro": "Open any document and inspect DocumentCanvas.ActualHeight.",
+      "required_fix": "Set canvas height from page height and line extents (virtualize for long documents).",
+      "acceptance_test": "Screenshot on Windows shows all lines of a multi-page fixture, scrollable."
+    },
+    {
+      "id": "WIN-12",
+      "severity": "major",
+      "area": "uia-textpattern",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:561-606",
+      "expected": "TextPattern and ValuePattern give correct ranges, movement, bounds and events.",
+      "actual": "Beyond the compile errors: a backward selection builds a range with start>end, so GetText passes a negative length to Substring; ExpandToEnclosingUnit ignores format/word/line/paragraph; MoveEndpointByUnit reports movement even at the document ends; bounding rectangles are empty and RangeFromPoint returns the whole document; only a Value property change is raised, with no TextChanged or TextSelectionChanged events; SetValue rewrites the whole rich document.",
+      "repro": "Shift+Left to select, then call GetSelection()[0].GetText(-1).",
+      "required_fix": "Normalize ranges, implement the text units, real rectangles and hit testing, and raise text and selection automation events.",
+      "acceptance_test": "UIA client tests for backward selection, word/line/paragraph navigation, bounds and events pass."
+    },
+    {
+      "id": "WIN-13",
+      "severity": "major",
+      "area": "ime-tsf",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:430-460,541-548",
+      "expected": "CoreTextEditContext keeps the text service in step and never persists composition decoration.",
+      "actual": "FormatUpdating (IME composition styling) is committed to the document as real underline, adding undo steps and changing the saved DOCX. CompositionCompleted reports a fake whole-text change. Keyboard, undo, open and format edits never call NotifyTextChanged, only NotifySelectionChanged. A backward selection is passed as a reversed CoreTextRange. No LayoutRequested handler, so the candidate window cannot be placed. CompositionStarted and FocusRemoved are not handled. The context covers one paragraph only.",
+      "repro": "Compose with a Japanese IME and then save; inspect w:u in document.xml.",
+      "required_fix": "Render composition decoration visually only; notify exact modified range, new length and selection after every mutation; handle LayoutRequested; normalize ranges.",
+      "acceptance_test": "IME composition leaves no formatting behind; candidate window follows the caret; tests cover notification ranges."
+    },
+    {
+      "id": "WIN-14",
+      "severity": "major",
+      "area": "layout",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:69,113; shells/windows/NightWord/MainWindow.xaml:5. Test probe: Layout(504000) returns margin 63000 and 5 lines, Layout(612000) returns 4",
+      "expected": "The shell passes the page width to nl_doc_layout and draws page coordinates on the sheet once.",
+      "actual": "Border Width=816 with Padding=72 leaves a 672 DIP canvas, so the shell passes 504000 as the page width. The core then adds its own margin (x=63000), on top of the 96 px padding. Line breaks differ from other shells and margins are doubled.",
+      "repro": "Lay out 60 repeated words at 504000 and 612000.",
+      "required_fix": "Pass the page width (612000 for Letter), remove the Border padding, and scale for display.",
+      "acceptance_test": "Line breaks match the core display list at page width; left margin equals the page margin."
+    },
+    {
+      "id": "WIN-15",
+      "severity": "major",
+      "area": "text-rendering",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:101-113",
+      "expected": "Each run is drawn with its baseline at line.baseline and never rewraps.",
+      "actual": "The top is placed at baseline - font size instead of using the layout's measured baseline, and CanvasTextFormat keeps default wrapping with layout width = run.w, so a small width difference wraps the last word. kern, liga and clig are correctly set to 0. Static; not run.",
+      "repro": "Render a long run and compare baseline and width with the display list.",
+      "required_fix": "Set WordWrapping=NoWrap and offset by textLayout.LineMetrics[0].Baseline.",
+      "acceptance_test": "Pixel test: baselines within 0.5 pt and no rewrapped runs."
+    },
+    {
+      "id": "WIN-16",
+      "severity": "major",
+      "area": "fonts",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:103; shells/windows/NightWord/NightWord.csproj:3; shells/windows/README.md:58",
+      "expected": "Carlito TTFs from core/fonts are bundled and loaded by ms-appx URI (SHELL_BRIEF #2).",
+      "actual": "No font is packaged and the family is requested by bare name, so DirectWrite substitutes a font whose widths differ from the core's advances (caret, hit testing and selection drift).",
+      "repro": "Run on a machine without Carlito installed.",
+      "required_fix": "Package the four Carlito faces with OFL.txt and reference them as ms-appx:///...#Carlito.",
+      "acceptance_test": "The MSIX contains the fonts and a font-face check resolves to Carlito."
+    },
+    {
+      "id": "WIN-17",
+      "severity": "major",
+      "area": "keyboard",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:294-303,330-339,414-419,421-428. Command: python3 id-dispatch replay of lines 296-303 over the real command ids",
+      "expected": "Registry shortcuts run their command; toggles toggle and reflect the selection; G1 editing keys work.",
+      "actual": "file.save_as becomes id 'file.save_as', which lacks 'saveas' and matches 'save', so F12 performs a plain Save (overwriting the current file). Ctrl+B/I/U can only turn formatting on. Toggle buttons never reflect the selection. file.close (Ctrl+W) does nothing. Home/End are not handled.",
+      "repro": "Open a document, press F12; select bold text and press Ctrl+B.",
+      "required_fix": "Dispatch on exact command ids, toggle from current run state, and sync toggle buttons.",
+      "acceptance_test": "Tests: F12 shows the Save picker; Ctrl+B twice restores the original; button state follows selection."
+    },
+    {
+      "id": "WIN-18",
+      "severity": "major",
+      "area": "fluent-chrome",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml:3-5; rg -n 'SystemBackdrop|Mica' shells/windows returns nothing",
+      "expected": "Fluent window with Mica, ribbon grammar (File, Home tab, Font group, separate Undo/Redo quick access), and a Details action on the fidelity banner.",
+      "actual": "No Mica or system backdrop, and the root is painted opaque. One flat CommandBar with no tabs or groups; 'Home' is a button with no handler (a stub shown as a feature). The InfoBar has no ActionButton, so there is no Details action. Title bar uses ExtendsContentIntoTitleBar/SetTitleBar, but the row is 42 px against the Tall 48 px option with no caption inset, and the title shows neither file name nor dirty state.",
+      "repro": "Inspect MainWindow.xaml.",
+      "required_fix": "Add MicaBackdrop, a tabbed ribbon structure with groups, an InfoBar ActionButton, and size the title bar from AppWindow insets.",
+      "acceptance_test": "Windows screenshots show Mica, Home tab with Font group, QAT and a working Details button."
+    },
+    {
+      "id": "WIN-19",
+      "severity": "major",
+      "area": "save-atomicity",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:261-277",
+      "expected": "Save is atomic and a failed save leaves the document marked dirty with the original intact (SPEC, BRIDGE).",
+      "actual": "The temp file is created in the app TemporaryFolder, then MoveAndReplaceAsync'd to the target. Across volumes (USB, network, another drive) this cannot be an atomic rename. The temp file is not removed on failure, and the failure is rethrown into an unhandled context (WIN-04), so the _writeFailed flag does not help.",
+      "repro": "Save to a removable drive and interrupt the write.",
+      "required_fix": "Write the temp file beside the target and use File.Replace/ReplaceFileW (or a transacted StorageFile write), delete temp on failure and report the error.",
+      "acceptance_test": "Fault-injection test: original file intact, document still dirty, no temp left, error shown."
+    },
+    {
+      "id": "WIN-20",
+      "severity": "major",
+      "area": "msix",
+      "evidence": "shells/windows/NightWord/Package.appxmanifest:5,7; shells/windows/NightWord/NightWord.csproj:2; .github/workflows/windows-winui.yml:36. Command: file shells/windows/NightWord/Assets/*.png",
+      "expected": "A valid desktop MSIX is produced with correct asset sizes.",
+      "actual": "Wide310x150Logo is 310x310. The project sets neither EnableMsixTooling nor GenerateAppxPackageOnBuild, so dotnet build is unlikely to produce the .msix the CI uploads. TargetDeviceFamily is Windows.Universal for a full-trust desktop app (normally Windows.Desktop). Identity and names contain no Microsoft product names. Packaging not run.",
+      "repro": "file WideLogo.png reports 310 x 310.",
+      "required_fix": "Generate a 310x150 asset, enable single-project MSIX packaging, target Windows.Desktop, and fail CI if no .msix exists.",
+      "acceptance_test": "CI produces and validates x64 and ARM64 MSIX files."
+    },
+    {
+      "id": "WIN-21",
+      "severity": "major",
+      "area": "ci",
+      "evidence": ".github/workflows/windows-winui.yml:5,24-26,29,32-33. Test: real-core suite with -p:CorpusDir=tests/corpus/docx on a clone fails 4/4 with DirectoryNotFoundException",
+      "expected": "The workflow builds the Blood DLL, runs the real-core tests and builds the app.",
+      "actual": "This branch has no core/ directory, so 'blood build core' cannot work. No -o is passed although the next line searches bridge/out (bridge/build_all.sh uses 'cd core && blood build . -o ...'). tests/corpus is also absent, and even with it present the relative CorpusDir resolves against the test project directory, so all 4 tests fail. A failed x64 app build is masked if the ARM64 command succeeds. Path filters omit core/ and bridge/. The workflow has never run; Windows Blood is experimental.",
+      "repro": "git ls-tree HEAD core tests/corpus is empty; run the suite with the relative CorpusDir.",
+      "required_fix": "Merge or depend on the core branch, use the build_all.sh invocation with -o, pass an absolute CorpusDir, check each exit code, and widen path filters.",
+      "acceptance_test": "A green windows-latest run showing DLL build, 4/4 real-core tests and both app builds."
+    },
+    {
+      "id": "WIN-22",
+      "severity": "major",
+      "area": "test-coverage",
+      "evidence": "shells/windows/testsupport/nightlife_FAKE_TESTONLY.c:36-37; shells/windows/Nightlife.Interop.RealCore.Tests/RealCoreTests.cs:13-40",
+      "expected": "Every bridge path the shell uses has a real-core test.",
+      "actual": "Both suites pass (fake 5/5, real 4/4), but neither calls Commands(), Layout(), ParagraphText(), Undo/Redo, delete or set-format against the real core. That is why the launch crash in WIN-02 went unnoticed. The interop tests are not product-UI evidence.",
+      "repro": "Compare the calls in RealCoreTests.cs with MainWindow.xaml.cs.",
+      "required_fix": "Add real-core tests for every Bridge.cs method with its JSON schema.",
+      "acceptance_test": "Each Bridge.cs public method is exercised against the real core in CI."
+    },
+    {
+      "id": "WIN-23",
+      "severity": "minor",
+      "area": "bridge-contract",
+      "evidence": "shells/windows/Nightlife.Interop/Native.cs:9-60; shells/windows/Nightlife.Interop/Bridge.cs:43-58,60",
+      "expected": "Threading and ownership rules of nightlife.h are followed.",
+      "actual": "All declared P/Invoke signatures match the header (int32/uint64/nuint, UTF-8 as pointer+length) and nl_check reads the trap code on the calling thread. blood_thread_enter/leave is not declared or called for the UI thread, which the header requires for threads the core did not create (tests pass on macOS without it). Handles are raw ulong without SafeHandle, and buffers leak if BufLen/BufCopy throws.",
+      "repro": "Read Native.cs beside bridge/include/nightlife.h.",
+      "required_fix": "Call blood_thread_enter on the UI thread, free buffers in finally.",
+      "acceptance_test": "Contract test on Windows with the thread-enter call; leak test with forced copy failure."
+    },
+    {
+      "id": "WIN-24",
+      "severity": "minor",
+      "area": "icon-provenance",
+      "evidence": "shells/windows/NightWord/Assets/make_assets.py:10-16; design/icons/PROVENANCE.md:4",
+      "expected": "An original N monogram on a rounded square with transparent surround; provenance lists every glyph.",
+      "actual": "The mask is the union of an inset square and a circle, not a rounded square, and pixels outside it are opaque black (0,0,0,255). PROVENANCE omits the Bold, Document, Save, SaveAs and Help symbols. The art is original, and no Segoe icon font file is in the tree (system SymbolIcon only).",
+      "repro": "View Assets/Logo.png and read pixel (0,0).",
+      "required_fix": "Draw a true rounded square with alpha 0 outside; complete the provenance list.",
+      "acceptance_test": "Corner alpha is 0 and every referenced Symbol is listed."
+    },
+    {
+      "id": "WIN-25",
+      "severity": "minor",
+      "area": "docs-honesty",
+      "evidence": "shells/windows/README.md:22,58-63",
+      "expected": "README describes the current code.",
+      "actual": "Known gaps still says TSF does not commit text and there is no TextPattern/ValuePattern peer, contradicting the evidence table. It does correctly say WinUI was never compiled or run.",
+      "repro": "Read the Evidence table against Known gaps.",
+      "required_fix": "Remove stale bullets and record that the code-behind does not compile.",
+      "acceptance_test": "README claims agree with a Windows build log."
+    }
+  ],
+  "novel_probes": [
+    "Compiled MainWindow.xaml.cs and App.xaml.cs on macOS against the real Windows App SDK and Win2D reference assemblies, with stubbed XAML fields: 35 C# errors plus a nonexistent InfoBar event. Separately, dotnet build -p:EnableWindowsTargeting=true -p:Platform=x64 stops at XamlCompiler.exe exit 126 (platform error, not a C# result).",
+    "Called the shell's interop layer against the real core (libnightlife_core.a linked as a dylib): nl_command_list shape crashes Commands(); new-document paragraph text and empty insert work; layout at the shell's 504000 width gives different line breaks.",
+    "Ran MoveCaret, DeleteSelectionOrAdjacent and ReplaceSelection copied verbatim against the real core: cross-paragraph Shift selection deletes unselected text; Enter after Undo throws.",
+    "Ran the real-core suite with the CI workflow's relative CorpusDir: 4/4 fail with DirectoryNotFoundException.",
+    "Re-ran both interop suites from a clean clone: fake core 5/5 passed, real core 4/4 passed (absolute CorpusDir). WinUI runtime, XAML compile, MSIX, UIA, IME and theming remain unverified (no Windows host, DR-0002)."
+  ]
+}
