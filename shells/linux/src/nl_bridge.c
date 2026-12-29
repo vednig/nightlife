@@ -34,20 +34,23 @@ static const char *status_name(int32_t s) {
        ? nl_bridge_check((b), NL_E_INTERNAL, (op_name), (error))               \
        : nl_bridge_check((b), (call_expr), (op_name), (error)))
 
+static bool status_has_user_detail(int32_t s) {
+  return s == NL_E_FORMAT || s == NL_E_UNSUPPORTED || s == NL_E_INTERNAL;
+}
+
 static int32_t check_no_detail(NlBridge *b, int32_t status, const char *op, GError **out_err) {
   int32_t checked = nl_check(status);
   if (checked == NL_E_TRAP) {
     int32_t trap = blood_last_trap_code();
     const char *tmsg = blood_last_trap_msg();
     if (b) b->trapped = true;
-    g_set_error(out_err, NL_BRIDGE_ERROR, NL_E_TRAP,
-                "%s trapped in Blood core (code %d): %s",
-                op ? op : "bridge call", trap, tmsg ? tmsg : "unknown trap");
+    g_warning("%s trapped in Blood core (code %d): %s",
+              op ? op : "bridge call", trap, tmsg ? tmsg : "unknown trap");
+    g_set_error(out_err, NL_BRIDGE_ERROR, NL_E_TRAP, "%s", nl_status_text(NL_E_TRAP));
     return NL_E_TRAP;
   }
   if (checked != NL_OK) {
-    g_set_error(out_err, NL_BRIDGE_ERROR, checked,
-                "%s failed (%s)", op ? op : "bridge call", status_name(checked));
+    g_set_error(out_err, NL_BRIDGE_ERROR, checked, "%s", nl_status_text(checked));
   }
   return checked;
 }
@@ -105,9 +108,9 @@ static char *read_buf_utf8_checked(NlBridge *b, uint64_t buf, size_t *out_len, G
 
 int32_t nl_bridge_check(NlBridge *b, int32_t status, const char *op, GError **error) {
   if (b && b->trapped && strcmp(op ? op : "", "nl_ctx_free") != 0) {
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL,
-                "%s aborted: core context was lost due to an earlier trap",
-                op ? op : "bridge call");
+    g_debug("%s aborted: core context was lost due to an earlier trap",
+            op ? op : "bridge call");
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "%s", nl_status_text(NL_E_INTERNAL));
     return NL_E_INTERNAL;
   }
   int32_t checked = nl_check(status);
@@ -115,9 +118,9 @@ int32_t nl_bridge_check(NlBridge *b, int32_t status, const char *op, GError **er
     int32_t trap = blood_last_trap_code();
     const char *tmsg = blood_last_trap_msg();
     if (b) b->trapped = true;
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_TRAP,
-                "%s trapped in Blood core (code %d): %s",
-                op ? op : "bridge call", trap, tmsg ? tmsg : "unknown trap");
+    g_warning("%s trapped in Blood core (code %d): %s",
+              op ? op : "bridge call", trap, tmsg ? tmsg : "unknown trap");
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_TRAP, "%s", nl_status_text(NL_E_TRAP));
     return NL_E_TRAP;
   }
   if (checked == NL_OK) return NL_OK;
@@ -142,8 +145,7 @@ int32_t nl_bridge_check(NlBridge *b, int32_t status, const char *op, GError **er
         if (detail_err) {
           g_propagate_error(error, detail_err);
         } else {
-          g_set_error(error, NL_BRIDGE_ERROR, NL_E_TRAP,
-                      "nl_ctx_last_error detail read trapped in Blood core");
+          g_set_error(error, NL_BRIDGE_ERROR, NL_E_TRAP, "%s", nl_status_text(NL_E_TRAP));
         }
         return NL_E_TRAP;
       }
@@ -153,11 +155,15 @@ int32_t nl_bridge_check(NlBridge *b, int32_t status, const char *op, GError **er
     }
   }
 
-  g_set_error(error, NL_BRIDGE_ERROR, checked,
-              "%s failed (%s): %s",
-              op ? op : "bridge call",
-              status_name(checked),
-              (detail && *detail) ? detail : status_name(checked));
+  /* Per nightlife.h: NL_E_FORMAT, NL_E_UNSUPPORTED, NL_E_INTERNAL return user sentences in nl_ctx_last_error();
+   * other statuses have developer notes in nl_ctx_last_error() and should present nl_status_text() to the user. */
+  const char *user_msg = nl_status_text(checked);
+  if (status_has_user_detail(checked) && detail && *detail) {
+    user_msg = detail;
+  } else if (detail && *detail) {
+    g_debug("%s (%s): %s", op ? op : "bridge call", status_name(checked), detail);
+  }
+  g_set_error(error, NL_BRIDGE_ERROR, checked, "%s", user_msg);
   g_free(detail);
   return checked;
 }
@@ -221,9 +227,9 @@ bool nl_bridge_init(NlBridge *b, GError **error) {
   uint32_t major = ver >> 16;
   uint32_t minor = ver & 0xFFFFu;
   if (major != NL_ABI_MAJOR || minor < 1u) {
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION,
-                "Incompatible bridge ABI version %u.%u (client requires %u.1+)",
-                major, minor, NL_ABI_MAJOR);
+    g_debug("Incompatible bridge ABI version %u.%u (client requires %u.1+)",
+            major, minor, NL_ABI_MAJOR);
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "%s", nl_status_text(NL_E_VERSION));
     return false;
   }
   b->abi_major = major;
@@ -424,11 +430,11 @@ bool nl_bridge_txn_abort(NlBridge *b, uint64_t txn, GError **error) {
 bool nl_bridge_doc_mark_saved(NlBridge *b, uint64_t doc, GError **error) {
   if (!b || !b->initialized || doc == 0) return false;
   if (b->trapped) {
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "Core context trapped");
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "%s", nl_status_text(NL_E_INTERNAL));
     return false;
   }
   if (!nl_bridge_has_v11(b)) {
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "Core ABI v1.1 required for nl_doc_mark_saved");
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "%s", nl_status_text(NL_E_VERSION));
     return false;
   }
   return NL_CALL_CHECKED(b, "nl_doc_mark_saved", nl_doc_mark_saved(b->ctx, doc), error) == NL_OK;
@@ -438,11 +444,11 @@ bool nl_bridge_doc_boundary(NlBridge *b, uint64_t doc, uint64_t para, uint64_t b
                             uint32_t kind, uint32_t dir, uint64_t *out_byte_offset, GError **error) {
   if (!b || !b->initialized || doc == 0 || !out_byte_offset) return false;
   if (b->trapped) {
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "Core context trapped");
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "%s", nl_status_text(NL_E_INTERNAL));
     return false;
   }
   if (!nl_bridge_has_v11(b)) {
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "Core ABI v1.1 required for nl_doc_boundary");
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "%s", nl_status_text(NL_E_VERSION));
     return false;
   }
   return NL_CALL_CHECKED(

@@ -48,6 +48,20 @@ static inline int32_t nl_check(int32_t status) {
   return blood_last_trap_code() != 0 ? NL_E_TRAP : status;
 }
 
+static inline const char *nl_status_text(int32_t status) {
+  switch (status) {
+    case NL_OK: return "";
+    case NL_E_FORMAT: return "This file is damaged or is not a DOCX document, so it cannot be opened.";
+    case NL_E_UNSUPPORTED: return "This kind of document is not supported.";
+    case NL_E_UTF8: return "The text contains characters that cannot be read.";
+    case NL_E_VERSION: return "Parts of the app do not fit together. Reinstall the app.";
+    case NL_E_TXN_STATE: return "Another change is still in progress. Try again.";
+    case NL_E_TRAP: return "Something went wrong in this document. Close it and open it again; changes since the last save may be lost.";
+    case NL_E_INTERNAL: return "Something went wrong. Save your work under another name and restart the app.";
+    default: return "That did not work. Try again.";
+  }
+}
+
 uint32_t nl_abi_version(void);
 int32_t nl_ctx_new(uint32_t client_major, uint32_t client_minor, uint64_t *out_ctx);
 int32_t nl_ctx_free(uint64_t ctx);
