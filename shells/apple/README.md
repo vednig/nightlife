@@ -36,7 +36,7 @@ windows. The separate XCUITest (`UITests/macOS`, scheme `NightWordUI`) needs som
 
 The app needs a v1.2 core (`nl_ctx_new` refuses an older one) and `nightlife.h`; `scripts/use-core.sh` supplies both.
 
-| Suite | Real v1.2 core (104c565) | Test double |
+| Suite | Real v1.2 core (0513a15) | Test double |
 |---|---|---|
 | Kit, 34 tests | 32 pass, 2 skipped (they need a core that fails on request) | 33 pass, 1 fails: the corpus test, because the double cannot read files 12 and 14 |
 | macOS hosted, 17 tests | 17 pass | 17 pass |
@@ -55,7 +55,7 @@ How the shell uses the core:
   spaces, so Option-arrow stops at every boundary, both sides of spaces and punctuation.
 - **Deleting a selection** is one `nl_txn_delete_text`, whatever number of paragraphs it covers.
 - **Traps:** every call that uses a context goes through `Core.call`, which reads the trap record at once. Only a trap
-  marks the context as lost, and nothing is sent to it afterwards, frees included. `NL_E_INTERNAL` without a trap
+  marks the context as lost, and the only call made on it afterwards is `nl_ctx_free`. `NL_E_INTERNAL` without a trap
   leaves the document open and editable. Each document has its own context, so a trap loses only that document.
 - **Error text** comes from `nl_ctx_last_error` or `nl_status_text`, as the header says for each status.
 - **Accents:** text is composed (NFC) for drawing only; caret stops keep the core's advances for the original text.
@@ -69,10 +69,10 @@ Keystroke to paint in a Debug build on the real core: 0.5 ms for 7 lines, 4.3 ms
 
 | Library | SHA-256 starts |
 |---|---|
-| macOS arm64 | `e29d1bbb` |
-| iOS arm64 | `dcabc54b` |
-| iOS Simulator arm64 | `de871c31` |
-| `nightlife.h` | `bec5cc5d` |
+| macOS arm64 | `e1be0102` |
+| iOS arm64 | `66835afb` |
+| iOS Simulator arm64 | `b42b58f1` |
+| `nightlife.h` | `211be0b7` |
 
 **Test-only:** `testsupport/nightlife_FAKE_core.cpp` is a test double. Only the `Debug-FAKE` configuration links it,
 and that build shows "TEST CORE, not the product engine" in the window. It is not a feature. Its marker strings are
@@ -123,7 +123,6 @@ checks it.
 ## Known gaps
 
 - **iOS has not been tested on the v1.1 or v1.2 core** (see Status).
-- The core's messages for damaged and legacy files name a third-party product; the core team is changing the first.
 - Zoom is by pinch only: the command registry has no zoom commands, so there is no menu item or shortcut.
 - Undo and redo read every paragraph again, and VoiceOver line numbers need the full layout. The bridge has no call
   that says what changed or where a line number is.

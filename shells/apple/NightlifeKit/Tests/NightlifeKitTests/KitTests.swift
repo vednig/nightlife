@@ -19,6 +19,13 @@ final class KitTests: XCTestCase {
         try (0..<editor.document.paragraphCount()).map { try editor.document.paragraphText($0) }
     }
 
+    /// Text people see names no other company's product.
+    static func checkNames(_ error: NightlifeError) {
+        for text in [error.errorDescription!, error.failureReason!] {
+            XCTAssertNil(text.range(of: #"\b(Word|Office|Excel|PowerPoint|Microsoft|365)\b"#, options: .regularExpression), text)
+        }
+    }
+
     func testHandshakeAndRegistry() throws {
         XCTAssertEqual(Core.abiVersion >> 16, 1)
         let registry = try core.commands()
@@ -341,6 +348,7 @@ final class KitTests: XCTestCase {
                 XCTAssertTrue(try text(again)[0].hasPrefix("Z"), name)
             } catch let error as NightlifeError {
                 print("NOTE corpus \(name): \(error)")
+                Self.checkNames(error)
                 XCTAssertTrue(name.hasPrefix("9"), "\(name): \(error)")
             }
         }
@@ -429,13 +437,14 @@ final class KitTests: XCTestCase {
         XCTAssertEqual(try text(editor), ["añb", "", "cd", "efg"], "one undo step")
     }
 
-    /// Traps each core call of an edit in turn. Nothing may reach the core afterwards, frees included.
+    /// Traps each core call of an edit in turn. Afterwards only the free of the context may reach the core.
     func testNothingIsSentAfterATrap() throws {
         typealias Arm = @convention(c) (Int32) -> Void
         typealias Count = @convention(c) () -> Int32
         let global = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
         guard let arm = dlsym(global, "nightlife_FAKE_trap_in").map({ unsafeBitCast($0, to: Arm.self) }),
-              let after = dlsym(global, "nightlife_FAKE_calls_after_trap").map({ unsafeBitCast($0, to: Count.self) })
+              let after = dlsym(global, "nightlife_FAKE_calls_after_trap").map({ unsafeBitCast($0, to: Count.self) }),
+              let freed = dlsym(global, "nightlife_FAKE_lost_contexts_freed").map({ unsafeBitCast($0, to: Count.self) })
         else { throw XCTSkip("only the test double can trap on request") }
         defer { arm(0) }
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) // documents earlier tests left to close
@@ -465,6 +474,9 @@ final class KitTests: XCTestCase {
             XCTAssertEqual(try text(next), ["ok"])
             for error in errors { guard case NightlifeError.trap = error else { XCTFail("\(error)"); continue } }
         }
+        arm(0)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        XCTAssertEqual(freed(), calls - 1, "each lost context is released once")
         print("NOTE trapped at each of \(calls - 1) calls")
         XCTAssertGreaterThan(calls, 20)
     }
@@ -499,11 +511,13 @@ final class KitTests: XCTestCase {
         for name in ["corrupt.docx", "sample.docx"] {
             do { _ = try core.openDocx(name == "corrupt.docx" ? Self.fixture(name) : Self.fixture(name).prefix(900)) } catch let error as NightlifeError {
                 XCTAssertEqual(error.failureReason, error.message, "the core's own sentence")
+                Self.checkNames(error)
                 print("NOTE \(name): \(error.errorDescription!) | \(error.failureReason!)")
             }
         }
         for status in Int32(1)...12 where ![NL_E_FORMAT, NL_E_UNSUPPORTED, NL_E_INTERNAL].contains(status) {
             let error = NightlifeError(status: status, message: internals)
+            Self.checkNames(error)
             for text in [error.errorDescription, error.failureReason, (error as NSError).localizedDescription] {
                 let text = try XCTUnwrap(text)
                 XCTAssertTrue(text.hasSuffix("."), text)

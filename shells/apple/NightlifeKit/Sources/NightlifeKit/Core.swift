@@ -113,7 +113,7 @@ public final class Core {
 
     let ctx: UInt64
     /// Set by the first trap, and by nothing else: after any other failure, NL_E_INTERNAL included, the
-    /// context and its document stay valid. After a trap nothing more is sent to the core, frees included.
+    /// context and its document stay valid. After a trap the only call still made is the context's own free.
     public private(set) var trap: NightlifeError?
 
     /// Read once, before anything can trap; 0, which no core reports, if this call itself trapped.
@@ -137,8 +137,7 @@ public final class Core {
     }
 
     deinit {
-        // As for `Document`: the last reference can go away on any thread.
-        guard trap == nil else { return }
+        // As for `Document`: the last reference can go away on any thread. Allowed after a trap too.
         let ctx = ctx
         DispatchQueue.main.async { _ = nl_ctx_free(ctx) }
     }

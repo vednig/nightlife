@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -45,14 +46,16 @@ int trap_in = 0, calls_after_trap = 0;
 int32_t trap_code = 0;
 bool trapped = false;
 uint64_t lost_context = 0;
+std::set<uint64_t> lost_contexts; // every one so far
+int lost_contexts_freed = 0;
 bool trap_now(uint64_t h) {
     trap_code = 0;
     if (trapped && h == lost_context) { calls_after_trap++; return true; }
-    if (trap_in && --trap_in == 0) { trapped = true; lost_context = h; trap_code = 7; return true; }
+    if (trap_in && --trap_in == 0) { trapped = true; lost_context = h; lost_contexts.insert(h); trap_code = 7; return true; }
     return false;
 }
 
-#define CTX(h) if (trap_now(h)) return trap_code ? 0 : NL_E_INTERNAL; Ctx *c = ctx_of(h); if (!c) return NL_E_INVALID_HANDLE
+#define CTX(h) if (trap_now(h)) return trap_code ? 0 : NL_E_TRAP; Ctx *c = ctx_of(h); if (!c) return NL_E_INVALID_HANDLE
 #define DOC(h) auto di = c->docs.find(h); \
     if (di == c->docs.end()) return fail(c, NL_E_INVALID_HANDLE, "No such document."); Doc &d = di->second
 
@@ -235,6 +238,7 @@ void blood_thread_leave(void) {}
 int32_t blood_last_trap_code(void) { return trap_code; }
 void nightlife_FAKE_trap_in(int calls) { trap_in = calls; trapped = false; trap_code = 0; calls_after_trap = 0; }
 int nightlife_FAKE_calls_after_trap(void) { return trapped ? calls_after_trap : -1; }
+int nightlife_FAKE_lost_contexts_freed(void) { return lost_contexts_freed; }
 int nightlife_FAKE_deletes = 0;
 int nightlife_FAKE_failing_saves = 0; // the next saves fail without a trap
 const char *blood_last_trap_msg(void) { return trap_code ? "simulated trap" : ""; }
@@ -245,7 +249,7 @@ int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) {
     if (major != 1 || minor > 2) return NL_E_VERSION;
     *out = next_handle++; contexts[*out]; return NL_OK;
 }
-int32_t nl_ctx_free(uint64_t h) { if (trap_now(h)) return NL_OK; return contexts.erase(h) ? NL_OK : NL_E_INVALID_HANDLE; }
+int32_t nl_ctx_free(uint64_t h) { trap_code = 0; lost_contexts_freed += (int)lost_contexts.erase(h); return contexts.erase(h) ? NL_OK : NL_E_INVALID_HANDLE; }
 int32_t nl_ctx_last_error(uint64_t h, uint64_t *out) { CTX(h); return give(c, c->error, out); }
 
 int32_t nl_buf_len(uint64_t h, uint64_t b, uint64_t *out) {
