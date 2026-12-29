@@ -184,7 +184,7 @@ priv fn note_parts(a: zip.Archive, types: Tree, main: str, mut facts: Vec<Fact>)
 /// Serialise. The same document always gives the same bytes; unedited parts keep their exact
 /// compressed payload, and an unedited main part does too.
 pub fn Docx.save(mut d: Docx) -> Vec<u8> fails { DocxError } {
-    let next = write_body(d.src, d.names, d.head, d.tail, d.doc.blocks())?
+    let next = d.main_xml()?
     if next == d.src {
         let e = zip.Entry {
             path: d.original.path.clone(), method: d.original.method, crc32: d.original.crc32,

@@ -1,0 +1,134 @@
+/*
+ * Nightlife core — C ABI v1.0. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
+ * bridge/tests/header_diff.sh checks these prototypes against the ones the Blood compiler emits.
+ *
+ * Rules that hold for every function
+ *  - Returns an NL_* status, except nl_abi_version. Results come back through out-parameters.
+ *  - On failure every out-parameter is set to 0. A NULL out-parameter is NL_E_INVALID_ARG.
+ *  - Handles are opaque and never 0. Freed, foreign or made-up handles give NL_E_INVALID_HANDLE.
+ *  - The caller owns every handle it receives. Freeing a context frees all its children.
+ *  - A context belongs to the thread that created it; other threads get NL_E_THREAD.
+ *  - If the core traps (a bug in the core), the function returns 0 and blood_last_trap_code() is not 0.
+ *    Wrap every call in nl_check(). After a trap the context is lost: its calls return
+ *    NL_E_INTERNAL, and nl_ctx_free() still releases the handle.
+ *
+ * Text
+ *  - UTF-8 in and out. Offsets are bytes in a paragraph's text.
+ *  - A soft line break inside a paragraph is U+000B (one byte). '\n' never occurs in paragraph text.
+ */
+#ifndef NIGHTLIFE_H
+#define NIGHTLIFE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define NL_ABI_MAJOR 1
+#define NL_ABI_MINOR 0
+
+#define NL_OK 0
+#define NL_E_INVALID_HANDLE 1
+#define NL_E_INVALID_ARG 2
+#define NL_E_UTF8 3
+#define NL_E_FORMAT 4      /* unreadable or corrupt file */
+#define NL_E_UNSUPPORTED 5 /* e.g. encrypted package, legacy binary, over a safety limit */
+#define NL_E_TXN_STATE 6
+#define NL_E_RANGE 7
+#define NL_E_VERSION 8
+#define NL_E_THREAD 9
+#define NL_E_TRAP 10       /* produced by nl_check(), never by the core itself */
+#define NL_E_INTERNAL 11   /* out of resources, or the context was lost to an earlier trap */
+
+#define NL_FORMAT_BOLD 1u
+#define NL_FORMAT_ITALIC 2u
+#define NL_FORMAT_UNDERLINE 4u
+
+/* ---- Version and context ---- */
+
+/* (major << 16) | minor; v1.0 is 0x00010000. */
+uint32_t nl_abi_version(void);
+/* NL_E_VERSION if the major version differs or client_minor is newer than the core's. */
+int32_t nl_ctx_new(uint32_t client_major, uint32_t client_minor, uint64_t *out_ctx);
+/* Frees the context with its documents, buffers and transactions. */
+int32_t nl_ctx_free(uint64_t ctx);
+/* UTF-8 message of the last failing call on ctx; empty if none failed. Not cleared by success. */
+int32_t nl_ctx_last_error(uint64_t ctx, uint64_t *out_buf);
+
+/* ---- Buffers ---- */
+
+int32_t nl_buf_len(uint64_t ctx, uint64_t buf, uint64_t *out_len);
+/* dst_len must be at least the buffer length, else NL_E_RANGE and nothing is written. */
+int32_t nl_buf_copy(uint64_t ctx, uint64_t buf, uint8_t *dst, size_t dst_len);
+int32_t nl_buf_free(uint64_t ctx, uint64_t buf);
+
+/* ---- Documents ---- */
+
+/* One empty paragraph, Normal = Carlito 11 pt. */
+int32_t nl_doc_new(uint64_t ctx, uint64_t *out_doc);
+/* NL_E_FORMAT for damaged files, NL_E_UNSUPPORTED for encrypted, legacy or non-document files.
+ * The bytes are copied; they need not outlive the call. */
+int32_t nl_doc_open_docx(uint64_t ctx, const uint8_t *bytes, size_t len, uint64_t *out_doc);
+/* Deterministic. Clears the dirty state. NL_E_TXN_STATE while a transaction is open. */
+int32_t nl_doc_save_docx(uint64_t ctx, uint64_t doc, uint64_t *out_buf);
+/* Also discards the document's open transaction, if any. */
+int32_t nl_doc_close(uint64_t ctx, uint64_t doc);
+
+int32_t nl_doc_paragraph_count(uint64_t ctx, uint64_t doc, uint64_t *out_n);
+/* Plain UTF-8. Tables, content controls and other blocks that are not modelled are not counted. */
+int32_t nl_doc_paragraph_text(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t *out_buf);
+/* JSON; schema in docs/BRIDGE.md. Reflects the edits made so far. */
+int32_t nl_doc_fidelity_report(uint64_t ctx, uint64_t doc, uint64_t *out_buf);
+/* 1 if the content differs from what was last opened or saved. Undoing back to it gives 0. */
+int32_t nl_doc_is_dirty(uint64_t ctx, uint64_t doc, uint32_t *out_dirty);
+
+/* ---- Transactions: every mutation happens inside one ---- */
+
+/* One per document at a time; a second begin is NL_E_TXN_STATE. */
+int32_t nl_txn_begin(uint64_t ctx, uint64_t doc, uint64_t *out_txn);
+/* byte_offset must be a character boundary, else NL_E_RANGE. '\n', "\r\n" and '\r' start a new
+ * paragraph. Other control characters except tab and U+000B are NL_E_INVALID_ARG. */
+int32_t nl_txn_insert_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, const uint8_t *text, size_t len);
+/* A paragraph break counts as one byte, so deleting past the end joins with the next paragraph.
+ * Images, fields and other anchors in the range are kept, as are tables between joined paragraphs. */
+int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, uint64_t byte_len);
+/* Sets the NL_FORMAT_* bits in mask to their value in values. The range stays in one paragraph. */
+int32_t nl_txn_set_format(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, uint64_t byte_len, uint32_t mask, uint32_t values);
+/* One undo step. A transaction that changed nothing adds no step and keeps the redo history. */
+int32_t nl_txn_commit(uint64_t ctx, uint64_t txn);
+/* Restores the model exactly as it was at nl_txn_begin. */
+int32_t nl_txn_abort(uint64_t ctx, uint64_t txn);
+
+/* *out_did is 1 if a step was taken, 0 if there was none. Depth 100. NL_E_TXN_STATE during a transaction. */
+int32_t nl_doc_undo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
+int32_t nl_doc_redo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
+
+/* ---- Layout and commands ---- */
+
+/* Display list as JSON, docs/BRIDGE.md. width_milli_pt is the page width (36000..100000000), e.g.
+ * 612000 for US Letter. Widths assume no kerning and no ligatures: draw with both turned off. */
+int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t *out_buf);
+/* The shared command and shortcut registry, JSON. */
+int32_t nl_command_list(uint64_t ctx, uint64_t *out_buf);
+
+/* ---- Blood runtime (provided by the same library) ---- */
+
+/* Call on a thread the core did not create before its first nl_* call, and leave before it exits. */
+extern int32_t blood_thread_enter(void);
+extern void blood_thread_leave(void);
+/* Trap code of this thread's last call into the library; 0 if it did not trap. */
+extern int32_t blood_last_trap_code(void);
+extern const char *blood_last_trap_msg(void);
+
+/* Status of a call including traps: int32_t st = nl_check(nl_doc_new(ctx, &doc)); */
+static inline int32_t nl_check(int32_t status) {
+    return blood_last_trap_code() != 0 ? NL_E_TRAP : status;
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NIGHTLIFE_H */

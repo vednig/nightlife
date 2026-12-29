@@ -1,0 +1,118 @@
+/// The operations behind the C functions, in terms of handles and Blood values.
+namespace nightlife.bridge
+
+priv fn edit_fault(e: nightlife.model.EditError) -> Fault {
+    match e {
+        .NoParagraph => bad(E_RANGE, "no such paragraph"),
+        .OutOfRange => bad(E_RANGE, "offset or length is past the end of the text"),
+        .NotBoundary => bad(E_RANGE, "offset is inside a UTF-8 character"),
+        .NoOpenTxn => bad(E_TXN_STATE, "the document has no open transaction"),
+        .TxnOpen => bad(E_TXN_STATE, "the document has an open transaction"),
+        .BadFormatBits => bad(E_INVALID_ARG, "format bits other than bold (1), italic (2) and underline (4)"),
+        .BadChar { at } => bad(E_INVALID_ARG, "the text has a control character at byte $at that a document cannot store"),
+    }
+}
+
+priv fn docx_fault(e: nightlife.docx.DocxError) -> Fault {
+    match e {
+        .Bad { why } => bad(E_FORMAT, why),
+        .Refused { why } => bad(E_UNSUPPORTED, why),
+    }
+}
+
+pub fn State.doc(s: State, h: u64) -> view nightlife.docx.Docx fails { Fault } {
+    match s.docs.get_view(h) {
+        .Some(d) => d,
+        .None => fail bad(E_INVALID_HANDLE, "not an open document of this context"),
+    }
+}
+
+/// Run `f` on the document `h` as a mutable value.
+priv fn State.with_doc<R>(mut s: State, h: u64, f: (mut nightlife.docx.Docx) -> R from { f }) -> R fails { Fault } {
+    let taken = s.docs.remove(h)
+    let .Some(d) = move taken else { fail bad(E_INVALID_HANDLE, "not an open document of this context") }
+    let r = f(mut d)
+    s.docs.insert(h, move d)
+    r
+}
+
+pub fn State.add_doc(mut s: State, move made: Result<nightlife.docx.Docx, nightlife.docx.DocxError>) -> u64 fails { Fault } {
+    match move made {
+        .Ok(d) => {
+            let h = s.issue(.Doc)
+            s.docs.insert(h, move d)
+            h
+        },
+        .Err(e) => fail docx_fault(e),
+    }
+}
+
+/// Saving marks the content as saved: `nl_doc_is_dirty` compares against it from now on.
+pub fn State.save(mut s: State, doc: u64) -> u64 fails { Fault } {
+    let made = s.with_doc(doc) { mut d =>
+        if d.doc.in_txn() { Result<Vec<u8>, Fault>.Err(bad(E_TXN_STATE, "commit or abort the open transaction before saving")) } else {
+            match try d.save() {
+                .Ok(bytes) => { d.doc.mark_saved(); Result<Vec<u8>, Fault>.Ok(bytes) },
+                .Err(e) => Result<Vec<u8>, Fault>.Err(docx_fault(e)),
+            }
+        }
+    }?
+    match move made { .Ok(bytes) => s.keep(move bytes), .Err(f) => fail move f }
+}
+
+pub fn State.close_doc(mut s: State, doc: u64) fails { Fault } {
+    let _ = s.doc(doc)?
+    let _ = s.docs.remove(doc)
+    // Its open transaction, if any, goes with it.
+    let orphan: Option<u64> = .None
+    for t in s.txns.keys_view() { if s.txns.lookup(t) == .Some(doc) { orphan = .Some(t) } }
+    if orphan is .Some(t) { let _ = s.txns.remove(t) }
+}
+
+pub fn State.paragraph_text(mut s: State, doc: u64, para: u64) -> u64 fails { Fault } {
+    let text = try { s.doc(doc)?.doc.paragraph(para)?.text() } catch {
+        Fault { code, why } => fail Fault { code, why },
+        e => fail edit_fault(e),
+    }
+    s.keep(std.bytes.of_str(text))
+}
+
+pub fn State.layout(mut s: State, doc: u64, width: u32) -> u64 fails { Fault } {
+    if width < nightlife.layout.MIN_WIDTH || width > nightlife.layout.MAX_WIDTH {
+        let _ = s.doc(doc)?
+        fail bad(E_RANGE, "page width must be between 36000 and 100000000 milli-points")
+    }
+    let list = nightlife.layout.display_list(s.doc(doc)?.doc, width)
+    s.keep(std.bytes.of_str(list))
+}
+
+pub fn State.begin(mut s: State, doc: u64) -> u64 fails { Fault } {
+    let r = s.with_doc(doc) { mut d => try d.doc.begin() }?
+    if r is .Err(e) { fail edit_fault(e) }
+    let h = s.issue(.Txn)
+    s.txns.insert(h, doc)
+    h
+}
+
+/// Run `f` on the document of the open transaction `txn`.
+pub fn State.in_txn(mut s: State, txn: u64, f: (mut nightlife.model.Document) -> Result<(), nightlife.model.EditError> from { f }) fails { Fault } {
+    let .Some(doc) = s.txns.lookup(txn) else {
+        if s.issued_as(txn, .Txn) { fail bad(E_TXN_STATE, "the transaction is already closed") }
+        fail bad(E_INVALID_HANDLE, "not a transaction of this context")
+    }
+    let r = s.with_doc(doc) { mut d => f(mut d.doc) }?
+    if r is .Err(e) { fail edit_fault(e) }
+}
+
+pub fn State.end_txn(mut s: State, txn: u64, keep: bool) fails { Fault } {
+    s.in_txn(txn) { mut d => if keep { try d.commit() } else { try d.abort() } }?
+    let _ = s.txns.remove(txn)
+}
+
+pub fn State.step(mut s: State, doc: u64, back: bool) -> u64 fails { Fault } {
+    let r = s.with_doc(doc) { mut d => if back { try d.doc.undo() } else { try d.doc.redo() } }?
+    match r {
+        .Ok(did) => if did { 1 } else { 0 },
+        .Err(e) => fail edit_fault(e),
+    }
+}

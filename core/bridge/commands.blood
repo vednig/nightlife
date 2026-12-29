@@ -1,0 +1,38 @@
+/// The shared command registry (`nl_command_list`). `owner` says who carries a command out: "core"
+/// commands map to `nl_*` calls; "shell" commands need the platform (file pickers, clipboard,
+/// selection) and use the core only for the resulting edit.
+namespace nightlife.bridge
+
+struct Command { id: str, label: str, key: str, owner: str }
+
+const COMMANDS: [Command; 14] = [
+    Command { id: "file.new", label: "New", key: "Mod+N", owner: "core" },
+    Command { id: "file.open", label: "Open", key: "Mod+O", owner: "shell" },
+    Command { id: "file.save", label: "Save", key: "Mod+S", owner: "shell" },
+    Command { id: "file.save_as", label: "Save As", key: "F12", owner: "shell" },
+    Command { id: "file.close", label: "Close", key: "Mod+W", owner: "shell" },
+    Command { id: "edit.undo", label: "Undo", key: "Mod+Z", owner: "core" },
+    Command { id: "edit.redo", label: "Redo", key: "Mod+Y", owner: "core" },
+    Command { id: "edit.cut", label: "Cut", key: "Mod+X", owner: "shell" },
+    Command { id: "edit.copy", label: "Copy", key: "Mod+C", owner: "shell" },
+    Command { id: "edit.paste", label: "Paste", key: "Mod+V", owner: "shell" },
+    Command { id: "edit.select_all", label: "Select All", key: "Mod+A", owner: "shell" },
+    Command { id: "format.bold", label: "Bold", key: "Mod+B", owner: "core" },
+    Command { id: "format.italic", label: "Italic", key: "Mod+I", owner: "core" },
+    Command { id: "format.underline", label: "Underline", key: "Mod+U", owner: "core" },
+]
+
+/// `Mod` is Command on Apple platforms and Ctrl elsewhere.
+pub fn command_list() -> str {
+    let out = "{\"v\":1,\"commands\":["
+    for i in 0..COMMANDS.len() {
+        let c = COMMANDS[i]
+        let key = c.key
+        let apple = if c.id == "edit.redo" { "Shift+Cmd+Z" } else if c.id == "file.save_as" { "Shift+Cmd+S" } else { key.replace("Mod", "Cmd") }
+        let other = key.replace("Mod", "Ctrl")
+        if i > 0 { out.push(",") }
+        out.push("{\"id\":\"${c.id}\",\"label\":\"${c.label}\",\"shortcut\":{\"default\":\"$other\",\"apple\":\"$apple\"},\"owner\":\"${c.owner}\"}")
+    }
+    out.push("]}")
+    out
+}

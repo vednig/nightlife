@@ -1,0 +1,147 @@
+/// Contexts and handles. A context handle names a small shared `std.hot` box holding the creating
+/// thread and the handle of the thread-pinned box with the real state. Keeping them apart lets every
+/// call, from any thread, tell "not a context" from "wrong thread", and lets a context whose state
+/// was lost to a trap still be freed.
+namespace nightlife.bridge
+
+pub const OK: i32 = 0
+pub const E_INVALID_HANDLE: i32 = 1
+pub const E_INVALID_ARG: i32 = 2
+pub const E_UTF8: i32 = 3
+pub const E_FORMAT: i32 = 4
+pub const E_UNSUPPORTED: i32 = 5
+pub const E_TXN_STATE: i32 = 6
+pub const E_RANGE: i32 = 7
+pub const E_VERSION: i32 = 8
+pub const E_THREAD: i32 = 9
+pub const E_INTERNAL: i32 = 11
+
+pub const ABI_MAJOR: u32 = 1
+pub const ABI_MINOR: u32 = 0
+
+pub struct Fault { pub code: i32, pub why: str }
+
+pub fn bad(code: i32, why: str) -> Fault { Fault { code, why: why.clone() } }
+
+@derive(Copy)
+struct Root { thread: u64, state: u64 }
+
+/// What a child handle names. Kinds share one counter, so a handle is never reused.
+@derive(Copy, Eq)
+pub enum Kind { Doc, Buf, Txn }
+
+pub struct State {
+    /// Offset of this context's child handles; differs per context, so a child of another context
+    /// is not mistaken for one of ours.
+    base: u64
+    issued: u64
+    docs: Map<u64, nightlife.docx.Docx>
+    bufs: Map<u64, Vec<u8>>
+    /// Open transactions only: handle → document handle.
+    txns: Map<u64, u64>
+    error: str
+}
+
+/// SplitMix64 finaliser: a bijection, so distinct contexts get distinct, far-apart bases.
+@overflow(wrap)
+priv fn mix(x: u64) -> u64 {
+    let z = x + 0x9E37_79B9_7F4A_7C15
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+priv fn kind_tag(k: Kind) -> u64 { match k { .Doc => 1, .Buf => 2, .Txn => 3 } }
+
+@overflow(wrap)
+pub fn State.issue(mut s: State, k: Kind) -> u64 {
+    let h: u64 = 0
+    while h == 0 {
+        h = s.base + ((s.issued << 2) | kind_tag(k))
+        s.issued += 1
+    }
+    h
+}
+
+/// Did this context ever issue `h` as a `k`?
+@overflow(wrap)
+pub fn State.issued_as(s: State, h: u64, k: Kind) -> bool {
+    let n = h - s.base
+    h != 0 && (n & 3) == kind_tag(k) && (n >> 2) < s.issued
+}
+
+pub fn State.keep(mut s: State, move bytes: Vec<u8>) -> u64 {
+    let h = s.issue(.Buf)
+    s.bufs.insert(h, move bytes)
+    h
+}
+
+pub fn open_context() -> Option<u64> {
+    let state = State { base: 0, issued: 0, docs: Map.new(), bufs: Map.new(), txns: Map.new(), error: "" }
+    let made = std.hot.try_box_new(move state)
+    let .Ok(inner) = move made else { return .None }
+    match std.hot.try_box_new_shared(Root { thread: std.perf.thread_id(), state: inner }) {
+        .Ok(h) => {
+            let _ = std.hot.try_with_box_mut<State, ()>(inner) { mut s => s.base = mix(h) }
+            .Some(h)
+        },
+        .Err(_) => {
+            let _ = std.hot.try_box_drop<State>(inner)
+            .None
+        },
+    }
+}
+
+/// Another thread looking at the same root holds it only for a copy, so a busy root clears at once.
+const SPINS: u64 = 100_000
+
+priv fn enter(ctx: u64) -> Result<Root, i32> {
+    for _ in 0..SPINS {
+        match std.hot.try_box_claim<Root>(ctx) {
+            .Claimed(r) => {
+                let _ = std.hot.try_box_put<Root>(ctx, r)
+                return if r.thread == std.perf.thread_id() { .Ok(r) } else { .Err(E_THREAD) }
+            },
+            .Invalid => return .Err(E_INVALID_HANDLE),
+            .Busy => (),
+        }
+    }
+    .Err(E_THREAD)
+}
+
+pub fn close_context(ctx: u64) -> i32 {
+    match enter(ctx) {
+        .Err(code) => code,
+        .Ok(root) => {
+            // After a trap the state box stays checked out and cannot be dropped: it leaks, once.
+            let _ = std.hot.try_box_drop<State>(root.state)
+            for _ in 0..SPINS { if std.hot.try_box_drop<Root>(ctx) { return OK } }
+            E_THREAD
+        },
+    }
+}
+
+@derive(Copy)
+pub struct Reply { pub code: i32, pub value: u64 }
+
+/// Run one operation on the context's state. A failure is recorded for `nl_ctx_last_error`.
+pub fn run(ctx: u64, op: (mut State) -> Result<u64, Fault> from { op }) -> Reply {
+    match enter(ctx) {
+        .Err(code) => Reply { code, value: 0 },
+        .Ok(root) => {
+            let got = std.hot.try_with_box_mut<State, Reply>(root.state) { mut s =>
+                let r = op(mut s)
+                match move r {
+                    .Ok(value) => Reply { code: OK, value },
+                    .Err(f) => {
+                        let Fault { code, why } = move f
+                        s.error = move why
+                        Reply { code, value: 0 }
+                    },
+                }
+            }
+            // The state is gone: an earlier call on this context trapped.
+            got ?? Reply { code: E_INTERNAL, value: 0 }
+        },
+    }
+}

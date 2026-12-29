@@ -1,0 +1,271 @@
+/// The C ABI, exactly the functions of docs/BRIDGE.md v1.0. Each export checks its raw pointers,
+/// runs one operation and stores the result; no other file touches raw memory.
+/// On failure an out-parameter is set to 0.
+namespace nightlife.bridge
+
+
+/// Longest text accepted by one insertion.
+const MAX_TEXT: u64 = 67_108_864
+/// Largest file accepted by open; the ZIP reader refuses more anyway.
+const MAX_FILE: u64 = 268_435_456
+
+priv fn need_out(missing: bool) fails { Fault } {
+    if missing { fail bad(E_INVALID_ARG, "an output pointer is NULL") }
+}
+
+priv fn give(out: Option<std.ffi.MutPtr<u64>>, r: Reply) -> i32 needs { std.Unsafe } {
+    if out is .Some(p) { p.write(r.value) }
+    r.code
+}
+
+priv fn give32(out: Option<std.ffi.MutPtr<u32>>, r: Reply) -> i32 needs { std.Unsafe } {
+    if out is .Some(p) { p.write(r.value.to_u32()) }
+    r.code
+}
+
+/// Copy caller memory in. `.None` for NULL with a length, or more than `cap` bytes.
+priv fn take(p: Option<std.ffi.Ptr<u8>>, len: u64, cap: u64) -> Option<Vec<u8>> needs { std.Unsafe } {
+    if len == 0 { return .Some([]) }
+    if len > cap { return .None }
+    let .Some(q) = p else { return .None }
+    let v = Vec.zeroed_u8(len)
+    for i in 0..len { v[i] = q.read_at(i) }
+    .Some(move v)
+}
+
+priv fn why_not(missing: bool, code: i32) -> Fault {
+    if missing { bad(E_INVALID_ARG, "the input pointer is NULL but its length is not 0") } else { bad(code, "the input is too large") }
+}
+
+@export("nl_abi_version")
+pub fn nl_abi_version() -> u32 { (ABI_MAJOR << 16) | ABI_MINOR }
+
+@export("nl_ctx_new")
+pub fn nl_ctx_new(client_major: u32, client_minor: u32, out_ctx: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    provide { std.Unsafe } {
+        if out_ctx.is_none() { return E_INVALID_ARG }
+        if client_major != ABI_MAJOR || client_minor > ABI_MINOR { return give(out_ctx, Reply { code: E_VERSION, value: 0 }) }
+        match open_context() {
+            .Some(h) => give(out_ctx, Reply { code: OK, value: h }),
+            .None => give(out_ctx, Reply { code: E_INTERNAL, value: 0 }),
+        }
+    }
+}
+
+@export("nl_ctx_free")
+pub fn nl_ctx_free(ctx: u64) -> i32 { close_context(ctx) }
+
+@export("nl_ctx_last_error")
+pub fn nl_ctx_last_error(ctx: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let r = run(ctx) { mut s => try op_last_error(mut s, out_buf.is_none()) }
+    provide { std.Unsafe } { give(out_buf, r) }
+}
+priv fn op_last_error(mut s: State, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    s.keep(std.bytes.of_str(s.error))
+}
+
+@export("nl_buf_len")
+pub fn nl_buf_len(ctx: u64, buf: u64, out_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let r = run(ctx) { mut s => try op_buf_len(s, buf, out_len.is_none()) }
+    provide { std.Unsafe } { give(out_len, r) }
+}
+priv fn op_buf_len(s: State, buf: u64, missing: bool) -> u64 fails { Fault } {
+    let n = buffer(s, buf)?.len()
+    need_out(missing)?
+    n
+}
+priv fn buffer(s: State, buf: u64) -> view Vec<u8> fails { Fault } {
+    match s.bufs.get_view(buf) {
+        .Some(b) => b,
+        .None => fail bad(E_INVALID_HANDLE, "not a buffer of this context"),
+    }
+}
+
+@export("nl_buf_copy")
+pub fn nl_buf_copy(ctx: u64, buf: u64, dst: Option<std.ffi.MutPtr<u8>>, dst_len: std.ffi.CSize) -> i32 {
+    provide { std.Unsafe } {
+        run(ctx, { mut s => try op_buf_copy(s, buf, dst, dst_len.to_u64()) }).code
+    }
+}
+priv fn op_buf_copy(s: State, buf: u64, dst: Option<std.ffi.MutPtr<u8>>, room: u64) -> u64 needs { std.Unsafe } fails { Fault } {
+    let b = buffer(s, buf)?
+    if room < b.len() { fail bad(E_RANGE, "the destination is smaller than the buffer") }
+    if b.len() == 0 { return 0 }
+    let .Some(p) = dst else { fail bad(E_INVALID_ARG, "the destination pointer is NULL") }
+    for i in 0..b.len() { p.write_at(i, b[i]) }
+    0
+}
+
+@export("nl_buf_free")
+pub fn nl_buf_free(ctx: u64, buf: u64) -> i32 { run(ctx, { mut s => try op_buf_free(mut s, buf) }).code }
+priv fn op_buf_free(mut s: State, buf: u64) -> u64 fails { Fault } {
+    if s.bufs.remove(buf).is_none() { fail bad(E_INVALID_HANDLE, "not a buffer of this context") }
+    0
+}
+
+@export("nl_doc_new")
+pub fn nl_doc_new(ctx: u64, out_doc: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let r = run(ctx) { mut s => try op_doc_new(mut s, out_doc.is_none()) }
+    provide { std.Unsafe } { give(out_doc, r) }
+}
+priv fn op_doc_new(mut s: State, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    s.add_doc(try nightlife.docx.Docx.new_blank())?
+}
+
+@export("nl_doc_open_docx")
+pub fn nl_doc_open_docx(ctx: u64, bytes: Option<std.ffi.Ptr<u8>>, len: std.ffi.CSize, out_doc: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    provide { std.Unsafe } {
+        let r = run(ctx) { mut s => try op_doc_open(mut s, bytes, len.to_u64(), out_doc.is_none()) }
+        give(out_doc, r)
+    }
+}
+priv fn op_doc_open(mut s: State, bytes: Option<std.ffi.Ptr<u8>>, len: u64, missing: bool) -> u64 needs { std.Unsafe } fails { Fault } {
+    need_out(missing)?
+    let .Some(data) = take(bytes, len, MAX_FILE) else { fail why_not(bytes.is_none(), E_UNSUPPORTED) }
+    s.add_doc(try nightlife.docx.Docx.open(data))?
+}
+
+@export("nl_doc_save_docx")
+pub fn nl_doc_save_docx(ctx: u64, doc: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let r = run(ctx) { mut s => try op_doc_save(mut s, doc, out_buf.is_none()) }
+    provide { std.Unsafe } { give(out_buf, r) }
+}
+priv fn op_doc_save(mut s: State, doc: u64, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    s.save(doc)?
+}
+
+@export("nl_doc_close")
+pub fn nl_doc_close(ctx: u64, doc: u64) -> i32 { run(ctx, { mut s => try op_doc_close(mut s, doc) }).code }
+priv fn op_doc_close(mut s: State, doc: u64) -> u64 fails { Fault } {
+    s.close_doc(doc)?
+    0
+}
+
+@export("nl_doc_paragraph_count")
+pub fn nl_doc_paragraph_count(ctx: u64, doc: u64, out_n: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let r = run(ctx) { mut s => try op_count(s, doc, out_n.is_none()) }
+    provide { std.Unsafe } { give(out_n, r) }
+}
+priv fn op_count(s: State, doc: u64, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    s.doc(doc)?.doc.paragraph_count()
+}
+
+@export("nl_doc_paragraph_text")
+pub fn nl_doc_paragraph_text(ctx: u64, doc: u64, para: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let r = run(ctx) { mut s => try op_text(mut s, doc, para, out_buf.is_none()) }
+    provide { std.Unsafe } { give(out_buf, r) }
+}
+priv fn op_text(mut s: State, doc: u64, para: u64, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    s.paragraph_text(doc, para)?
+}
+
+@export("nl_doc_fidelity_report")
+pub fn nl_doc_fidelity_report(ctx: u64, doc: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let r = run(ctx) { mut s => try op_report(mut s, doc, out_buf.is_none()) }
+    provide { std.Unsafe } { give(out_buf, r) }
+}
+priv fn op_report(mut s: State, doc: u64, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    let json = s.doc(doc)?.report()
+    s.keep(std.bytes.of_str(json))
+}
+
+@export("nl_doc_is_dirty")
+pub fn nl_doc_is_dirty(ctx: u64, doc: u64, out_dirty: Option<std.ffi.MutPtr<u32>>) -> i32 {
+    let r = run(ctx) { mut s => try op_dirty(s, doc, out_dirty.is_none()) }
+    provide { std.Unsafe } { give32(out_dirty, r) }
+}
+priv fn op_dirty(s: State, doc: u64, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    if s.doc(doc)?.doc.is_dirty() { 1 } else { 0 }
+}
+
+@export("nl_txn_begin")
+pub fn nl_txn_begin(ctx: u64, doc: u64, out_txn: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let r = run(ctx) { mut s => try op_begin(mut s, doc, out_txn.is_none()) }
+    provide { std.Unsafe } { give(out_txn, r) }
+}
+priv fn op_begin(mut s: State, doc: u64, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    s.begin(doc)?
+}
+
+@export("nl_txn_insert_text")
+pub fn nl_txn_insert_text(ctx: u64, txn: u64, para: u64, byte_offset: u64, text: Option<std.ffi.Ptr<u8>>, len: std.ffi.CSize) -> i32 {
+    provide { std.Unsafe } {
+        run(ctx, { mut s => try op_insert(mut s, txn, para, byte_offset, text, len.to_u64()) }).code
+    }
+}
+priv fn op_insert(mut s: State, txn: u64, para: u64, off: u64, text: Option<std.ffi.Ptr<u8>>, len: u64) -> u64 needs { std.Unsafe } fails { Fault } {
+    let .Some(data) = take(text, len, MAX_TEXT) else { fail why_not(text.is_none(), E_RANGE) }
+    let str_in = std.text.from_utf8(data) catch { std.Malformed { at } => fail bad(E_UTF8, "invalid UTF-8 at byte $at") }
+    s.in_txn(txn) { mut d => try d.insert_text(para, off, str_in) }?
+    0
+}
+
+@export("nl_txn_delete_text")
+pub fn nl_txn_delete_text(ctx: u64, txn: u64, para: u64, byte_offset: u64, byte_len: u64) -> i32 {
+    run(ctx, { mut s => try op_delete(mut s, txn, para, byte_offset, byte_len) }).code
+}
+priv fn op_delete(mut s: State, txn: u64, para: u64, off: u64, len: u64) -> u64 fails { Fault } {
+    s.in_txn(txn) { mut d => try d.delete_text(para, off, len) }?
+    0
+}
+
+@export("nl_txn_set_format")
+pub fn nl_txn_set_format(ctx: u64, txn: u64, para: u64, byte_offset: u64, byte_len: u64, mask: u32, values: u32) -> i32 {
+    run(ctx, { mut s => try op_format(mut s, txn, para, byte_offset, byte_len, mask, values) }).code
+}
+priv fn op_format(mut s: State, txn: u64, para: u64, off: u64, len: u64, mask: u32, values: u32) -> u64 fails { Fault } {
+    s.in_txn(txn) { mut d => try d.set_format(para, off, len, mask, values) }?
+    0
+}
+
+@export("nl_txn_commit")
+pub fn nl_txn_commit(ctx: u64, txn: u64) -> i32 { run(ctx, { mut s => try op_end(mut s, txn, true) }).code }
+@export("nl_txn_abort")
+pub fn nl_txn_abort(ctx: u64, txn: u64) -> i32 { run(ctx, { mut s => try op_end(mut s, txn, false) }).code }
+priv fn op_end(mut s: State, txn: u64, keep: bool) -> u64 fails { Fault } {
+    s.end_txn(txn, keep)?
+    0
+}
+
+@export("nl_doc_undo")
+pub fn nl_doc_undo(ctx: u64, doc: u64, out_did: Option<std.ffi.MutPtr<u32>>) -> i32 {
+    let r = run(ctx) { mut s => try op_step(mut s, doc, true, out_did.is_none()) }
+    provide { std.Unsafe } { give32(out_did, r) }
+}
+@export("nl_doc_redo")
+pub fn nl_doc_redo(ctx: u64, doc: u64, out_did: Option<std.ffi.MutPtr<u32>>) -> i32 {
+    let r = run(ctx) { mut s => try op_step(mut s, doc, false, out_did.is_none()) }
+    provide { std.Unsafe } { give32(out_did, r) }
+}
+priv fn op_step(mut s: State, doc: u64, back: bool, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    s.step(doc, back)?
+}
+
+@export("nl_doc_layout")
+pub fn nl_doc_layout(ctx: u64, doc: u64, width_milli_pt: u32, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let r = run(ctx) { mut s => try op_layout(mut s, doc, width_milli_pt, out_buf.is_none()) }
+    provide { std.Unsafe } { give(out_buf, r) }
+}
+priv fn op_layout(mut s: State, doc: u64, width: u32, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    s.layout(doc, width)?
+}
+
+@export("nl_command_list")
+pub fn nl_command_list(ctx: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let r = run(ctx) { mut s => try op_commands(mut s, out_buf.is_none()) }
+    provide { std.Unsafe } { give(out_buf, r) }
+}
+priv fn op_commands(mut s: State, missing: bool) -> u64 fails { Fault } {
+    need_out(missing)?
+    s.keep(std.bytes.of_str(command_list()))
+}
