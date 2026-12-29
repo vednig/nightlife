@@ -1,9 +1,11 @@
 namespace nightlife.layout
 
 @derive(std.Json) struct TRun { x: u64, w: u64, text: str, byte_start: u64, font: str, size: u64, b: u64, i: u64, u: u64, advances: Vec<u64> }
-@derive(std.Json) struct TLine { para: u64, y: u64, baseline: u64, h: u64, runs: Vec<TRun> }
-@derive(std.Json) struct TPage { w: u64, h: u64, margin: u64 }
-@derive(std.Json) struct TList { v: u64, page: TPage, pages: u64, lines: Vec<TLine>, caret_stops: str }
+@derive(std.Json) struct TLine { para: u64, y: u64, baseline: u64, h: u64, soft_break_after: bool, runs: Vec<TRun> }
+@derive(std.Json) struct TMargins { top: u64, right: u64, bottom: u64, left: u64 }
+@derive(std.Json) struct TPage { w: u64, h: u64, margin: u64, margins: TMargins }
+@derive(std.Json) struct TBlock { kind: str, para_after: u64, y: u64, h: u64, label: str }
+@derive(std.Json) struct TList { v: u64, page: TPage, pages: u64, lines: Vec<TLine>, blocks: Vec<TBlock>, caret_stops: str }
 
 priv fn doc_with(text: str) -> nightlife.model.Document fails { nightlife.model.EditError } {
     let d = nightlife.model.Document.new([.Para { p: nightlife.model.Paragraph.empty() }])
@@ -30,7 +32,7 @@ test "damaged fonts are refused" {
 
 /// Every byte of the document is covered once, in order, and the numbers add up.
 priv fn consistent(d: nightlife.model.Document, width: u32) -> bool fails { std.json.Bad, nightlife.model.EditError } {
-    let list = std.json.decode<TList>(display_list(d, width))?
+    let list = std.json.decode<TList>(display_list(d, PageSetup.letter(), width))?
     let right = width.to_u64() - list.page.margin
     let para: u64 = 0
     let at: u64 = 0
@@ -72,7 +74,7 @@ priv fn consistent(d: nightlife.model.Document, width: u32) -> bool fails { std.
 }
 
 test "a short line has the positions the font gives" {
-    let list = std.json.decode<TList>(display_list(doc_with("Hello")?, 612_000))?
+    let list = std.json.decode<TList>(display_list(doc_with("Hello")?, PageSetup.letter(), 612_000))?
     assert list.v == 1 && list.pages == 1 && list.lines.len() == 1
     let r = list.lines[0].runs[0]
     assert r.x == 72_000 && r.text == "Hello" && r.font == "Carlito" && r.size == 11_000
@@ -82,7 +84,7 @@ test "a short line has the positions the font gives" {
 }
 
 test "breaks at spaces, soft breaks, tabs and long words" {
-    let list = std.json.decode<TList>(display_list(doc_with("aaaa bbbb cccc\u{b}d\te\nWWWWWWWWWWWWWWWWWWWW")?, 72_000))?
+    let list = std.json.decode<TList>(display_list(doc_with("aaaa bbbb cccc\u{b}d\te\nWWWWWWWWWWWWWWWWWWWW")?, PageSetup.letter(), 72_000))?
     let rows: Vec<str> = []
     for l in list.lines {
         let s = "${l.para}:"
@@ -94,7 +96,7 @@ test "breaks at spaces, soft breaks, tabs and long words" {
 }
 
 test "empty paragraphs keep a caret position" {
-    let list = std.json.decode<TList>(display_list(doc_with("\n\u{b}")?, 612_000))?
+    let list = std.json.decode<TList>(display_list(doc_with("\n\u{b}")?, PageSetup.letter(), 612_000))?
     assert list.lines.len() == 3
     assert list.lines[2].runs[0].byte_start == 1 && list.lines[2].runs[0].text == "" && list.lines[2].runs[0].x == 72_000
 }
@@ -103,7 +105,7 @@ test "long documents paginate inside the margins" {
     let s = ""
     for _ in 0..120 { s.push("line\n") }
     let d = doc_with(s)?
-    let list = std.json.decode<TList>(display_list(d, 612_000))?
+    let list = std.json.decode<TList>(display_list(d, PageSetup.letter(), 612_000))?
     assert list.pages == 3 && list.lines.len() == 121
     assert list.lines[48].y == 792_000 + 72_000
     assert consistent(d, 612_000)?
@@ -114,8 +116,8 @@ test "corpus layouts match the goldens and do not vary" {
         for name in ["01-plain-text.docx", "02-formatted-runs.docx", "08-unicode.docx"] {
             let d = nightlife.docx.Docx.open(std.sys.Fs.read("../tests/corpus/docx/$name")?)?
             for width in [612_000u32, 240_000] {
-                let got = display_list(d.doc, width)
-                assert got == display_list(d.doc, width)
+                let got = display_list(d.doc, d.page_setup(), width)
+                assert got == display_list(d.doc, d.page_setup(), width)
                 assert consistent(d.doc, width)?
                 assert "$got\n" == std.sys.Fs.read_text("../tests/golden/layout/$name.$width.json")?
             }

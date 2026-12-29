@@ -27,20 +27,22 @@ priv fn lookup(first: [u32], start: [u32], widths: [u16], c: u32) -> Option<u32>
     if at < start[lo] { .Some(widths[at.to_u64()].to_u32()) } else { .None }
 }
 
-/// Advance of `c`. Characters Carlito lacks get a stable estimate: 0 for joiners and variation
-/// selectors, one em for wide scripts and emoji, the missing-glyph width otherwise.
-pub fn advance_of(c: u32, fmt: u32) -> u32 {
-    let hit = match fmt & 3 {
+priv fn font_advance(c: u32, fmt: u32) -> Option<u32> {
+    match fmt & 3 {
         0 => lookup(REGULAR_FIRST, REGULAR_START, REGULAR_WIDTHS, c),
         1 => lookup(BOLD_FIRST, BOLD_START, BOLD_WIDTHS, c),
         2 => lookup(ITALIC_FIRST, ITALIC_START, ITALIC_WIDTHS, c),
         _ => lookup(BOLD_ITALIC_FIRST, BOLD_ITALIC_START, BOLD_ITALIC_WIDTHS, c),
     }
+}
+
+pub fn in_font(c: u32) -> bool { font_advance(c, 0).is_some() }
+
+/// Advance of a character that takes room. Characters Carlito lacks get a stable estimate: one em
+/// for wide scripts and emoji, the missing-glyph width otherwise.
+pub fn advance_of(c: u32, fmt: u32) -> u32 {
     let em = REGULAR_VERTICAL[0]
-    if hit is .Some(w) { return to_milli(w, em) }
-    if (c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x2069) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF {
-        return 0
-    }
+    if font_advance(c, fmt) is .Some(w) { return to_milli(w, em) }
     let wide = (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF)
         || (c >= 0xFE30 && c <= 0xFE6F) || (c >= 0xFF00 && c <= 0xFF60) || (c >= 0xFFE0 && c <= 0xFFE6) || (c >= 0x1F000 && c <= 0x3FFFF)
     if wide { FONT_SIZE } else { to_milli(REGULAR_VERTICAL[4], em) }

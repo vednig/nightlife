@@ -8,7 +8,7 @@ pub fn main() fails { std.sys.IoError, nightlife.docx.DocxError } {
         for name in ["01-plain-text.docx", "02-formatted-runs.docx", "08-unicode.docx"] {
             let d = nightlife.docx.Docx.open(std.sys.Fs.read("../tests/corpus/docx/$name")?)?
             for width in [612_000u32, 240_000] {
-                let list = nightlife.layout.display_list(d.doc, width)
+                let list = nightlife.layout.display_list(d.doc, d.page_setup(), width)
                 std.sys.write_text("../tests/golden/layout/$name.$width.json", "$list\n")?
             }
         }

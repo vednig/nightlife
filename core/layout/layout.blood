@@ -1,13 +1,48 @@
-/// Text layout for G1: greedy line breaking at spaces and simple pagination, integers only.
-/// No shaping, kerning, bidi or complex scripts (docs/BRIDGE.md, "G1 limitation").
+/// Text layout for G1: greedy line breaking and simple pagination, integers only. Lines break where
+/// UAX #14 allows it for spaces, hyphens, dashes and ideographs, and inside a word only between
+/// grapheme clusters. No shaping, kerning, bidi or complex scripts (docs/BRIDGE.md, "G1 limitation").
+/// Positions are u64: no text a document can hold makes them overflow.
 namespace nightlife.layout
 
-pub const PAGE_HEIGHT: u32 = 792_000
-pub const MARGIN: u32 = 72_000
-pub const TAB_STOP: u32 = 36_000
+pub const TAB_STOP: u64 = 36_000
 pub const MIN_WIDTH: u32 = 36_000
-/// Largest page: keeps every coordinate of a line far from overflow.
 pub const MAX_WIDTH: u32 = 100_000_000
+/// Height of the box that stands for content this version does not lay out.
+pub const PLACEHOLDER_HEIGHT: u64 = 24_000
+
+/// Page size and margins in milli-points.
+@derive(Copy, Eq, Show)
+pub struct PageSetup { pub w: u32, pub h: u32, pub top: u32, pub right: u32, pub bottom: u32, pub left: u32 }
+
+pub fn PageSetup.letter() -> PageSetup {
+    PageSetup { w: 612_000, h: 792_000, top: 72_000, right: 72_000, bottom: 72_000, left: 72_000 }
+}
+
+/// The nearest page that leaves room for text.
+pub fn PageSetup.sane(s: PageSetup) -> PageSetup {
+    let out = s
+    out.w = std.num.clamp(s.w, MIN_WIDTH, MAX_WIDTH)
+    out.h = std.num.clamp(s.h, 72_000u32, MAX_WIDTH)
+    if s.left.to_u64() + s.right.to_u64() + 18_000 > out.w.to_u64() {
+        out.left = std.num.min(s.left, out.w / 8)
+        out.right = std.num.min(s.right, out.w / 8)
+    }
+    if s.top.to_u64() + s.bottom.to_u64() + 36_000 > out.h.to_u64() {
+        out.top = std.num.min(s.top, out.h / 8)
+        out.bottom = std.num.min(s.bottom, out.h / 8)
+    }
+    out
+}
+
+/// The same page made `width` wide. Side margins shrink to an eighth of a narrow page.
+priv fn PageSetup.at_width(s: PageSetup, width: u32) -> PageSetup {
+    let out = s
+    if width == 0 || width == s.w { return out }
+    out.w = width
+    out.left = std.num.min(s.left, width / 8)
+    out.right = std.num.min(s.right, width / 8)
+    out.sane()
+}
 
 @derive(Copy)
 priv struct Char {
@@ -15,143 +50,338 @@ priv struct Char {
     at: u64
     c: u32
     fmt: u32
-    advance: u32
+    advance: u64
+    /// A grapheme cluster starts here.
+    head: bool
+    /// The line may end just before this character.
+    after_break: bool
+}
+
+/// An anchor that ends the line (and perhaps the page) before character `index`.
+@derive(Copy)
+priv struct Stop { index: u64, page: bool }
+
+priv struct Para {
+    index: u64
+    chars: Vec<Char>
+    stops: Vec<Stop>
+    text: std.bytes.Bytes
+    /// Format of a run in a line without characters.
+    fmt: u32
+    /// Placeholder kinds met in the paragraph, with how often.
+    shown: Vec<(str, u64)>
 }
 
 priv struct Page {
-    margin: u32
+    setup: PageSetup
     /// Room for text on one line.
-    room: u32
+    room: u64
     line: LineMetrics
-    /// Top of the next line, on a canvas where page `n` starts at `n * PAGE_HEIGHT`.
+    ascii: Vec<u32>
+    /// Top of the next line, on a canvas where page `n` starts at `n * h`.
     y: u64
     pages: u64
+    /// Something is on the current page.
+    used: bool
+    /// A page break came before whatever is placed next.
+    turn: bool
+    lines: std.bytes.Bytes
+    blocks: std.bytes.Bytes
 }
 
-/// The display list as JSON (docs/BRIDGE.md, "Display list"). `width` is the page width. Margins are
-/// one inch, or an eighth of the width on narrow pages. Pages stack vertically without gaps.
-/// Additions to v1: `pages`, and `advances` in each run.
-pub fn display_list(doc: nightlife.model.Document, width: u32) -> str {
-    let margin = std.num.min(MARGIN, width / 8)
-    let page = Page { margin, room: width - 2 * margin, line: line_metrics(), y: MARGIN.to_u64(), pages: 1 }
-    let lines = std.bytes.Bytes.new()
-    let para: u64 = 0
-    let chars: Vec<Char> = []
-    let text = std.bytes.Bytes.new()
+/// The display list as JSON (docs/BRIDGE.md, "Display list"). `width` replaces the document's page
+/// width; 0 keeps it. Pages stack vertically without gaps.
+pub fn display_list(doc: nightlife.model.Document, setup: PageSetup, width: u32) -> str {
+    let s = setup.at_width(width)
+    let page = Page {
+        setup: s, room: s.w.to_u64() - s.left.to_u64() - s.right.to_u64(), line: line_metrics(), ascii: ascii_properties(),
+        y: s.top.to_u64(), pages: 1, used: false, turn: false, lines: std.bytes.Bytes.new(), blocks: std.bytes.Bytes.new(),
+    }
+    let para = Para { index: 0, chars: [], stops: [], text: std.bytes.Bytes.new(), fmt: 0, shown: [] }
+    let count: u64 = 0
     for b in doc.blocks() {
-        if b is .Para { p } {
-            collect(p, mut chars, mut text)
-            break_lines(chars, text, para, mut page, mut lines)
-            para += 1
+        match b {
+            .Para { p } => {
+                para.index = count
+                if p.page_before && page.used { page.turn = true }
+                para.collect(p, page.ascii)
+                break_lines(mut page, mut para)
+                for k in para.shown { page.placeholder(k.0, inline_label(k.0, k.1), count) }
+                count += 1
+            },
+            .Opaque { kind, label, .. } => if kind != "" {
+                page.placeholder(kind, "$label — not editable in this version", if count > 0 { count - 1 } else { 0 })
+            },
         }
     }
-    let out = std.bytes.Bytes.with_capacity(lines.len() + 128)
-    out.push_str("{\"v\":1,\"page\":{\"w\":$width,\"h\":$PAGE_HEIGHT,\"margin\":$margin},\"pages\":${page.pages},\"lines\":[")
-    out.push_bytes(lines)
+    let out = std.bytes.Bytes.with_capacity(page.lines.len() + page.blocks.len() + 256)
+    out.push_str("{\"v\":1,\"page\":{\"w\":${s.w},\"h\":${s.h},\"margin\":${s.left},\"margins\":{\"top\":${s.top},\"right\":${s.right},\"bottom\":${s.bottom},\"left\":${s.left}}},\"pages\":${page.pages},\"lines\":[")
+    out.push_bytes(page.lines)
+    out.push_str("],\"blocks\":[")
+    out.push_bytes(page.blocks)
     out.push_str("],\"caret_stops\":\"advances\"}")
     std.text.from_utf8_lossy(out)
 }
 
-priv fn collect(p: nightlife.model.Paragraph, mut chars: Vec<Char>, mut text: std.bytes.Bytes) {
-    chars.clear()
-    text.clear()
+priv fn inline_label(kind: str, n: u64) -> str {
+    let what = match kind {
+        "image" => ("Image", "images"),
+        "footnote" => ("Footnote reference", "footnote references"),
+        "endnote" => ("Endnote reference", "endnote references"),
+        "comment" => ("Comment", "comments"),
+        "symbol" => ("Symbol", "symbols"),
+        "hyphen" => ("Non-breaking hyphen", "non-breaking hyphens"),
+        "tab" => ("Positioned tab", "positioned tabs"),
+        "deletion" => ("Tracked deletion", "tracked deletions"),
+        "text" => ("Protected text", "pieces of protected text"),
+        "equation" => ("Equation", "equations"),
+        _ => ("Object", "objects"),
+    }
+    if n == 1 { "${what.0} — not shown in this version" } else { "$n ${what.1} — not shown in this version" }
+}
+
+priv fn ascii_properties() -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in 0u32..128 { out.push(nightlife.unicode.properties(c)) }
+    out
+}
+
+/// What decides whether a line may end before the next character.
+@derive(Copy)
+priv struct Breaks {
+    /// Line class of the last cluster, and its first character.
+    class: u32
+    c: u32
+    /// The hyphen just seen begins a word, as in "-5" or "--flag".
+    leading: bool
+}
+
+/// The pair rules of UAX #14 that this layout knows, without its tailoring for numbers and quotes
+/// in brackets. A break after a soft hyphen would need a visible hyphen, so there is none.
+priv fn Breaks.before(b: Breaks, c: u32, class: u32) -> bool {
+    if c == ' ' || c == '\t' || c == nightlife.model.LINE_BREAK || class == nightlife.unicode.LB_ZERO_WIDTH_SPACE { return false }
+    if b.c == ' ' || b.c == '\t' || b.class == nightlife.unicode.LB_ZERO_WIDTH_SPACE { return true }
+    if b.c == 0 || b.c == 0xAD || b.class == nightlife.unicode.LB_GLUE || class == nightlife.unicode.LB_GLUE { return false }
+    if class == nightlife.unicode.LB_CLOSE || class == nightlife.unicode.LB_QUOTE || class == nightlife.unicode.LB_HYPHEN || class == nightlife.unicode.LB_BREAK_AFTER || class == nightlife.unicode.LB_EM_DASH { return false }
+    if b.class == nightlife.unicode.LB_OPEN || b.class == nightlife.unicode.LB_QUOTE { return false }
+    if b.class == nightlife.unicode.LB_HYPHEN { return class != nightlife.unicode.LB_NUMERIC && !b.leading }
+    if b.class == nightlife.unicode.LB_BREAK_AFTER || b.class == nightlife.unicode.LB_EM_DASH { return true }
+    if class == nightlife.unicode.LB_IDEOGRAPH { return b.class != nightlife.unicode.LB_PREFIX }
+    b.class == nightlife.unicode.LB_IDEOGRAPH && class != nightlife.unicode.LB_POSTFIX
+}
+
+priv fn Para.collect(mut into: Para, p: nightlife.model.Paragraph, ascii: Vec<u32>) {
+    into.chars.clear()
+    into.stops.clear()
+    into.text.clear()
+    into.shown.clear()
+    into.fmt = p.empty_format()
+    let clusters = nightlife.unicode.Clusters.new()
+    let brk = Breaks { class: 0, c: 0, leading: false }
     for it in p.inlines {
-        if it is .Text { text: s, fmt, .. } {
-            let i: u64 = 0
-            while i < s.len() {
-                let dec = std.text.decode_char(s, i)
-                let c: u32 = dec.c
-                chars.push(Char { at: text.len() + i, c, fmt, advance: if c < 0x20 { 0 } else { advance_of(c, fmt) } })
-                i += dec.len
-            }
-            text.push_str(s)
+        match it {
+            .Text { text, fmt, .. } => {
+                let base = into.text.len()
+                let i: u64 = 0
+                while i < text.len() {
+                    let dec = std.text.decode_char(text, i)
+                    let c: u32 = dec.c
+                    let props = if c < 128 { ascii[c.to_u64()] } else { nightlife.unicode.properties(c) }
+                    let head = clusters.starts(c, props)
+                    let class = nightlife.unicode.line_class(props)
+                    // Marks after a space or at the start stand on their own; elsewhere they follow their base.
+                    let after_break = head && brk.before(c, class)
+                    if head {
+                        let leading = class == nightlife.unicode.LB_HYPHEN && (brk.c == 0 || brk.c == ' ' || brk.c == '\t' || brk.leading)
+                        brk = Breaks { class, c: if c == nightlife.model.LINE_BREAK { 0 } else { c }, leading }
+                    }
+                    let hidden = nightlife.unicode.is_zero_width(props) || (!head && nightlife.unicode.merges(props))
+                    into.chars.push(Char { at: base + i, c, fmt, advance: if hidden { 0 } else { advance_of(c, fmt).to_u64() }, head, after_break })
+                    i += dec.len
+                }
+                into.text.push_str(text)
+            },
+            .Opaque { look, .. } => match look {
+                .Hidden => (),
+                .LineEnd => into.stops.push(Stop { index: into.chars.len(), page: false }),
+                .PageEnd => into.stops.push(Stop { index: into.chars.len(), page: true }),
+                .Shown { kind } => into.count(kind),
+            },
+            .Open { .. } | .Close { .. } | .Scope { .. } => (),
         }
     }
 }
 
-priv fn break_lines(chars: Vec<Char>, text: std.bytes.Bytes, para: u64, mut page: Page, mut out: std.bytes.Bytes) {
-    let line: Vec<Char> = []
-    let x: u32 = 0
-    // Items of `line` before this index end at a space or tab, so the line may break there.
-    let safe: u64 = 0
-    for ch in chars {
-        if ch.c == nightlife.model.LINE_BREAK {
-            emit(line, text, para, ch.at, mut page, mut out)
-            line.clear()
-            x = 0
-            safe = 0
+priv fn Para.count(mut p: Para, kind: str) {
+    for i in 0..p.shown.len() {
+        if p.shown[i].0 == kind { p.shown[i].1 += 1; return }
+    }
+    p.shown.push((kind.clone(), 1))
+}
+
+/// The line being filled: the characters `from..to` of the paragraph.
+priv struct Line {
+    from: u64
+    to: u64
+    /// Width of those characters.
+    x: u64
+    /// Last place in `from..to` where the line may end; `from` if none.
+    safe: u64
+    /// Start of the last cluster.
+    head: u64
+}
+
+priv fn Line.restart(mut l: Line, chars: Vec<Char>, from: u64) {
+    l.from = from
+    l.safe = from
+    l.x = 0
+    if l.head < from { l.head = from }
+    for i in from..l.to { l.x += chars[i].advance }
+}
+
+priv fn break_lines(mut page: Page, mut para: Para) {
+    let line = Line { from: 0, to: 0, x: 0, safe: 0, head: 0 }
+    let n = para.chars.len()
+    let stop: u64 = 0
+    let fmt = para.fmt
+    let ended = false
+    for i in 0..=n {
+        while stop < para.stops.len() && para.stops[stop].index == i {
+            emit(mut page, para, line, fmt, false)
+            line.restart(para.chars, i)
+            ended = i == n && para.stops[stop].page
+            if para.stops[stop].page { page.turn = true }
+            stop += 1
+        }
+        if i == n { break }
+        let c = para.chars[i]
+        fmt = c.fmt
+        if c.c == nightlife.model.LINE_BREAK {
+            emit(mut page, para, line, fmt, true)
+            line.to = i + 1
+            line.restart(para.chars, i + 1)
             continue
         }
-        let c = ch
-        if c.c == '\t' { c.advance = TAB_STOP - x % TAB_STOP }
-        // Spaces never start a line on their own account: they hang past the margin.
-        if c.c != ' ' && line.len() > 0 && x + c.advance > page.room {
-            let cut = if safe > 0 { safe } else { line.len() }
-            let next: Vec<Char> = []
-            for i in cut..line.len() { next.push(line[i]) }
-            line.truncate(cut)
-            emit(line, text, para, 0, mut page, mut out)
-            line = move next
-            x = line.fold(0u32, { sum, k => sum + k.advance })
-            safe = 0
-            if c.c == '\t' { c.advance = TAB_STOP - x % TAB_STOP }
-            // The word moved down may still not fit together with this character.
-            if line.len() > 0 && x + c.advance > page.room {
-                emit(line, text, para, 0, mut page, mut out)
-                line.clear()
-                x = 0
-                if c.c == '\t' { c.advance = TAB_STOP }
+        if c.head { line.head = i }
+        if c.after_break && i > line.from { line.safe = i }
+        if c.c == ' ' {
+            // Spaces hang past the margin instead of starting a line, but stay on the page.
+            c.advance = std.num.min(c.advance, page.room + page.setup.right.to_u64() - std.num.min(line.x, page.room + page.setup.right.to_u64()))
+        } else {
+            let want = c.advance
+            loop {
+                if c.c == '\t' { want = TAB_STOP - line.x % TAB_STOP }
+                if want == 0 || line.x + want <= page.room { break }
+                let cut = if line.safe > line.from { line.safe } else { line.head }
+                if cut <= line.from { break }
+                line.to = cut
+                emit(mut page, para, line, fmt, false)
+                line.to = i
+                line.restart(para.chars, cut)
             }
+            // One cluster wider than the whole line.
+            c.advance = std.num.min(want, page.room - std.num.min(line.x, page.room))
         }
-        x += c.advance
-        line.push(c)
-        if c.c == ' ' || c.c == '\t' { safe = line.len() }
+        para.chars[i] = c
+        line.x += c.advance
+        line.to = i + 1
     }
-    emit(line, text, para, text.len(), mut page, mut out)
+    // A page break at the very end leaves the paragraph mark where it is.
+    if !ended { emit(mut page, para, line, fmt, false) }
 }
 
-/// One line. A line without characters still gets an empty run at `at`, so a caret has a place.
-priv fn emit(line: Vec<Char>, text: std.bytes.Bytes, para: u64, at: u64, mut page: Page, mut out: std.bytes.Bytes) {
-    let bottom = page.pages * PAGE_HEIGHT.to_u64() - MARGIN.to_u64()
-    if page.y + page.line.height.to_u64() > bottom {
-        page.y = page.pages * PAGE_HEIGHT.to_u64() + MARGIN.to_u64()
+/// Reserve `h` for the next line or box and return its top.
+priv fn Page.place(mut page: Page, h: u64) -> u64 {
+    let height = page.setup.h.to_u64()
+    if page.turn || page.y + h > page.pages * height - page.setup.bottom.to_u64() {
+        page.y = page.pages * height + page.setup.top.to_u64()
         page.pages += 1
+        page.turn = false
     }
-    if out.len() > 0 { out.push_byte(',') }
-    out.push_str("{\"para\":$para,\"y\":${page.y},\"baseline\":${page.y + page.line.ascent.to_u64()},\"h\":${page.line.height},\"runs\":[")
-    page.y += page.line.height.to_u64()
-    if line.len() == 0 {
-        push_run(mut out, page.margin, line, 0, 0, text, at)
+    let y = page.y
+    page.y += h
+    page.used = true
+    y
+}
+
+priv fn Page.placeholder(mut page: Page, kind: str, label: str, para_after: u64) {
+    let y = page.place(PLACEHOLDER_HEIGHT)
+    if page.blocks.len() > 0 { page.blocks.push_byte(',') }
+    page.blocks.push_str("{\"kind\":")
+    std.json.push_str(mut page.blocks, kind)
+    page.blocks.push_str(",\"para_after\":$para_after,\"y\":$y,\"h\":$PLACEHOLDER_HEIGHT,\"label\":")
+    std.json.push_str(mut page.blocks, label)
+    page.blocks.push_byte('}')
+}
+
+/// A line without characters still gets an empty run, so that a caret has a place and a format.
+priv fn emit(mut page: Page, para: Para, line: Line, fmt: u32, soft: bool) {
+    let y = page.place(page.line.height.to_u64())
+    let left = page.setup.left.to_u64()
+    let baseline = y + page.line.ascent.to_u64()
+    let h = page.line.height
+    if page.lines.len() > 0 { page.lines.push_byte(',') }
+    page.lines.push_str("{\"para\":${para.index},\"y\":$y,\"baseline\":$baseline,\"h\":$h,\"soft_break_after\":$soft,\"runs\":[")
+    if line.from == line.to {
+        let at = if line.from < para.chars.len() { para.chars[line.from].at } else { para.text.len() }
+        push_run(mut page.lines, left, para, line.from, line.from, at, fmt)
     } else {
-        let x = page.margin
-        let from: u64 = 0
-        for i in 1..=line.len() {
+        let x = left
+        let from = line.from
+        for i in line.from + 1..=line.to {
             // Tabs get runs of their own: a native text stack must not advance them itself.
-            let same = i < line.len() && line[i].fmt == line[from].fmt && line[i].c != '\t' && line[from].c != '\t'
+            let same = i < line.to && para.chars[i].fmt == para.chars[from].fmt && para.chars[i].c != '\t' && para.chars[from].c != '\t'
             if same { continue }
-            if from > 0 { out.push_byte(',') }
-            x = push_run(mut out, x, line, from, i, text, line[from].at)
+            if from > line.from { page.lines.push_byte(',') }
+            x = push_run(mut page.lines, x, para, from, i, para.chars[from].at, para.chars[from].fmt)
             from = i
         }
     }
-    out.push_str("]}")
+    page.lines.push_str("]}")
 }
 
-/// Append the run `line[from..to]` and return the x after it.
-priv fn push_run(mut out: std.bytes.Bytes, x: u32, line: Vec<Char>, from: u64, to: u64, text: std.bytes.Bytes, at: u64) -> u32 {
-    let w: u32 = 0
-    let end = at
-    for i in from..to { w += line[i].advance; end = line[i].at + utf8_len(line[i].c) }
-    let fmt = if from < to { line[from].fmt } else { 0 }
+/// Append the characters `from..to` as one run and return the x after it.
+priv fn push_run(mut out: std.bytes.Bytes, x: u64, para: Para, from: u64, to: u64, at: u64, fmt: u32) -> u64 {
+    let w: u64 = 0
+    for i in from..to { w += para.chars[i].advance }
+    let end = if from == to { at } else if to < para.chars.len() { para.chars[to].at } else { para.text.len() }
     out.push_str("{\"x\":$x,\"w\":$w,\"text\":")
-    std.json.push_str_bytes(mut out, text.view_range(at, end))
+    std.json.push_str_bytes(mut out, para.text.view_range(at, end))
     out.push_str(",\"byte_start\":$at,\"font\":\"Carlito\",\"size\":$FONT_SIZE,\"b\":${fmt & 1},\"i\":${(fmt >> 1) & 1},\"u\":${(fmt >> 2) & 1},\"advances\":[")
     for i in from..to {
         if i > from { out.push_byte(',') }
-        out.push_u64(line[i].advance.to_u64())
+        out.push_u64(para.chars[i].advance)
     }
     out.push_str("]}")
     x + w
 }
 
-priv fn utf8_len(c: u32) -> u64 { if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 } }
+/// Characters this layout only approximates.
+@derive(Copy)
+pub struct TextNotes {
+    /// In scripts that need shaping or right-to-left order.
+    pub complex: u64
+    /// Not in the bundled font; their widths are estimates.
+    pub estimated: u64
+}
+
+pub fn text_notes(doc: nightlife.model.Document) -> TextNotes {
+    let out = TextNotes { complex: 0, estimated: 0 }
+    for b in doc.blocks() {
+        let .Para { p } = b else { continue }
+        for it in p.inlines {
+            let .Text { text, .. } = it else { continue }
+            let i: u64 = 0
+            while i < text.len() {
+                if text.byte(i) < 128 { i += 1; continue }
+                let dec = std.text.decode_char(text, i)
+                let c: u32 = dec.c
+                let props = nightlife.unicode.properties(c)
+                if nightlife.unicode.is_complex(props) { out.complex += 1 }
+                else if !nightlife.unicode.is_zero_width(props) && !in_font(c) { out.estimated += 1 }
+                i += dec.len
+            }
+        }
+    }
+    out
+}
