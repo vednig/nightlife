@@ -13,5 +13,5 @@
    scripts, bidi, IME composition rendering and hyphenation are out of G1 and listed in `docs/EXCLUSIONS.md` for G1 only.
 4. **G1 open/save is synchronous** on the UI thread (v1.0 ABI). Async core-scheduled I/O is ABI v1.1 (G2). The G1
    perf critic measures what is shipped and does not waive this.
-5. **Reference builds** in BASELINE.md are pinned by version string, but no reference app is installed on the host,
+5. **Reference builds** in BASELINE.md are pinned by version string. Only the presentation reference app is installed on the host (the document and spreadsheet ones are not),
    so reference-relative budgets (cold start ≤ ref+10%) cannot be measured in G1. Recorded as unmeasured.
