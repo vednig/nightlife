@@ -3,6 +3,7 @@
     Runs against the real core. Properties:
       NightlifeCore  the library to load: libnightlife_core.dylib, libnightlife_core.so or nightlife_core.dll
       CorpusDir      tests/corpus/docx; the default is right once core/ and tests/corpus/ are merged into this tree
+      NightlifeHeader  the core's nightlife.h; default bridge/include/nightlife.h, its test is skipped when missing
     Relative paths are relative to the repository root, whatever the current directory.
   -->
   <PropertyGroup>
@@ -15,6 +16,8 @@
     <RepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', '..'))</RepoRoot>
     <CorpusDir Condition="'$(CorpusDir)' == ''">tests/corpus/docx</CorpusDir>
     <CorpusPath>$([System.IO.Path]::GetFullPath('$(CorpusDir)', '$(RepoRoot)'))</CorpusPath>
+    <NightlifeHeader Condition="'$(NightlifeHeader)' == ''">bridge/include/nightlife.h</NightlifeHeader>
+    <HeaderPath>$([System.IO.Path]::GetFullPath('$(NightlifeHeader)', '$(RepoRoot)'))</HeaderPath>
     <CorePath Condition="'$(NightlifeCore)' != ''">$([System.IO.Path]::GetFullPath('$(NightlifeCore)', '$(RepoRoot)'))</CorePath>
   </PropertyGroup>
   <ItemGroup>
@@ -29,6 +32,8 @@
     <Error Condition="'$(CorePath)' != '' and !Exists('$(CorePath)')" Text="The core library $(CorePath) does not exist." />
     <ItemGroup><Corpus Include="$(CorpusPath)/*.doc*" /></ItemGroup>
     <Error Condition="'@(Corpus)' == ''" Text="No corpus files in $(CorpusPath). Set -p:CorpusDir." />
+    <Delete Files="$(OutDir)nightlife.h" />
+    <Copy SourceFiles="$(HeaderPath)" DestinationFiles="$(OutDir)nightlife.h" Condition="Exists('$(HeaderPath)')" />
     <Copy SourceFiles="$(CorePath)" DestinationFolder="$(OutDir)" />
     <Copy SourceFiles="@(Corpus)" DestinationFolder="$(OutDir)corpus" />
   </Target>

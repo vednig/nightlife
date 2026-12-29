@@ -1,8 +1,16 @@
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using Nightlife.Interop;
 using NightWord.Editing;
 using Xunit;
+
+/// <summary>Needs the core's header beside the tests. Skipped, visibly, without it.</summary>
+public sealed class HeaderFactAttribute : FactAttribute
+{
+    public static readonly string Header = Path.Combine(AppContext.BaseDirectory, "nightlife.h");
+    public HeaderFactAttribute() { if (!File.Exists(Header)) Skip = "needs nightlife.h, see -p:NightlifeHeader"; }
+}
 
 /// <summary>
 /// Every public method of Bridge.cs against the real core. Everything but the [CoreV11Fact] tests also runs on a 1.0 core.
@@ -38,6 +46,19 @@ public class RealCoreTests
         // The shell carries out every command the core lists: nothing is listed that does nothing.
         string[] known = [.. typeof(CommandIds).GetFields().Select(f => (string)f.GetValue(null)!)];
         Assert.Equal(known.Order(), commands.Select(c => c.id).Order());
+    }
+
+    [HeaderFact]
+    public void StatusTextsAreThoseOfTheHeader()
+    {
+        var header = File.ReadAllText(HeaderFactAttribute.Header);
+        var codes = Regex.Matches(header, @"#define NL_(OK|E_\w+) (\d+)").ToDictionary(m => m.Groups[1].Value, m => int.Parse(m.Groups[2].Value));
+        var function = Regex.Match(header, @"nl_status_text\(int32_t status\) \{(.*?)\n\}", RegexOptions.Singleline).Groups[1].Value;
+        var texts = Regex.Matches(function, @"case NL_(\w+): return ""(.*?)"";").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
+        var other = Regex.Match(function, @"default: return ""(.*?)"";").Groups[1].Value;
+        Assert.Equal(12, codes.Count);
+        Assert.NotEqual("", other);
+        foreach (var (name, code) in codes) Assert.Equal((name, texts.GetValueOrDefault(name, other)), (name, NlStatus.Text(code)));
     }
 
     [Fact]

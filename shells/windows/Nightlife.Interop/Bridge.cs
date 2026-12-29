@@ -13,7 +13,7 @@ public static class NlStatus
     public static string Text(int status) => status switch
     {
         0 => "",
-        Format => "This file is damaged or is not a Word document, so it cannot be opened.",
+        Format => "This file is damaged or is not a DOCX document, so it cannot be opened.",
         Unsupported => "This kind of document is not supported.",
         Utf8 => "The text contains characters that cannot be read.",
         Version => "Parts of the app do not fit together. Reinstall the app.",
