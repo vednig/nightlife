@@ -1,0 +1,5 @@
+.blood/
+bridge/out/
+bridge/tests/bin/
+__pycache__/
+.DS_Store
