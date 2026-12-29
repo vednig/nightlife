@@ -70,6 +70,9 @@ the document's text column to the window. That is why the text in them starts ne
 - **Clipboard.** Cut and copy take at most 200,000 UTF-16 units; above that they show an error. Cut deletes only after
   reading the clipboard back, so a write that fails or is silently ignored deletes nothing. A clipboard call that
   throws (binder's size limit included) is reported in a dialog, for paste too, and the document is left alone.
+  Paste takes at most 8 MiB of UTF-8. Text behind a content URI is read through a stream that stops at that limit,
+  and more is refused with a message. The core may refuse a smaller paste that would take the document over its own
+  limits.
 
 ## Test double: test-only
 
@@ -135,7 +138,7 @@ core. The phone run used the test APK from before the failure message gained car
 `373038c0671c7b185bec384aaa06d7ec8174c9d489b8c0f9635b464f4196433c`), moving by word, refused edits, Reflow view and the view switch, Page view's zoom, panning and caret following,
 the zoom commands, the hand-over of a new document, and these instrumented tests:
 `aPhoneReflowsToTheScreenAndPageViewIsOneTapAway`, `theCaretStaysInViewAlongALineWiderThanTheWindow`,
-`pinchingZoomsAndSoDoTheZoomCommands`, the eleven new checks in `CoreContractChecks`, the clipboard limit and failure handling (cut added to
+`pinchingZoomsAndSoDoTheZoomCommands`, the thirteen new checks in `CoreContractChecks`, the clipboard limit and failure handling (cut added to
 `keyboardShortcutsUndoRedoAndClipboard`, not run) (passed on the host) and the new
 waiting condition in the others. The 25 tests above now run with a phone in Reflow view, which none of them has done
 on a device. `assembleDebug assembleDebugAndroidTest assembleRelease` succeeds.
@@ -146,8 +149,8 @@ on a device. `assembleDebug assembleDebugAndroidTest assembleRelease` succeeds.
 
 | Core | Tests | Failures | Skipped by assumption |
 |---|---|---|---|
-| Real, built for macOS, with its DOCX corpus | 65 | 0 | trap |
-| Test double | 65 | 0 | loss by editing; an edit over the core's limits; corpus walk |
+| Real, built for macOS, with its DOCX corpus | 67 | 0 | trap |
+| Test double | 67 | 0 | loss by editing; an edit over the core's limits; corpus walk |
 
 For contract 1.3:
 
@@ -158,6 +161,7 @@ For contract 1.3:
 | `anEditTooBigForTheCoreIsRefusedInASentenceAndChangesNothing` | The real core refuses a 4 MiB insert with "The document would become too large. Nothing was changed." |
 | `aCutThatCannotReachTheClipboardDeletesNothing` | With the clipboard made to throw, to ignore the write or to refuse the read-back: text, selection, dirty flag and undo history are unchanged |
 | `aSelectionTooLongForTheClipboardIsNeitherCutNorCopied`, `aPasteThatCannotReadTheClipboardChangesNothing` | The limit, and a failed paste |
+| `clipTextBehindAStreamIsReadUpToTheLimitAndNoFurther`, `aPasteOverTheLimitOrCutShortChangesNothing` | An endless stream is dropped at 8 MiB; an oversize or broken read leaves text, selection and dirty flag as they were |
 | `aToggleOverManyPagesLooksAtAllOfThem` | Bold over a long selection is judged from ranges of two pages at most |
 
 For DR-0006, on both cores:
@@ -191,7 +195,8 @@ zoom command, view switch) is read from the code, not tested on the host. Gestur
 | Typing, Enter, Backspace, Shift+arrows, bold | Verified |
 | Italic, underline, undo, redo | Verified by shortcut; on-screen buttons not tapped |
 | Copy, paste | Verified on `0a72fbb`, before the limit and failure handling |
-| Cut, clipboard limit and failures | **Not run on a device**; tested on the host with a stand-in clipboard |
+| Cut, clipboard limits and failures | **Not run on a device**; tested on the host with a stand-in clipboard |
+| Paste of a URI-backed clip | **Not tested**: the content provider calls are Android only |
 | Shortcuts from `nl_command_list` | Verified |
 | IME composition and surrounding text | Verified through `InputConnection` |
 | Fidelity banner, Info, placeholder box, loss warning | Verified |
@@ -228,7 +233,7 @@ zoom command, view switch) is read from the code, not tested on the host. Gestur
 - Every edit still reads all paragraph texts from the core, so keystroke cost grows with document length even with
   range layout.
 - Placeholders are in the accessibility tree only while near the viewport.
-- Paste has no size limit of the shell's own. Text over the core's limits is refused, but a clip that points to a very
-  large file is read into memory whole and could run the app out of it. Not tested.
+- Paste reads a URI-backed clip on the main thread. The read is bounded in size but not in time, so a provider that
+  stalls would freeze the app.
 - Opening and saving run on the main thread. No CI workflow.
 - `design/icons/PROVENANCE.md` was created on this branch; other shell branches may create it too.
