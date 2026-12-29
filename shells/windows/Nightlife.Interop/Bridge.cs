@@ -27,7 +27,11 @@ public static class NlStatus
 [Flags]
 public enum TextFormat : uint { None = 0, Bold = 1, Italic = 2, Underline = 4 }
 
-public enum BoundaryKind : uint { Grapheme = 1, Word = 2 }
+/// <summary>
+/// NL_BOUNDARY_*. <see cref="Word"/> stops at every UAX #29 boundary, so on both sides of a space; <see cref="WordStart"/> and
+/// <see cref="WordEnd"/> (v1.3) only at words that have a letter or digit.
+/// </summary>
+public enum BoundaryKind : uint { Grapheme = 1, Word = 2, WordStart = 3, WordEnd = 4 }
 
 public enum BoundaryDirection : uint { Previous = 0, Next = 1 }
 
@@ -76,6 +80,9 @@ public sealed class NightlifeContext : IDisposable
 
     /// <summary>nl_doc_layout_range exists since v1.2. The app works without it, only slower on long documents.</summary>
     public static bool HasLayoutRange => CoreVersion is (AbiMajor, >= 2);
+
+    /// <summary><see cref="BoundaryKind.WordStart"/> and <see cref="BoundaryKind.WordEnd"/> exist since v1.3.</summary>
+    public static bool HasWordStops => CoreVersion is (AbiMajor, >= 3);
 
     public NightlifeContext() : this(AbiMinor) { }
 
@@ -250,6 +257,10 @@ public sealed class NightlifeDocument : IDisposable
         return _context.Parse(buffer, JsonContext.Default.FidelityReport);
     }
 
+    /// <summary>
+    /// The whole document. Since v1.3 the core refuses this when the reply would be over 64 MiB, so it is only for cores
+    /// without <see cref="LayoutRange"/>.
+    /// </summary>
     /// <param name="pageWidth">Width of the page, margins included, in milli-points; 0 takes it from the document (v1.1).</param>
     public DisplayList Layout(uint pageWidth)
     {
@@ -282,7 +293,10 @@ public sealed class NightlifeDocument : IDisposable
     }
 }
 
-/// <summary>One undo step. Disposing without <see cref="Commit"/> restores the document.</summary>
+/// <summary>
+/// One undo step. Disposing without <see cref="Commit"/> restores the document. Since v1.3 every change may be refused with
+/// NL_E_UNSUPPORTED, when the document or the paragraph is too large for it.
+/// </summary>
 public sealed class NightlifeTransaction : IDisposable
 {
     private readonly NightlifeContext _context;

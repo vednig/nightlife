@@ -555,7 +555,7 @@ public sealed partial class DocumentView : UserControl
     internal void ScrollTo(TextPosition position)
     {
         if (_session is null || _page is not { } page) return;
-        var r = page.Rect(_session.Around(new(position, position)).CaretAt(position));
+        var r = page.Rect(_session.Around(position).CaretAt(position));
         ScrollTo(r.X, r.Y, r.Height);
     }
 }

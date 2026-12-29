@@ -10,9 +10,9 @@ public enum EditorChange { Selection, Text }
 /// character and word boundaries come from nl_doc_boundary. The only state kept here is the selection and the display list.
 /// </summary>
 /// <remarks>
-/// Laying out and parsing a long document takes longer than a frame (PERF-001). With a v1.2 core the session therefore asks
-/// only for the lines around the viewport, and for the whole layout when something needs a line outside: a caret that is
-/// scrolled away, a selection across many pages, a screen reader.
+/// Laying out and parsing a long document takes longer than a frame (PERF-001), and the core refuses it for a very long one
+/// (v1.3). With a v1.2 core the session therefore only ever asks for a few pages: those around the viewport, and for a line
+/// elsewhere, such as a caret that is scrolled away, those around it, which it finds by bisection.
 /// </remarks>
 /// <param name="ranged">For tests; by default it depends on the core's version.</param>
 public sealed class EditorSession(NightlifeDocument document, bool? ranged = null)
@@ -20,15 +20,20 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
     /// <summary>Lay the document out at its own page width.</summary>
     public const uint DocumentWidth = 0;
 
+    /// <summary>How much to lay out at a time away from the viewport: about a page.</summary>
+    private const long Span = 800_000;
+
     private readonly bool _ranged = ranged ?? NightlifeContext.HasLayoutRange;
-    private DisplayGeometry? _whole, _part;
+    // The whole layout (old cores only), the part around the viewport, and the part looked at last elsewhere.
+    private DisplayGeometry? _whole, _part, _elsewhere;
     private (long From, long To) _viewport = (0, 1_000_000);
     private long? _goalX;
     private TextFormat _typingMask, _typingValues;
 
     public NightlifeDocument Document { get; } = document;
-    /// <summary>The whole document's layout. Drawing and typing should get by with <see cref="Covering"/> and <see cref="Around"/>.</summary>
-    public DisplayGeometry Geometry => _whole ??= new(Document.Layout(DocumentWidth));
+
+    /// <summary>Where Ctrl+Left and Ctrl+Right stop: at the starts of words, as Windows apps do. Old cores know only every boundary.</summary>
+    internal BoundaryKind WordStop { get; } = NightlifeContext.HasWordStops ? BoundaryKind.WordStart : BoundaryKind.Word;
 
     /// <summary>Tells the session what is on screen, in display-list coordinates.</summary>
     public DisplayGeometry Show(long from, long to)
@@ -40,29 +45,118 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
     /// <summary>A layout that has at least the lines and blocks in [from, to).</summary>
     public DisplayGeometry Covering(long from, long to)
     {
-        if (!_ranged || _whole is not null) return Geometry;
+        if (!_ranged) return Whole;
         if (_part?.Covers(from, to) == true) return _part;
         // Half a viewport more on each side, so that scrolling a little needs no new layout.
         var spare = (to - from) / 2;
-        (from, to) = (Math.Max(0, from - spare), Math.Max(0, to + spare));
-        return _part = new(Document.LayoutRange(DocumentWidth, (ulong)from, (ulong)to), (from, to));
+        return _part = Part(from - spare, to + spare);
     }
 
-    /// <summary>A layout that has every line of the range.</summary>
-    public DisplayGeometry Around(TextRange range) => Pick(g => g.Contains(range));
+    private DisplayGeometry Whole => _whole ??= new(Document.Layout(DocumentWidth));
 
-    private DisplayGeometry Pick(Func<DisplayGeometry, bool> suits)
+    private DisplayGeometry Part(long from, long to)
     {
-        if (!_ranged || _whole is not null) return Geometry;
-        var part = _part ?? Covering(_viewport.From, _viewport.To);
-        return suits(part) ? part : Geometry;
+        (from, to) = (Math.Max(0, from), Math.Max(0, to));
+        return new(Document.LayoutRange(DocumentWidth, (ulong)from, (ulong)to), (from, to));
     }
 
-    private DisplayGeometry AroundCaret => Around(new(Caret, Caret));
+    /// <summary>A layout that has every line that could show the position.</summary>
+    public DisplayGeometry Around(TextPosition position)
+    {
+        if (Known(g => g.Contains(position)) is { } known) return known;
+        // Somewhere between these heights. The part looked at grows when they get close, so in the end it has both sides
+        // of a page break or of a tall placeholder, or the whole document.
+        var (low, high, span) = (0L, Height, Span);
+        while (true)
+        {
+            if (high - low <= span) span *= 2;
+            var middle = low + (high - low) / 2;
+            var part = Part(middle - span / 2, middle + span / 2);
+            if (part.Contains(position)) return _elsewhere = part;
+            if (part.LineCount == 0) span *= 2;
+            else if (position <= part.LineStart(0)) high = Math.Min(high, part.Display.lines[0].y);
+            else low = Math.Max(low, part.Display.lines[^1].y);
+        }
+    }
+
+    /// <summary>A layout that has the line at a height, or the lines above and below it when there is none.</summary>
+    private DisplayGeometry AtHeight(long y)
+    {
+        if (Known(g => g.ContainsY(y)) is { } known) return known;
+        for (var span = Span; ; span *= 2)
+            if (Part(y - span / 2, y + span / 2) is var part && part.ContainsY(y)) return _elsewhere = part;
+    }
+
+    private DisplayGeometry? Known(Func<DisplayGeometry, bool> suits)
+    {
+        if (!_ranged) return Whole;
+        var part = _part ?? Covering(_viewport.From, _viewport.To);
+        return suits(part) ? part : _elsewhere is not null && suits(_elsewhere) ? _elsewhere : null;
+    }
+
+    /// <summary>Total height of the document in display-list coordinates.</summary>
+    private long Height => (_part ?? Covering(_viewport.From, _viewport.To)).Display.total_h!.Value;
+
+    /// <summary>
+    /// The line at a position and all that follow in a direction, to the document's edge, a few pages at a time.
+    /// </summary>
+    internal IEnumerable<(DisplayGeometry Geometry, int Line)> Lines(TextPosition from, BoundaryDirection direction = BoundaryDirection.Next, bool upstream = false)
+    {
+        var geometry = Around(from);
+        var line = geometry.LineOf(from, upstream);
+        while (true)
+        {
+            yield return (geometry, line);
+            if (direction == BoundaryDirection.Next)
+            {
+                if (++line < geometry.LineCount) continue;
+                if (geometry.EndsDocument) yield break;
+                var y = geometry.Display.lines[^1].y + geometry.Display.lines[^1].h;
+                for (var span = Span; ; span *= 2)
+                {
+                    geometry = Part(y, y + span);
+                    line = Array.FindIndex(geometry.Display.lines, l => l.y >= y);
+                    if (line >= 0) break;
+                    if (geometry.EndsDocument) yield break;
+                }
+            }
+            else
+            {
+                if (--line >= 0) continue;
+                if (geometry.StartsDocument) yield break;
+                var y = geometry.Display.lines[0].y;
+                for (var span = Span; ; span *= 2)
+                {
+                    geometry = Part(y - span, y);
+                    line = Array.FindLastIndex(geometry.Display.lines, l => l.y < y);
+                    if (line >= 0) break;
+                    if (geometry.StartsDocument) yield break;
+                }
+            }
+        }
+    }
+
+    /// <summary>The runs that share at least one character with the range, in order.</summary>
+    public IEnumerable<DisplayRun> Runs(TextRange range)
+    {
+        foreach (var (geometry, index) in Lines(range.Start))
+        {
+            if (geometry.LineStart(index) >= range.End) yield break;
+            var line = geometry.Display.lines[index];
+            foreach (var run in line.runs)
+            {
+                var start = new TextPosition((ulong)line.para, (ulong)run.byte_start);
+                var end = start with { Offset = start.Offset + (ulong)Encoding.UTF8.GetByteCount(run.text) };
+                if (start < end && start < range.End && end > range.Start) yield return run;
+            }
+        }
+    }
+
+    private DisplayGeometry AroundCaret => Around(Caret);
     public LayoutRect CaretRect => AroundCaret.CaretAt(Caret, CaretUpstream);
 
     /// <summary>The run whose look text typed at the caret takes on.</summary>
-    public DisplayRun CaretRun => AroundCaret.Runs(new(Caret, Caret)).First();
+    public DisplayRun CaretRun => AroundCaret.RunAt(Caret);
 
     /// <summary>The moving end of the selection, and the end that stays put.</summary>
     public TextPosition Caret { get; private set; }
@@ -99,6 +193,7 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
         get { var last = Document.ParagraphCount - 1; return new(last, ParagraphLength(last)); }
     }
 
+    /// <summary>A double-click: the word, or the spaces or the punctuation mark there. So it needs every word boundary.</summary>
     public void SelectWord(TextPosition at)
     {
         at = Valid(at);
@@ -120,11 +215,9 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
         return (SnapToCharacter(position), upstream);
     }
 
-    private DisplayGeometry AtHeight(long y) => Pick(g => g.ContainsY(y));
-
     public void MoveHorizontally(BoundaryDirection direction, bool extend, bool byWord = false)
     {
-        var kind = byWord ? BoundaryKind.Word : BoundaryKind.Grapheme;
+        var kind = byWord ? WordStop : BoundaryKind.Grapheme;
         if (!extend && !byWord && !Selection.IsEmpty)
             MoveTo(direction == BoundaryDirection.Previous ? Selection.Start : Selection.End);
         else
@@ -134,10 +227,9 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
     /// <summary>Up or down by lines, keeping the horizontal place across lines of different lengths.</summary>
     public void MoveVertically(int lines, bool extend)
     {
-        var geometry = Pick(g => g.Contains(new(Caret, Caret)) && Target(g) is not null);
-        MoveToLine(geometry, Target(geometry)!.Value, extend);
-
-        int? Target(DisplayGeometry g) => g.LineBeside(g.LineOf(Caret, CaretUpstream), lines);
+        var direction = lines < 0 ? BoundaryDirection.Previous : BoundaryDirection.Next;
+        var (geometry, line) = Lines(Caret, direction, CaretUpstream).Take(Math.Abs(lines) + 1).Last();
+        MoveToLine(geometry, line, extend);
     }
 
     /// <summary>Page Up and Page Down: by a distance in milli-points.</summary>
@@ -242,7 +334,7 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
     public void Erase(BoundaryDirection direction, bool byWord = false)
     {
         var range = Selection.IsEmpty
-            ? TextRange.Between(Caret, Adjacent(Caret, byWord ? BoundaryKind.Word : BoundaryKind.Grapheme, direction))
+            ? TextRange.Between(Caret, Adjacent(Caret, byWord ? WordStop : BoundaryKind.Grapheme, direction))
             : Selection;
         if (range.IsEmpty) return;
         Edit(txn => { Delete(txn, range); return range.Start; });
@@ -261,8 +353,9 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
     public bool HasFormat(TextFormat format)
     {
         if (Selection.IsEmpty && (_typingMask & format) != 0) return (_typingValues & format) != 0;
+        if (Selection.IsEmpty) return (FormatOf(CaretRun) & format) != 0;
         var any = false;
-        foreach (var run in Around(Selection).Runs(Selection))
+        foreach (var run in Runs(Selection))
         {
             if ((FormatOf(run) & format) == 0) return false;
             any = true;
@@ -312,6 +405,7 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
         return true;
     }
 
+    /// <summary>One undo step. When the core refuses it, nothing has changed: not the text, the selection or the chosen format.</summary>
     private void Edit(Func<NightlifeTransaction, TextPosition> change, TextPosition? anchor = null)
     {
         TextPosition caret;
@@ -326,7 +420,7 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
 
     private void TextChanged()
     {
-        _whole = _part = null;
+        _whole = _part = _elsewhere = null;
         _goalX = null;
         _typingMask = TextFormat.None;
         Revision++;

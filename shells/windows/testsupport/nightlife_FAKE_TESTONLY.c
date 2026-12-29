@@ -1,5 +1,5 @@
 /*
- * TEST ONLY. A stand-in for the document core, contract v1.2, so that the managed code can be tested without it.
+ * TEST ONLY. A stand-in for the document core, contract v1.3, so that the managed code can be tested without it.
  * Never package it and never use it as evidence for the product: "DOCX" bytes here are plain UTF-8 text with '\n' between
  * paragraphs, every character is 5000 milli-points wide, and boundaries are far simpler than UAX #29.
  * It does no locking, holds a fixed number of objects and does not check every argument the real core checks.
@@ -19,6 +19,8 @@ typedef struct { char *p; size_t n; int used; } Buf;
 
 static Doc docs[MAX];
 static Buf bufs[MAX];
+static size_t paragraph_limit = SIZE_MAX;
+static int32_t refuse_whole;
 static int32_t trap, trap_next, lost, live_buffers, fail_copy, fail_save, whole_layouts, deletes, calls_after_trap;
 static char last_error[256];
 
@@ -29,6 +31,10 @@ void nl_fake_trap_next(void) { trap_next = 1; }
 /* Saving fails as in the real core when its result does not read back: NL_E_INTERNAL, document untouched. */
 void nl_fake_fail_save(int32_t on) { fail_save = on; }
 void nl_fake_fail_copy(int32_t on) { fail_copy = on; }
+/* No edit may leave a paragraph longer than this, as with 3 MiB in the real core; one that was opened stays. 0: no limit. */
+void nl_fake_paragraph_limit(int32_t bytes) { paragraph_limit = bytes ? (size_t)bytes : SIZE_MAX; }
+/* nl_doc_layout is refused, as for a reply over 64 MiB. */
+void nl_fake_refuse_whole_layout(int32_t on) { refuse_whole = on; }
 int32_t nl_fake_live_buffers(void) { return live_buffers; }
 int32_t nl_fake_deletes(void) { return deletes; }
 /* Calls other than nl_ctx_free since a trap. */
@@ -75,8 +81,8 @@ static int para(const Model *m, uint64_t p, size_t *start, size_t *end) {
     return 1;
 }
 
-uint32_t nl_abi_version(void) { trap = 0; return 0x10002; }
-int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) { trap = 0; lost = 0; calls_after_trap = 0; *out = 0; if (major != 1 || minor > 2) return VERSION; *out = 1; return OK; }
+uint32_t nl_abi_version(void) { trap = 0; return 0x10003; }
+int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) { trap = 0; lost = 0; calls_after_trap = 0; *out = 0; if (major != 1 || minor > 3) return VERSION; *out = 1; return OK; }
 int32_t nl_ctx_free(uint64_t c) {
     (void)c; trap = 0; lost = 0;
     for (int i = 0; i < MAX; i++) {
@@ -138,21 +144,41 @@ static int breaks(const char *t, size_t s, size_t at, size_t e, uint32_t kind) {
     if (!is_start(a) || a == 0xCC || a == 0xCD) return 0;
     return kind == 1 || (t[at] == ' ') != (t[at - 1] == ' ');
 }
+/* For word starts and ends a word is a run of ASCII letters and digits and of anything beyond ASCII. */
+static int in_word(const char *t, size_t s, size_t i, size_t e) {
+    if (i < s || i >= e) return 0;
+    unsigned char c = t[i];
+    return c >= 0x80 || (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z');
+}
+static int stops(const char *t, size_t s, size_t at, size_t e, uint32_t kind) {
+    if (kind < 3) return breaks(t, s, at, e, kind);
+    int before = at > s && in_word(t, s, at - 1, e), after = in_word(t, s, at, e);
+    return at == s || at == e || (kind == 3 ? after && !before : before && !after);
+}
 int32_t nl_doc_boundary(uint64_t c, uint64_t d, uint64_t p, uint64_t at, uint32_t kind, uint32_t dir, uint64_t *out) {
     (void)c; *out = 0; ENTER; DOC(d); size_t s, e;
     if (!para(&doc->now, p, &s, &e) || at > e - s) return fail(RANGE, "offset outside the text");
+    if (kind < 1 || kind > 4) return fail(INVALID_ARG, "no such boundary");
     size_t i = s + at;
-    if (dir) { while (i < e && !breaks(doc->now.text, s, ++i, e, kind)) {} }
-    else { while (i > s && !breaks(doc->now.text, s, --i, e, kind)) {} }
+    if (dir) { while (i < e && !stops(doc->now.text, s, ++i, e, kind)) {} }
+    else { while (i > s && !stops(doc->now.text, s, --i, e, kind)) {} }
     *out = i - s;
     return OK;
 }
 
 int32_t nl_txn_begin(uint64_t c, uint64_t d, uint64_t *out) { (void)c; *out = 0; ENTER; DOC(d); if (doc->txn) return fail(TXN_STATE, "a transaction is already open"); doc->begin = copy(&doc->now); doc->txn = 1; *out = d; return OK; }
+static int32_t too_long(void) { return fail(UNSUPPORTED, "The document would become too large. Nothing was changed."); }
 int32_t nl_txn_insert_text(uint64_t c, uint64_t t, uint64_t p, uint64_t at, const uint8_t *text, size_t n) {
     (void)c; ENTER; TXN(t); size_t s, e;
     if (!para(&doc->now, p, &s, &e) || at > e - s || (at < e - s && !is_start(doc->now.text[s + at]))) return fail(RANGE, "offset is not a character boundary");
     for (size_t i = 0; i < n; i++) if (text[i] < 0x20 && text[i] != '\n' && text[i] != '\t' && text[i] != '\v') return fail(INVALID_ARG, "control character");
+    /* The paragraphs this makes: the text before joins the first line, the text after the last. */
+    for (size_t i = 0, line = at;; i++) {
+        if (i < n && text[i] != '\n') { line++; continue; }
+        if (line + (i == n ? e - s - at : 0) > paragraph_limit) return too_long();
+        if (i == n) break;
+        line = 0;
+    }
     Model *m = &doc->now; size_t i = s + at; uint8_t f = i > s ? m->fmt[i - 1] : 0;
     m->text = realloc(m->text, m->len + n + 1); m->fmt = realloc(m->fmt, m->len + n + 1);
     memmove(m->text + i + n, m->text + i, m->len - i + 1); memmove(m->fmt + i + n, m->fmt + i, m->len - i);
@@ -162,7 +188,9 @@ int32_t nl_txn_insert_text(uint64_t c, uint64_t t, uint64_t p, uint64_t at, cons
 int32_t nl_txn_delete_text(uint64_t c, uint64_t t, uint64_t p, uint64_t at, uint64_t n) {
     (void)c; ENTER; TXN(t); deletes++; Model *m = &doc->now; size_t s, e;
     if (!para(m, p, &s, &e) || at > e - s || s + at + n > m->len) return fail(RANGE, "range outside the text");
-    size_t i = s + at;
+    size_t i = s + at, tail = i + n;
+    while (tail < m->len && m->text[tail] != '\n') tail++;
+    if (tail - s - n > paragraph_limit) return too_long();
     memmove(m->text + i, m->text + i + n, m->len - i - n + 1); memmove(m->fmt + i, m->fmt + i + n, m->len - i - n);
     m->len -= n;
     return OK;
@@ -170,6 +198,7 @@ int32_t nl_txn_delete_text(uint64_t c, uint64_t t, uint64_t p, uint64_t at, uint
 int32_t nl_txn_set_format(uint64_t c, uint64_t t, uint64_t p, uint64_t at, uint64_t n, uint32_t mask, uint32_t values) {
     (void)c; ENTER; TXN(t); size_t s, e;
     if (!para(&doc->now, p, &s, &e) || at + n > e - s) return fail(RANGE, "range outside the paragraph");
+    if (e - s > paragraph_limit) return too_long();
     for (size_t i = s + at; i < s + at + n; i++) doc->now.fmt[i] = (uint8_t)((doc->now.fmt[i] & ~mask) | (values & mask));
     return OK;
 }
@@ -242,7 +271,7 @@ static int32_t layout(uint64_t d, uint32_t width, uint64_t from_y, uint64_t to_y
     free(o.p); free(blocks.p); free(all.p);
     return OK;
 }
-int32_t nl_doc_layout(uint64_t c, uint64_t d, uint32_t width, uint64_t *out) { (void)c; *out = 0; ENTER; whole_layouts++; return layout(d, width, 0, UINT64_MAX, 0, out); }
+int32_t nl_doc_layout(uint64_t c, uint64_t d, uint32_t width, uint64_t *out) { (void)c; *out = 0; ENTER; whole_layouts++; if (refuse_whole) return fail(UNSUPPORTED, "too long for one reply"); return layout(d, width, 0, UINT64_MAX, 0, out); }
 int32_t nl_doc_layout_range(uint64_t c, uint64_t d, uint32_t width, uint64_t from, uint64_t to, uint64_t *out) {
     (void)c; *out = 0; ENTER;
     return from > to ? fail(INVALID_ARG, "empty range") : layout(d, width, from, to, 1, out);

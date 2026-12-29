@@ -143,7 +143,7 @@ internal sealed partial class DocumentTextRange(DocumentAutomationPeer peer, Acc
             AutomationTextAttributesEnum.IsReadOnlyAttribute => _ => false,
             _ => throw new NotSupportedException(),
         };
-        return peer.View.Session is { } session ? range.Attribute(session.Around(Positions), value, DependencyProperty.UnsetValue) : DependencyProperty.UnsetValue;
+        return peer.View.Session is { } session ? range.Attribute(session, value, DependencyProperty.UnsetValue) : DependencyProperty.UnsetValue;
     }
 
     public void GetBoundingRectangles(out double[] returnValue) =>

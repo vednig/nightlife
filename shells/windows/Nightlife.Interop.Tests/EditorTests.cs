@@ -24,6 +24,16 @@ public sealed class CoreV12FactAttribute : FactAttribute
     }
 }
 
+/// <summary>Needs word starts and ends, so contract 1.3. Skipped, visibly, on an older core.</summary>
+public sealed class CoreV13FactAttribute : FactAttribute
+{
+    public CoreV13FactAttribute()
+    {
+        var (major, minor) = NightlifeContext.CoreVersion;
+        if (minor < 3) Skip = $"needs core 1.3, the core under test is {major}.{minor}";
+    }
+}
+
 /// <summary>
 /// The editor as the user drives it. This file is compiled into both suites: it runs against the fake core and, once that
 /// implements contract 1.1, against the real one.
@@ -38,6 +48,9 @@ public class EditorTests
         if (text.Length > 0) host.Session.Insert(text);
         return host;
     }
+
+    /// <summary>What the editor itself no longer asks for: the layout of everything, to compare with.</summary>
+    internal static DisplayGeometry Whole(EditorSession session) => new(session.Document.Layout(EditorSession.DocumentWidth));
 
     private static string[] Paragraphs(DocumentHost host) =>
         [.. Enumerable.Range(0, (int)host.Session.Document.ParagraphCount).Select(i => host.Session.Document.ParagraphText((ulong)i))];
@@ -93,7 +106,7 @@ public class EditorTests
         s.MoveVertically(2, extend: true);
         Assert.Equal(0ul, s.Selection.Start.Paragraph);
         Assert.Equal(2ul, s.Selection.End.Paragraph);
-        var end = s.Geometry.CaretAt(new(1, 3));
+        var end = Whole(s).CaretAt(new(1, 3));
         s.MoveTo(new(0, 2));
         s.Point(end.X, end.Y + 1, extend: true);
         Assert.Equal("cdefgh\nXYZ", s.SelectedText());
@@ -178,6 +191,118 @@ public class EditorTests
         Assert.Equal("one", s.SelectedText());
     }
 
+    // ---- Contract v1.3: word starts and ends, refused edits ----
+
+    [CoreV13Fact]
+    public void WordStartsAndEndsSkipSpacesAndPunctuation()
+    {
+        using var host = Host("one, two  (three).");
+        ulong[] Stops(BoundaryKind kind, BoundaryDirection direction)
+        {
+            var stops = new List<ulong>();
+            for (var at = direction == Forward ? 0ul : 18;; stops.Add(at))
+            {
+                var next = host.Session.Document.Boundary(0, at, kind, direction);
+                if (next == at) return [.. stops];
+                at = next;
+            }
+        }
+        Assert.Equal([5, 11, 18], Stops(BoundaryKind.WordStart, Forward));
+        Assert.Equal([11, 5, 0], Stops(BoundaryKind.WordStart, Back));
+        Assert.Equal([3, 8, 16, 18], Stops(BoundaryKind.WordEnd, Forward));
+        Assert.Equal([16, 8, 3, 0], Stops(BoundaryKind.WordEnd, Back));
+    }
+
+    [CoreV13Fact]
+    public void ControlArrowsGoFromWordToWord()
+    {
+        using var host = Host("one, two  (three).\n four");
+        var s = host.Session;
+        TextPosition[] Walk(BoundaryDirection direction)
+        {
+            var stops = new List<TextPosition>();
+            for (var last = s.Caret; ; last = s.Caret, stops.Add(last))
+            {
+                s.MoveHorizontally(direction, false, byWord: true);
+                if (s.Caret == last) return [.. stops];
+            }
+        }
+        s.MoveTo(default);
+        Assert.Equal([new(0, 5), new(0, 11), new(0, 18), new(1, 0), new(1, 1), new(1, 5)], Walk(Forward));
+        Assert.Equal([new(1, 1), new(1, 0), new(0, 18), new(0, 11), new(0, 5), new(0, 0)], Walk(Back));
+
+        // Extending the selection and deleting go exactly as far.
+        s.MoveHorizontally(Forward, true, byWord: true);
+        Assert.Equal("one, ", s.SelectedText());
+        s.MoveTo(new(0, 5));
+        s.Erase(Forward, byWord: true);
+        Assert.Equal(["one, three).", " four"], Paragraphs(host));
+        s.Erase(Back, byWord: true);
+        Assert.Equal(["three).", " four"], Paragraphs(host));
+        // A double-click takes the word alone, or the spaces alone.
+        s.SelectWord(new(1, 2));
+        Assert.Equal("four", s.SelectedText());
+        s.SelectWord(new(1, 0));
+        Assert.Equal(" ", s.SelectedText());
+
+        // A screen reader's words begin where Ctrl+Right stops.
+        var text = new AccessibleText(s);
+        var word = new AccessibleRange(() => text, 1, 1);
+        word.Expand(AccessibleUnit.Word);
+        Assert.Equal("three).", word.GetText(-1));
+    }
+
+    /// <summary>
+    /// For a document whose second paragraph is longer than the core lets an edit leave it, but not twice as long. Each edit is refused as a whole, also where
+    /// its first part went through, and the user can carry on.
+    /// </summary>
+    internal static void RefusedEditsChangeNothing(DocumentHost host)
+    {
+        var s = host.Session;
+        var count = s.Document.ParagraphCount;
+        var (first, second) = (s.Document.ParagraphText(0), s.Document.ParagraphText(1));
+        s.MoveTo(new(0, 0));
+        s.Insert("x");
+        s.Undo();
+        var revision = s.Revision;
+
+        void Refused(TextPosition anchor, TextPosition caret, Action edit)
+        {
+            s.Select(anchor, caret);
+            var e = Assert.Throws<BridgeException>(edit);
+            Assert.Equal((NlStatus.Unsupported, false), (e.Status, e.ContextLost));
+            Assert.Equal("The document would become too large. Nothing was changed.", e.Message);
+            Assert.Equal((anchor, caret, revision), (s.Anchor, s.Caret, s.Revision));
+            Assert.Equal((count, first), (s.Document.ParagraphCount, s.Document.ParagraphText(0)));
+            Assert.True(second == s.Document.ParagraphText(1));
+            Assert.False(s.HasFormat(TextFormat.Bold));
+        }
+        Refused(new(1, 3), new(1, 3), () => s.Insert("y"));
+        Refused(new(1, 3), new(1, 3), () => s.Erase(Back));
+        Refused(new(1, 7), new(1, 2), () => s.Erase(Forward));
+        Refused(new(1, 7), new(1, 2), () => s.Insert("y"));
+        // The first paragraph takes the format before the second refuses it.
+        Refused(new(0, 0), new(1, 4), () => s.ToggleFormat(TextFormat.Bold));
+
+        // The format chosen for the next letters outlives a refusal; undo, redo and splitting still work.
+        s.MoveTo(new(1, 3));
+        s.ToggleFormat(TextFormat.Italic);
+        Assert.Throws<BridgeException>(() => s.Insert("y"));
+        Assert.True(s.HasFormat(TextFormat.Italic));
+        Assert.True(s.Redo());
+        Assert.Equal("x" + first, s.Document.ParagraphText(0));
+        Assert.True(s.Undo());
+        Assert.False(host.HasUnsavedChanges);
+        var middle = second.Length / 2;
+        s.MoveTo(new(1, (ulong)middle));
+        s.Insert("\n");
+        Assert.Equal(new TextPosition(2, 0), s.Caret);
+        s.Insert("y");
+        Assert.True(second[..middle] == s.Document.ParagraphText(1));
+        Assert.True("y" + second[middle..] == s.Document.ParagraphText(2));
+        Assert.Equal(first, s.Document.ParagraphText(0));
+    }
+
     [CoreV11Fact]
     public void ArrowsCollapseASelectionToItsEdge()
     {
@@ -197,14 +322,14 @@ public class EditorTests
     {
         using var host = Host(string.Join(' ', Enumerable.Repeat("wrapped", 40)));
         var s = host.Session;
-        Assert.True(s.Geometry.LineCount > 2);
+        Assert.True(Whole(s).LineCount > 2);
         s.MoveTo(default);
         s.MoveVertically(1, false);
         s.MoveToLineEdge(end: true, extend: false);
-        Assert.Equal(s.Geometry.LineEnd(1), s.Caret);
-        Assert.Equal(s.Geometry.Display.lines[1].y, s.Geometry.CaretAt(s.Caret, s.CaretUpstream).Y);
+        Assert.Equal(Whole(s).LineEnd(1), s.Caret);
+        Assert.Equal(Whole(s).Display.lines[1].y, Whole(s).CaretAt(s.Caret, s.CaretUpstream).Y);
         s.MoveToLineEdge(end: false, extend: true);
-        Assert.Equal(new TextRange(s.Geometry.LineStart(1), s.Geometry.LineEnd(1)), s.Selection);
+        Assert.Equal(new TextRange(Whole(s).LineStart(1), Whole(s).LineEnd(1)), s.Selection);
     }
 
     [CoreV11Fact]
@@ -213,11 +338,11 @@ public class EditorTests
         using var host = Host("a long first line\nx\na long third line");
         var s = host.Session;
         s.MoveTo(new(0, 10));
-        var x = s.Geometry.CaretAt(s.Caret).X;
+        var x = Whole(s).CaretAt(s.Caret).X;
         s.MoveVertically(1, false);
         Assert.Equal(new TextPosition(1, 1), s.Caret);
         s.MoveVertically(1, false);
-        Assert.InRange(Math.Abs(s.Geometry.CaretAt(s.Caret).X - x), 0, 4000);
+        Assert.InRange(Math.Abs(Whole(s).CaretAt(s.Caret).X - x), 0, 4000);
     }
 
     [CoreV11Fact]
@@ -245,7 +370,7 @@ public class EditorTests
         s.Select(new(0, 6), new(1, 3));
         s.ToggleFormat(TextFormat.Bold);
         s.SelectAll();
-        Assert.DoesNotContain(s.Geometry.Runs(s.Selection), r => r.b != 0);
+        Assert.DoesNotContain(s.Runs(s.Selection), r => r.b != 0);
     }
 
     [CoreV11Fact]
@@ -279,7 +404,7 @@ public class EditorTests
         do
         {
             var at = s.Caret;
-            var caret = s.Geometry.CaretAt(at, s.CaretUpstream);
+            var caret = Whole(s).CaretAt(at, s.CaretUpstream);
             s.Point(caret.X, caret.Y + caret.Height / 2, false);
             Assert.Equal(at, s.Caret);
             last = at;
@@ -291,7 +416,7 @@ public class EditorTests
     public void PagesAreLaidOutOnceWithTheCoresMargins()
     {
         using var host = Host(string.Join('\n', Enumerable.Range(0, 120)));
-        var g = host.Session.Geometry;
+        var g = Whole(host.Session);
         Assert.Equal(612_000, g.Display.page.w);
         Assert.True(g.Display.pages >= 2);
         var view = new PageView(g.Display, zoom: 1);
@@ -316,13 +441,13 @@ public class EditorTests
         static bool FontHas(System.Text.Rune r) => r.Value == 0x305 || (r.Value is < 0x300 or > 0x36F && r.Value < 0x3000);
         const string text = "ae\u0301x d\u030Cy q\u0301z o\u0305w \u65E5v";
         using var host = Host(text);
-        var run = Assert.Single(host.Session.Geometry.Display.lines[0].runs);
+        var run = Assert.Single(Whole(host.Session).Display.lines[0].runs);
         Assert.Equal(text, run.text); // the document keeps what was typed
         var pieces = DrawnText.Pieces(run, FontHas).ToArray();
         Assert.Equal(["a", "\u00E9", "x ", "\u010F", "y ", "q\u0301", "z ", "o\u0305", "w ", "\u65E5", "v"], pieces.Select(p => p.Text));
         // Every piece starts at the caret position of its first original character.
         int[] starts = [0, 1, 4, 6, 9, 11, 14, 16, 19, 21, 24];
-        Assert.Equal(starts.Select(b => host.Session.Geometry.CaretAt(new(0, (ulong)b)).X), pieces.Select(p => p.X));
+        Assert.Equal(starts.Select(b => Whole(host.Session).CaretAt(new(0, (ulong)b)).X), pieces.Select(p => p.X));
         Assert.Equal(("plain text", (long)run.x), Assert.Single(DrawnText.Pieces(run with { text = "plain text", advances = new int[10] }, FontHas)));
     }
 
@@ -349,7 +474,7 @@ public class EditorTests
         {
             var (extend, forward, word) = (random.Next(3) == 0, random.Next(2) == 0, random.Next(4) == 0);
             var direction = forward ? Forward : Back;
-            var height = whole.Geometry.Display.pages * (long)whole.Geometry.Display.page.h;
+            var height = whole.Covering(0, 1).Display.pages * (long)whole.Covering(0, 1).Display.page.h;
             var (x, y, top) = (random.Next(612_000), random.NextInt64(height), random.NextInt64(height));
             var lines = random.Next(-3, 4);
             var typed = Text(random.Next(1, 4));
@@ -376,7 +501,7 @@ public class EditorTests
             Assert.Equal(whole.HasFormat(TextFormat.Bold), part.HasFormat(TextFormat.Bold));
             // What gets drawn: lines, placeholders and selection inside the viewport.
             var bottom = top + 600_000;
-            var (a, b) = (whole.Geometry, part.Covering(top, bottom));
+            var (a, b) = (whole.Covering(0, 1), part.Covering(top, bottom));
             bool Visible(long at, long h) => at + h > top && at < bottom;
             Assert.Equal(a.Display.pages, b.Display.pages);
             Assert.Equal(a.Display.lines.Where(l => Visible(l.y, l.h)).Select(l => (l.para, l.y, l.runs.Length)),
@@ -392,10 +517,10 @@ public class EditorTests
     {
         using var host = Host(string.Join(' ', Enumerable.Repeat("wrapped", 200)));
         var whole = new EditorSession(host.Session.Document, ranged: false);
-        for (var line = 0; line < whole.Geometry.LineCount; line++)
-            foreach (var position in new[] { whole.Geometry.LineStart(line), whole.Geometry.LineEnd(line) })
+        for (var line = 0; line < whole.Covering(0, 1).LineCount; line++)
+            foreach (var position in new[] { whole.Covering(0, 1).LineStart(line), whole.Covering(0, 1).LineEnd(line) })
                 foreach (var upstream in new[] { false, true })
-                    foreach (var end in whole.Geometry.Display.lines.Select(l => l.y + l.h))
+                    foreach (var end in whole.Covering(0, 1).Display.lines.Select(l => l.y + l.h))
                     {
                         var part = new EditorSession(host.Session.Document, ranged: true);
                         part.Show(end - 30_000, end - 15_000); // with its spare room it ends inside or after a line
@@ -454,6 +579,48 @@ public class EditorTests
         Assert.Equal("two", Range(host, 0, 13).Find("TWO", false, true)?.GetText(-1));
     }
 
+    [CoreV12Fact]
+    public void LinesPagesAndFormatsAreFoundWithoutTheWholeLayout()
+    {
+        var random = new Random(3);
+        using var host = Host("\n\n" + string.Join('\n', Enumerable.Range(0, 260).Select(i =>
+            i % 60 == 20 ? "[table]" : string.Join(' ', Enumerable.Repeat("w\u00f6rd", random.Next(40))))));
+        var s = host.Session;
+        for (var i = 0; i < 25; i++)
+        {
+            var paragraph = (ulong)random.Next(200);
+            s.Select(new(paragraph, (ulong)random.Next(200)), new(paragraph + (ulong)random.Next(3), (ulong)random.Next(200)));
+            if (!s.Selection.IsEmpty) s.ToggleFormat(TextFormat.Bold);
+        }
+        s.MoveTo(default);
+
+        var text = new AccessibleText(s);
+        var whole = Whole(s);
+        Assert.True(whole.Display.pages > 3);
+        var lines = Enumerable.Range(0, whole.LineCount).ToArray();
+        int Start(int line) => text.OffsetOf(whole.LineStart(line));
+        var runs = whole.Display.lines.SelectMany(l => l.runs.Where(r => r.text.Length > 0)
+            .Select(r => (Start: text.OffsetOf(new((ulong)l.para, (ulong)r.byte_start)), r.b))).ToArray();
+        var expected = new Dictionary<AccessibleUnit, int[]>
+        {
+            [AccessibleUnit.Line] = [.. lines.Select(Start).Distinct()],
+            [AccessibleUnit.Page] = [.. lines.GroupBy(i => whole.PageOf(whole.Display.lines[i].y)).Select(page => Start(page.First()))],
+            [AccessibleUnit.Format] = [0, .. runs.Zip(runs.Skip(1)).Where(p => p.First.b != p.Second.b).Select(p => p.Second.Start)],
+            [AccessibleUnit.Paragraph] = [0, .. Enumerable.Range(0, text.Length).Where(i => text.Text[i] == '\n').Select(i => i + 1)],
+            [AccessibleUnit.Document] = [0],
+        };
+        Assert.True(expected[AccessibleUnit.Format].Length > 10);
+        foreach (var (unit, starts) in expected)
+        {
+            var offsets = starts.SelectMany(i => new[] { i - 1, i, i + 1 }).Concat(Enumerable.Range(0, 100).Select(_ => random.Next(text.Length)));
+            foreach (var offset in offsets.Append(text.Length).Where(i => i >= 0 && i <= text.Length).Distinct().Order())
+            {
+                Assert.Equal((unit, offset, starts.Where(i => i > offset).FirstOrDefault(text.Length)), (unit, offset, text.Next(unit, offset)));
+                Assert.Equal((unit, offset, starts.LastOrDefault(i => i < offset)), (unit, offset, text.Previous(unit, offset)));
+            }
+        }
+    }
+
     [CoreV11Fact]
     public void RangesReportFormatAndRectangles()
     {
@@ -464,13 +631,13 @@ public class EditorTests
         var r = Range(host, 5, 5);
         r.Expand(AccessibleUnit.Format);
         Assert.Equal("two", r.GetText(-1).TrimEnd('\n'));
-        Assert.Equal(1, r.Attribute(s.Geometry, run => run.b, "mixed"));
-        Assert.Equal("mixed", Range(host, 0, 7).Attribute(s.Geometry, run => run.b, "mixed"));
-        var rects = s.Geometry.Rectangles(new(new(0, 4), new(1, 2))).ToArray();
+        Assert.Equal(1, r.Attribute(s, run => run.b, "mixed"));
+        Assert.Equal("mixed", Range(host, 0, 7).Attribute(s, run => run.b, "mixed"));
+        var rects = Whole(s).Rectangles(new(new(0, 4), new(1, 2))).ToArray();
         Assert.Equal(2, rects.Length);
-        Assert.Equal(s.Geometry.CaretAt(new(0, 4)).X, rects[0].X);
-        Assert.Equal(s.Geometry.CaretAt(new(1, 2)).X, rects[1].X + rects[1].Width);
-        Assert.Empty(s.Geometry.Rectangles(new(new(0, 1), new(0, 1))));
+        Assert.Equal(Whole(s).CaretAt(new(0, 4)).X, rects[0].X);
+        Assert.Equal(Whole(s).CaretAt(new(1, 2)).X, rects[1].X + rects[1].Width);
+        Assert.Empty(Whole(s).Rectangles(new(new(0, 1), new(0, 1))));
     }
 
     // ---- WIN-19 and WIN-04: files ----

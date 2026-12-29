@@ -15,7 +15,6 @@ public sealed class AccessibleText
     private readonly EditorSession _session;
     private readonly string[] _paragraphs;
     private readonly int[] _starts;
-    private readonly Dictionary<AccessibleUnit, int[]> _unitStarts = [];
 
     public AccessibleText(EditorSession session)
     {
@@ -78,10 +77,20 @@ public sealed class AccessibleText
             var to = _session.Step(from, Kind(unit), BoundaryDirection.Next);
             return to == from ? offset + 1 : OffsetOf(to); // at a paragraph's end the '\n' is a unit
         }
-        var starts = UnitStarts(unit);
-        var i = Array.BinarySearch(starts, offset);
-        i = i < 0 ? ~i : i + 1;
-        return i < starts.Length ? starts[i] : Length;
+        if (unit == AccessibleUnit.Paragraph)
+        {
+            var p = (int)PositionOf(offset).Paragraph + 1;
+            return p < _starts.Length ? _starts[p] : Length;
+        }
+        if (unit == AccessibleUnit.Document) return Length;
+        var lines = _session.Lines(PositionOf(offset));
+        var starts = unit switch
+        {
+            AccessibleUnit.Line => lines.Select(StartOf),
+            AccessibleUnit.Page => PageStarts(lines),
+            _ => FormatStarts(lines, offset),
+        };
+        return starts.Where(start => start > offset).FirstOrDefault(Length);
     }
 
     /// <summary>The start of the last unit that begins before <paramref name="offset"/>, or 0.</summary>
@@ -94,9 +103,11 @@ public sealed class AccessibleText
             var to = _session.Step(from, Kind(unit), BoundaryDirection.Previous);
             return to == from ? offset - 1 : OffsetOf(to);
         }
-        var starts = UnitStarts(unit);
-        var i = Array.BinarySearch(starts, offset);
-        return starts[(i < 0 ? ~i : i) - 1];
+        if (unit == AccessibleUnit.Paragraph) return _starts[(int)PositionOf(offset - 1).Paragraph];
+        if (unit == AccessibleUnit.Document) return 0;
+        // Backwards, a unit's start is known once the line or run before it turns out to be another unit's.
+        var lines = _session.Lines(PositionOf(offset), BoundaryDirection.Previous);
+        return unit == AccessibleUnit.Format ? FormatStartBefore(lines, offset) : LineStartBefore(lines, offset, wholePage: unit == AccessibleUnit.Page);
     }
 
     /// <summary>The unit that contains <paramref name="offset"/>; at the end of the text, the last unit.</summary>
@@ -108,36 +119,70 @@ public sealed class AccessibleText
         return (start, end);
     }
 
-    private static BoundaryKind Kind(AccessibleUnit unit) => unit == AccessibleUnit.Word ? BoundaryKind.Word : BoundaryKind.Grapheme;
+    /// <summary>Words run up to the next word, so a screen reader reads what Ctrl+Right moves to and not the space between.</summary>
+    private BoundaryKind Kind(AccessibleUnit unit) => unit == AccessibleUnit.Word ? _session.WordStop : BoundaryKind.Grapheme;
 
-    private int[] UnitStarts(AccessibleUnit unit)
+    private int StartOf((DisplayGeometry Geometry, int Line) at) => OffsetOf(at.Geometry.LineStart(at.Line));
+    private static int PageOf((DisplayGeometry Geometry, int Line) at) => at.Geometry.PageOf(at.Geometry.Display.lines[at.Line].y);
+
+    private IEnumerable<int> PageStarts(IEnumerable<(DisplayGeometry Geometry, int Line)> lines)
     {
-        if (_unitStarts.TryGetValue(unit, out var known)) return known;
-        var geometry = _session.Geometry;
-        var lines = Enumerable.Range(0, geometry.LineCount);
-        var starts = unit switch
+        int? last = null;
+        foreach (var line in lines)
         {
-            AccessibleUnit.Line => lines.Select(i => OffsetOf(geometry.LineStart(i))),
-            AccessibleUnit.Paragraph => _starts,
-            AccessibleUnit.Page => lines.Where(i => i == 0 || geometry.PageOf(geometry.Display.lines[i].y) != geometry.PageOf(geometry.Display.lines[i - 1].y))
-                .Select(i => OffsetOf(geometry.LineStart(i))),
-            AccessibleUnit.Format => FormatStarts(geometry),
-            _ => [0],
-        };
-        return _unitStarts[unit] = [.. starts.Distinct()];
+            if (last is not null && PageOf(line) != last) yield return StartOf(line);
+            last = PageOf(line);
+        }
     }
 
-    private IEnumerable<int> FormatStarts(DisplayGeometry geometry)
+    /// <summary>Where the format changes after <paramref name="offset"/>.</summary>
+    private IEnumerable<int> FormatStarts(IEnumerable<(DisplayGeometry Geometry, int Line)> lines, int offset)
+    {
+        // The text at the offset may be an empty paragraph, so its format can come from further up.
+        TextFormat? last = null;
+        foreach (var (start, format) in _session.Lines(PositionOf(offset), BoundaryDirection.Previous).SelectMany(line => Runs(line).Reverse()))
+            if (start <= offset) { last = format; break; }
+        foreach (var (start, format) in lines.SelectMany(Runs))
+        {
+            if (start <= offset) continue;
+            if (last is not null && format != last) yield return start;
+            last = format;
+        }
+    }
+
+    private int LineStartBefore(IEnumerable<(DisplayGeometry Geometry, int Line)> lines, int offset, bool wholePage)
+    {
+        int? page = null;
+        var found = 0;
+        foreach (var line in lines)
+        {
+            if (StartOf(line) >= offset) continue;
+            if (page is not null && PageOf(line) != page) break;
+            (page, found) = (PageOf(line), StartOf(line));
+            if (!wholePage) break;
+        }
+        return found;
+    }
+
+    private int FormatStartBefore(IEnumerable<(DisplayGeometry Geometry, int Line)> lines, int offset)
     {
         TextFormat? last = null;
-        foreach (var line in geometry.Display.lines)
-            foreach (var run in line.runs)
-            {
-                if (run.text.Length == 0 && last is not null) continue;
-                var format = EditorSession.FormatOf(run);
-                if (format != last) yield return last is null ? 0 : OffsetOf(new((ulong)line.para, (ulong)run.byte_start));
-                last = format;
-            }
+        var found = 0;
+        foreach (var (start, format) in lines.SelectMany(line => Runs(line).Reverse()))
+        {
+            if (start >= offset) continue;
+            if (last is not null && format != last) return found;
+            (last, found) = (format, start);
+        }
+        return 0; // empty paragraphs at the document's start belong to its first format
+    }
+
+    /// <summary>The runs of a line that have text, with the offsets where they begin.</summary>
+    private IEnumerable<(int Start, TextFormat Format)> Runs((DisplayGeometry Geometry, int Line) at)
+    {
+        var line = at.Geometry.Display.lines[at.Line];
+        return line.runs.Where(run => run.text.Length > 0)
+            .Select(run => (OffsetOf(new((ulong)line.para, (ulong)run.byte_start)), EditorSession.FormatOf(run)));
     }
 }
 
@@ -241,10 +286,16 @@ public sealed class AccessibleRange
     }
 
     /// <summary>The value all runs in the range share, or <paramref name="mixed"/> when they differ.</summary>
-    public object Attribute(DisplayGeometry geometry, Func<DisplayRun, object> value, object mixed)
+    public object Attribute(EditorSession session, Func<DisplayRun, object> value, object mixed)
     {
         var text = Text;
-        var values = geometry.Runs(new(text.PositionOf(Start), text.PositionOf(End))).Select(value).Distinct().Take(2).ToArray();
-        return values.Length == 1 ? values[0] : mixed;
+        var range = new TextRange(text.PositionOf(Start), text.PositionOf(End));
+        var values = session.Runs(range).Select(value).Distinct().Take(2).ToArray();
+        return values.Length switch
+        {
+            0 => value(session.Around(range.Start).RunAt(range.Start)), // empty, or only a paragraph's end
+            1 => values[0],
+            _ => mixed,
+        };
     }
 }

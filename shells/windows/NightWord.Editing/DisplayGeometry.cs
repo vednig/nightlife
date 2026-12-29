@@ -1,4 +1,3 @@
-using System.Text;
 using Nightlife.Interop;
 
 namespace NightWord.Editing;
@@ -20,34 +19,25 @@ public sealed class DisplayGeometry(DisplayList display, (long From, long To)? p
 
     public DisplayList Display { get; } = display;
 
-    private bool StartsDocument { get; } = part is null or (0, _);
-    private bool EndsDocument { get; } = part is null || part.Value.To >= display.total_h;
+    public bool StartsDocument { get; } = part is null or (0, _);
+    public bool EndsDocument { get; } = part is null || part.Value.To >= display.total_h;
 
     public bool Covers(long from, long to) => part is null || (from >= part.Value.From && (to <= part.Value.To || EndsDocument));
 
     /// <summary>
-    /// True when every line of the range is here. At the edges of a part a position could also belong to the line that is
-    /// missing, so it only counts inside.
+    /// True when every line that could show the position is here. At the edges of a part it could also belong to the line
+    /// that is missing, so it only counts inside.
     /// </summary>
-    public bool Contains(TextRange range) =>
+    public bool Contains(TextPosition position) =>
         LineCount > 0
-        && (StartsDocument || LineStart(0) < range.Start)
-        && (EndsDocument || range.End < LineEnd(LineCount - 1));
+        && (StartsDocument || LineStart(0) < position)
+        && (EndsDocument || position < LineEnd(LineCount - 1));
 
     /// <summary>True when <see cref="LineAtY"/> gives the same line as it would for the whole document.</summary>
     public bool ContainsY(long y) =>
         LineCount > 0
         && (StartsDocument || Display.lines[0].y <= y)
         && (EndsDocument || y < Display.lines[^1].y + Display.lines[^1].h);
-
-    /// <summary>The line some lines above or below another, stopping at the document's edges; null if it is not here.</summary>
-    public int? LineBeside(int line, int distance)
-    {
-        var target = line + distance;
-        if (target < 0) return StartsDocument ? 0 : null;
-        if (target >= LineCount) return EndsDocument ? LineCount - 1 : null;
-        return target;
-    }
 
     /// <summary>The caret stops of a line in order: its start, then after each character.</summary>
     private (ulong Offset, long X)[] Stops(int line)
@@ -154,22 +144,11 @@ public sealed class DisplayGeometry(DisplayList display, (long From, long To)? p
         }
     }
 
-    /// <summary>Runs that share at least one character with the range, or the run typing at an empty range continues.</summary>
-    public IEnumerable<DisplayRun> Runs(TextRange range)
+    /// <summary>The run that typing at the position continues.</summary>
+    public DisplayRun RunAt(TextPosition position)
     {
-        if (range.IsEmpty)
-        {
-            var line = Display.lines[LineOf(range.Start, upstream: true)];
-            yield return line.runs.LastOrDefault(r => (ulong)r.byte_start < range.Start.Offset) ?? line.runs[0];
-            yield break;
-        }
-        for (var i = LineOf(range.Start); i < LineCount && LineStart(i) < range.End; i++)
-            foreach (var run in Display.lines[i].runs)
-            {
-                var start = new TextPosition((ulong)Display.lines[i].para, (ulong)run.byte_start);
-                var end = start with { Offset = start.Offset + (ulong)Encoding.UTF8.GetByteCount(run.text) };
-                if (start < end && start < range.End && end > range.Start) yield return run;
-            }
+        var line = Display.lines[LineOf(position, upstream: true)];
+        return line.runs.LastOrDefault(r => (ulong)r.byte_start < position.Offset) ?? line.runs[0];
     }
 
     public int PageOf(long y) => (int)Math.Clamp(y / Display.page.h, 0, Math.Max(Display.pages, 1) - 1);

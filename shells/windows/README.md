@@ -19,11 +19,12 @@ against the real core.
 cd shells/windows
 dotnet test Nightlife.Interop.Tests                       # managed code against the test double; needs cc
 dotnet build NightWord.TypeCheck && dotnet run --project NightWord.XamlLint -- --self-test
-dotnet test Nightlife.Interop.RealCore.Tests -p:NightlifeCore=<core library> [-p:CorpusDir=<folder>]
+dotnet test Nightlife.Interop.RealCore.Tests -p:NightlifeCore=<core library> [-p:CorpusDir=<folder>] [-p:NightlifeHeader=<nightlife.h>]
 ```
 
 Relative paths are relative to the repository root. To make the core library on a Mac, run in `core/`:
-`blood build . --release --target macos-arm64 --emit cdylib -o <path>/libnightlife_core.dylib`.
+`blood build . --release --target macos-arm64 --emit cdylib -o <path>/libnightlife_core.dylib`, or link the shipped archive:
+`cc -dynamiclib -Wl,-all_load bridge/out/macos-arm64/libnightlife_core.a -o <path>/libnightlife_core.dylib`.
 
 ## Building the app (Windows only)
 
@@ -34,6 +35,14 @@ cd ..
 dotnet build shells/windows/NightWord/NightWord.csproj -c Release -p:Platform=x64      # or ARM64 with windows-arm64
 python shells/windows/check_msix.py x64 <the .msix>
 ```
+
+**Linking the core.** Blood links it with `kernel32`, `synchronization`, `bcrypt`, `ws2_32`, `ucrt`, `vcruntime` and `msvcrt`
+from the Windows SDK and the MSVC build tools; nothing has to be added for v1.3. `memcpy`, which the core imports, comes from
+`VCRUNTIME140.dll`, together with `memmove`, `memset`, `memcmp` and `setjmp`. That DLL is not part of Windows, so the manifest
+depends on the framework package
+[`Microsoft.VCLibs.140.00.UWPDesktop`](https://learn.microsoft.com/troubleshoot/developer/visualstudio/cpp/libraries/c-runtime-packages-desktop-bridge).
+The Store installs it by itself; for sideloading it has to be there first. `check_msix.py` reads the core's import table and
+fails when it needs a DLL that nothing provides.
 
 The build stops when the core for the platform is missing. The MSIX is unsigned. The workflow
 `.github/workflows/windows-winui.yml` does all of this for x64 and ARM64; it needs the integration branch, which has
@@ -52,7 +61,10 @@ A TextBox brings IMEs, dead keys, the emoji panel and the touch keyboard on ever
 an IME sees only the text being composed, so reconversion of existing text is not possible, and the composition is shown
 over the page: text after the caret does not move aside until it is committed.
 
-**Boundaries come from the core.** Backspace, Delete, arrows and word movement call `nl_doc_boundary`. A selection is deleted
+**Boundaries come from the core.** Backspace, Delete, arrows and word movement call `nl_doc_boundary`. Ctrl+Left and Ctrl+Right
+both stop at word starts (`NL_BOUNDARY_WORD_START`), as usual on Windows; stopping at word ends (`NL_BOUNDARY_WORD_END`) is the
+Mac's way, so that constant is declared and tested but no key uses it. Ctrl+Backspace, Ctrl+Delete and a screen reader's words
+go by the same stops. A double-click selects the word without the space after it, so it still uses `NL_BOUNDARY_WORD`. A selection is deleted
 with one `nl_txn_delete_text`, also across paragraphs.
 
 **After a trap** the shell calls nothing but `nl_ctx_free`, starts a new context and reopens the last recovery point, which
@@ -65,9 +77,13 @@ document's text and all offsets stay as typed.
 
 **Error texts** come from the core for damaged, unsupported and internal errors, otherwise from the shared table of
 `nightlife.h` (`NlStatus.Text`). Only a trap makes the shell restart the core; after any other error the document stays open.
+An edit the core refuses because the text is too large is undone as a whole, and its sentence is shown; text, selection, undo
+steps and the format chosen for typing stay as they were.
 
-**Long documents.** With a v1.2 core the shell lays out only the surroundings of the viewport (PERF-001). On a v1.1 core it
-still works, but every edit lays out the whole document. Time from key to paint has not been measured in this shell.
+**Long documents.** The core refuses a layout over 64 MiB, so with a v1.2 or later core the shell never asks for the whole one:
+only for the surroundings of the viewport (PERF-001), and for lines elsewhere a page or so at a time, found by bisection. That
+includes the caret when it is scrolled away, formats of a long selection, and a screen reader's lines and pages. On a v1.1 core
+it still works, but every edit lays out the whole document. Time from key to paint has not been measured in this shell.
 
 **Macros** are kept but never run. A document that has them can only be saved as `.docm`.
 
@@ -75,17 +91,19 @@ still works, but every edit lays out the whole document. Time from key to paint 
 
 | Behaviour | Evidence | Status |
 |---|---|---|
-| Bridge calls, statuses, buffers, traps, threads | `InteropTests`, `RealCoreTests` | tested, fake core and real cores 1.1 and 1.2 |
-| Selection, typing, undo, word and line movement, formatting | `EditorTests` | tested, fake core and real cores 1.1 and 1.2 |
-| Range layout (v1.2) | `EditorTests.AWindowedLayoutChangesNothingButTheCost`, `InteropTests.TypingInALongDocumentNeverLaysOutAllOfIt` | first test on the real v1.2 core (`104c565`) too; the second needs the fake's counters |
+| Bridge calls, statuses, buffers, traps, threads | `InteropTests`, `RealCoreTests` | tested, fake core and real cores 1.1, 1.2 and 1.3 (`652d4a5`) |
+| P/Invoke declarations, constants, status texts | `RealCoreTests.DeclarationsAndConstantsAreThoseOfTheHeader`, `StatusTextsAreThoseOfTheHeader` | same as `nightlife.h` 1.3 |
+| Selection, typing, undo, word and line movement, formatting | `EditorTests` | tested, fake core and real cores 1.1, 1.2 and 1.3 |
+| Refused edits; documents too long for one layout | `RefusedEditsChangeNothing`, `NothingTheUserDoesNeedsTheWholeLayout`, `RealCoreTests` with a 3.4 MB paragraph and with 150,000 paragraphs | tested, fake core and real core 1.3; the error dialog not |
+| Range layout (v1.2) | `EditorTests.AWindowedLayoutChangesNothingButTheCost`, `InteropTests.TypingInALongDocumentNeverLaysOutAllOfIt` | first test on the real core too; the second needs the fake's counters |
 | Pieces and positions of accented text | `EditorTests.MarksAreComposedForDrawingAndNothingAfterThemMoves` | tested; the drawn glyphs not |
 | Atomic save, failed save, `.docm` rule, recovery | `EditorTests`, `InteropTests` | tested; `File.Replace` on NTFS not |
 | UI Automation text ranges and movement | `EditorTests` | logic tested; no UIA client has seen it |
 | WinUI C# (window, drawing, input, automation peer) | `NightWord.TypeCheck`: 0 errors | compiles against Windows reference assemblies; not run — needs Windows |
 | XAML | `NightWord.XamlLint`: 0 errors | linted; not compiled, not run — needs Windows |
 | Contrast in light and dark | `NightWord.XamlLint` | computed from the palette; no screenshots |
-| Core DLLs for Windows | `blood build --target windows-x64` / `windows-arm64` | compile here, but linking needs the Windows SDK; no DLL exists yet |
-| MSIX | `check_msix.py`, tried on made-up packages | none built — needs Windows |
+| Core DLLs for Windows | `blood build --target windows-x64` / `windows-arm64` | compile here, but linking needs the Windows SDK; no usable DLL exists yet. Linked against stand-in import libraries, both have only the imports listed above |
+| MSIX | `check_msix.py`, tried on made-up packages with those two DLLs | none built — needs Windows |
 | CI workflow | – | never run |
 
 ## Known gaps

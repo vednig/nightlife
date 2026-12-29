@@ -10,6 +10,8 @@ public partial class InteropTests
     [LibraryImport("nightlife_core")] private static partial void nl_fake_trap_next();
     [LibraryImport("nightlife_core")] private static partial void nl_fake_fail_copy(int on);
     [LibraryImport("nightlife_core")] private static partial void nl_fake_fail_save(int on);
+    [LibraryImport("nightlife_core")] private static partial void nl_fake_paragraph_limit(int bytes);
+    [LibraryImport("nightlife_core")] private static partial void nl_fake_refuse_whole_layout(int on);
     [LibraryImport("nightlife_core")] private static partial int nl_fake_live_buffers();
     [LibraryImport("nightlife_core")] private static partial int nl_fake_whole_layouts();
     [LibraryImport("nightlife_core")] private static partial void nl_fake_trap_in(int calls);
@@ -228,8 +230,8 @@ public partial class InteropTests
         s.Insert(string.Join('\n', Enumerable.Range(0, 3000)));
         s.Point(100_000, 20_000_000, extend: false);
         s.Show(19_700_000, 20_400_000);
-        s.Insert("-"); // the click may have needed the whole layout; an edit starts afresh
         var before = nl_fake_whole_layouts();
+        s.Insert("-");
         for (var i = 0; i < 20; i++)
         {
             s.Insert("x\n");
@@ -242,6 +244,52 @@ public partial class InteropTests
         Assert.Equal(before, nl_fake_whole_layouts());
     }
 
+    [Fact] // v1.3: the core refuses the whole layout of a very long document
+    public void NothingTheUserDoesNeedsTheWholeLayout()
+    {
+        nl_fake_refuse_whole_layout(1);
+        try
+        {
+            using var host = new DocumentHost();
+            var s = host.Session;
+            Assert.Throws<BridgeException>(() => s.Document.Layout(EditorSession.DocumentWidth));
+            s.Insert(string.Join('\n', Enumerable.Range(0, 2000).Select(i => i % 500 == 3 ? "[table]" : $"line {i}")));
+            Assert.InRange(s.CaretRect.Y, 26_000_000, 40_000_000); // the end, far from what is on screen
+            s.MoveVertically(-3, false);
+            Assert.Equal(1996ul, s.Caret.Paragraph);
+            s.MoveVerticallyBy(-700_000, true);
+            Assert.False(s.HasFormat(TextFormat.Bold));
+            s.SelectAll();
+            s.ToggleFormat(TextFormat.Bold);
+            Assert.True(s.HasFormat(TextFormat.Bold));
+            s.Point(100_000, 15_000_000, false);
+            s.MoveToLineEdge(true, false);
+            Assert.Equal(1, s.CaretRun.b);
+            var text = new AccessibleText(s);
+            foreach (var unit in Enum.GetValues<AccessibleUnit>())
+            {
+                var range = new AccessibleRange(() => text, text.Length / 2, text.Length / 2);
+                range.Expand(unit);
+                Assert.NotEqual(range.Start, range.End);
+                range.Move(unit, 2);
+                range.Move(unit, -3);
+                Assert.Equal(1, range.Attribute(s, r => r.b, "mixed"));
+            }
+            Assert.Equal(1, new AccessibleRange(() => text, 0, text.Length).Attribute(s, r => r.b, "mixed"));
+        }
+        finally { nl_fake_refuse_whole_layout(0); }
+    }
+
+    [Fact]
+    public void RefusedEditsChangeNothing()
+    {
+        using var host = new DocumentHost();
+        host.Open(Encoding.UTF8.GetBytes("short\n" + string.Join(' ', Enumerable.Repeat("long", 30))), "/tmp/a.docx");
+        nl_fake_paragraph_limit(100);
+        try { EditorTests.RefusedEditsChangeNothing(host); }
+        finally { nl_fake_paragraph_limit(0); }
+    }
+
     // ---- Placeholders (v1.1) ----
 
     [Fact]
@@ -249,7 +297,7 @@ public partial class InteropTests
     {
         using var host = new DocumentHost();
         host.Session.Insert("before\n[table]\nafter");
-        var block = Assert.Single(host.Session.Geometry.Display.blocks!);
+        var block = Assert.Single(EditorTests.Whole(host.Session).Display.blocks!);
         Assert.Equal(("table", 1, 24_000), (block.kind, block.para_after, block.h));
         Assert.Contains("not editable", block.label);
         // A click in the box goes to the nearer line instead of failing.

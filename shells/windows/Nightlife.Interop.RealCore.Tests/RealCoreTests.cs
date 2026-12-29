@@ -61,6 +61,39 @@ public class RealCoreTests
         foreach (var (name, code) in codes) Assert.Equal((name, texts.GetValueOrDefault(name, other)), (name, NlStatus.Text(code)));
     }
 
+    /// <summary>LibraryImport generates blittable stubs of the same shape, so it is enough to compare the declarations.</summary>
+    [HeaderFact]
+    public void DeclarationsAndConstantsAreThoseOfTheHeader()
+    {
+        var header = File.ReadAllText(HeaderFactAttribute.Header);
+        static string Parameter(string c) => Regex.Replace(c.Trim(), @"\s*\w+$", "") switch
+        {
+            "uint32_t" => "UInt32", "uint64_t" => "UInt64", "size_t" => "UIntPtr",
+            "uint32_t *" => "UInt32&", "uint64_t *" => "UInt64&", "uint8_t *" or "const uint8_t *" => "Byte*",
+            var other => $"unknown type {other}",
+        };
+        var expected = Regex.Matches(header, @"^(?:extern )?(\w+) (nl_\w+|blood_\w+)\((.*?)\);", RegexOptions.Multiline).ToDictionary(m => m.Groups[2].Value, m =>
+            $"{m.Groups[1].Value switch { "void" => "Void", "uint32_t" => "UInt32", _ => "Int32" }}({(m.Groups[3].Value == "void" ? "" : string.Join(", ", m.Groups[3].Value.Split(',').Select(Parameter)))})");
+        Assert.Equal(31, expected.Count);
+
+        var native = typeof(NightlifeContext).Assembly.GetType("Nightlife.Interop.Native")!;
+        var actual = native.GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+            .Select(m => (Method: m, Name: (System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Runtime.InteropServices.LibraryImportAttribute>(m))?.EntryPoint))
+            .Where(m => m.Name is not null)
+            .ToDictionary(m => m.Name!, m => $"{m.Method.ReturnType.Name}({string.Join(", ", m.Method.GetParameters().Select(p => p.ParameterType.Name))})");
+        Assert.Equal(expected.OrderBy(e => e.Key), actual.OrderBy(e => e.Key));
+
+        var constants = Regex.Matches(header, @"#define (NL_(?:ABI|FORMAT|BOUNDARY|DIR)_\w+) (\d+)u?\b").ToDictionary(m => m.Groups[1].Value, m => uint.Parse(m.Groups[2].Value));
+        Assert.Equal(new Dictionary<string, uint>
+        {
+            ["NL_ABI_MAJOR"] = NightlifeContext.AbiMajor, ["NL_ABI_MINOR"] = NightlifeContext.CoreVersion.Minor,
+            ["NL_FORMAT_BOLD"] = (uint)TextFormat.Bold, ["NL_FORMAT_ITALIC"] = (uint)TextFormat.Italic, ["NL_FORMAT_UNDERLINE"] = (uint)TextFormat.Underline,
+            ["NL_BOUNDARY_GRAPHEME"] = (uint)BoundaryKind.Grapheme, ["NL_BOUNDARY_WORD"] = (uint)BoundaryKind.Word,
+            ["NL_BOUNDARY_WORD_START"] = (uint)BoundaryKind.WordStart, ["NL_BOUNDARY_WORD_END"] = (uint)BoundaryKind.WordEnd,
+            ["NL_DIR_PREV"] = (uint)BoundaryDirection.Previous, ["NL_DIR_NEXT"] = (uint)BoundaryDirection.Next,
+        }.OrderBy(c => c.Key), constants.OrderBy(c => c.Key));
+    }
+
     [Fact]
     public void LayoutParsesAndItsAdvancesAddUp()
     {
@@ -114,10 +147,10 @@ public class RealCoreTests
             writer.Write(xml);
         }
         host.Open(docx.ToArray(), "a4.docx");
-        var page = host.Session.Geometry.Display.page;
+        var page = EditorTests.Whole(host.Session).Display.page;
         Assert.Equal((595_300, 841_900, 80_000), (page.w, page.h, page.margin)); // A4 in milli-points
         Assert.Equal(new DisplayMargins(50_000, 60_000, 70_000, 80_000), page.margins);
-        Assert.Equal(50_000, host.Session.Geometry.Display.lines[0].y);
+        Assert.Equal(50_000, EditorTests.Whole(host.Session).Display.lines[0].y);
     }
 
     [Fact]
@@ -265,6 +298,59 @@ public class RealCoreTests
         Assert.Equal(0ul, doc.Boundary(0, length, BoundaryKind.Grapheme, BoundaryDirection.Previous));
         Assert.Equal(length + 1, doc.Boundary(0, length + 4, BoundaryKind.Word, BoundaryDirection.Previous));
         Assert.Equal(length + 4, doc.Boundary(0, length + 4, BoundaryKind.Word, BoundaryDirection.Next));
+    }
+
+    // ---- Contract 1.3 ----
+
+    /// <summary>01-plain-text.docx with other paragraphs.</summary>
+    private static byte[] Docx(IEnumerable<string> paragraphs)
+    {
+        using var docx = new MemoryStream();
+        docx.Write(Bytes("01-plain-text.docx"));
+        using (var zip = new ZipArchive(docx, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry("word/document.xml")!;
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("word/document.xml", CompressionLevel.Fastest).Open());
+            writer.Write("<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>");
+            foreach (var p in paragraphs) writer.Write($"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>");
+            writer.Write("</w:body></w:document>");
+        }
+        return docx.ToArray();
+    }
+
+    [CoreV13Fact]
+    public void AParagraphOverTheLimitCanBeReadAndSplitButNotEdited()
+    {
+        using var host = new DocumentHost();
+        host.Open(Docx(["short", string.Join(' ', Enumerable.Repeat("long", 680_000)), "end"]), "long.docx");
+        EditorTests.RefusedEditsChangeNothing(host);
+    }
+
+    [CoreV13Fact]
+    public void ADocumentTooLongForOneLayoutCanStillBeEdited()
+    {
+        using var host = new DocumentHost();
+        const int count = 150_000;
+        host.Open(Docx(Enumerable.Range(0, count).Select(i => $"Paragraph {i} of a document that is far too long to lay out in one piece, or to read.")), "long.docx");
+        var s = host.Session;
+        var e = Assert.Throws<BridgeException>(() => s.Document.Layout(EditorSession.DocumentWidth));
+        Assert.Equal((NlStatus.Unsupported, false), (e.Status, e.ContextLost));
+
+        s.MoveToDocumentEdge(end: true, extend: false);
+        s.MoveVertically(-3, extend: false);
+        s.MoveHorizontally(BoundaryDirection.Previous, extend: true, byWord: true);
+        s.ToggleFormat(TextFormat.Bold);
+        Assert.True(s.HasFormat(TextFormat.Bold));
+        s.Insert("changed");
+        Assert.Contains("changed", s.Document.ParagraphText(s.Caret.Paragraph));
+        Assert.InRange(s.Caret.Paragraph, (ulong)count - 4, (ulong)count - 2);
+        s.Point(200_000, s.CaretRect.Y / 2, extend: false);
+        Assert.InRange(s.Caret.Paragraph, (ulong)count / 2 - 100, (ulong)count / 2 + 100);
+        Assert.InRange(s.CaretRect.X, 72_000, 540_000);
+        using var again = new NightlifeContext();
+        using var saved = again.OpenDocx(s.Document.SaveDocx());
+        Assert.Equal((ulong)count, saved.ParagraphCount);
     }
 
     [CoreV11Fact]
