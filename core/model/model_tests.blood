@@ -1,7 +1,7 @@
 namespace nightlife.model
 
 priv fn t(text: str, fmt: u32) -> Inline { .Text { text: text.clone(), props: "", attrs: "", fmt } }
-priv fn mark(name: str) -> Inline { .Opaque { raw: name.clone() } }
+priv fn mark(name: str) -> Inline { .Opaque { raw: name.clone(), look: .Hidden } }
 priv fn link_open() -> Inline { .Open { raw: "<L>", close: "</L>", splits: true } }
 priv fn link_close() -> Inline { .Close { raw: "</L>" } }
 
@@ -33,7 +33,8 @@ priv fn shape(p: Paragraph) -> str {
             .Text { text, fmt, .. } => { out.push("[$fmt:$text]") },
             .Open { raw, .. } => out.push(raw),
             .Close { raw } => out.push(raw),
-            .Opaque { raw } => out.push(raw),
+            .Opaque { raw, .. } => out.push(raw),
+            .Scope { binds } => out.push("{$binds}"),
         }
     }
     out
@@ -94,7 +95,7 @@ test "text typed after a trailing link leaves the link" {
 test "opaque blocks survive a join across them" {
     let blocks: Vec<Block> = [
         .Para { p: Paragraph { inlines: [t("a", 0)] } },
-        .Opaque { span: Span { start: 5, end: 9 } },
+        .Opaque { span: Span { start: 5, end: 9 }, kind: "table", label: "T" },
         .Para { p: Paragraph { inlines: [t("b", 0)] } },
     ]
     let d = Document.new(move blocks)
@@ -103,7 +104,7 @@ test "opaque blocks survive a join across them" {
     d.commit()?
     assert flat(d) == "ab"
     assert d.blocks().len() == 2
-    assert d.blocks()[1] == Block.Opaque { span: Span { start: 5, end: 9 } }
+    assert d.blocks()[1] == Block.Opaque { span: Span { start: 5, end: 9 }, kind: "table", label: "T" }
 }
 
 test "section breaks: kept on split, second one counted on join" {
@@ -162,7 +163,7 @@ test "undo keeps exactly 100 steps and dirty follows the saved state" {
         d.begin()?
         d.insert_text(0, i, "x")?
         d.commit()?
-        if i == 99 { d.mark_saved() }
+        if i == 99 { d.mark_written(); assert d.mark_saved() }
     }
     assert d.undo_depth() == UNDO_DEPTH
     assert d.is_dirty()
@@ -179,6 +180,106 @@ test "undo keeps exactly 100 steps and dirty follows the saved state" {
     d.insert_text(0, 0, "y")?
     d.commit()?
     assert d.redo_depth() == 0
+}
+
+priv fn styled(text: str, props: str, n: str) -> Paragraph {
+    Paragraph { inlines: [t(text, 0)], props: props.clone(), attrs: n.clone(), page_before: props == "<Heading>" }
+}
+
+test "CM-01: removing a whole line leaves the next paragraph its own properties" {
+    for first in ["Title", ""] {
+        let d = Document.new([.Para { p: styled(first, "<Heading>", " a") }, .Para { p: styled("text", "", " b") }])
+        let before = d.blocks.clone()
+        d.begin()?
+        d.delete_text(0, 0, first.len() + 1)?
+        d.commit()?
+        let p = d.paragraph(0)?
+        assert p.text() == "text" && p.props == "" && p.attrs == " b" && !p.page_before && d.paragraph_count() == 1
+        assert d.undo()?
+        assert d.blocks == before
+    }
+    let d = Document.new([.Para { p: styled("Title", "<Heading>", " a") }, .Para { p: styled("text", "", " b") }])
+    d.begin()?
+    d.delete_text(0, 2, 5)?
+    assert d.paragraph(0)?.text() == "Tiext" && d.paragraph(0)?.props == "<Heading>" && d.paragraph(0)?.attrs == " a"
+    d.abort()?
+    // Emptied line and survivor: the survivor's typing format wins, the first line's anchors stay.
+    let e = doc_of([[t("a", 1), mark("<m>")], [t("b", 2)]])
+    e.begin()?
+    e.delete_text(0, 0, 3)?
+    assert shape(e.paragraph(0)?) == "<m>[2:]"
+}
+
+test "CM-02: every line of an insertion is formatted like a one-line insertion" {
+    let d = doc_of([[t("plain ", 0), t("BOLD", 1)]])
+    d.begin()?
+    d.insert_text(0, 6, "X\nY\n\nZ")?
+    assert shape(d.paragraph(0)?) == "[0:plain X]" && shape(d.paragraph(1)?) == "[0:Y]"
+    assert shape(d.paragraph(2)?) == "[0:]" && shape(d.paragraph(3)?) == "[0:Z][1:BOLD]"
+    d.abort()?
+    let e = doc_of([[t("Visit ", 0), link_open(), t("the site", 4), link_close(), t(" now", 0)]])
+    e.begin()?
+    e.insert_text(0, 6, "one\ntwo\nthree ")?
+    assert shape(e.paragraph(0)?) == "[0:Visit one]" && shape(e.paragraph(1)?) == "[0:two]"
+    assert shape(e.paragraph(2)?) == "[0:three ]<L>[4:the site]</L>[0: now]"
+    e.abort()?
+    e.begin()?
+    e.insert_text(0, 9, "1\n2\n3")?
+    assert shape(e.paragraph(0)?) == "[0:Visit ]<L>[4:the1]</L>" && shape(e.paragraph(1)?) == "<L>[4:2]</L>"
+    assert shape(e.paragraph(2)?) == "<L>[4:3 site]</L>[0: now]"
+}
+
+test "CM-05: splitting and rejoining a container gives the original back" {
+    let d = doc_of([[t("Visit ", 0), link_open(), link_open(), t("the site", 4), link_close(), link_close(), t(" now", 0)]])
+    let before = d.paragraph(0)?.inlines.clone()
+    for at in [6u64, 9, 14] {
+        d.begin()?
+        d.insert_text(0, at, "\n")?
+        d.delete_text(0, at, 1)?
+        d.commit()?
+        assert d.paragraph(0)?.inlines == before
+    }
+}
+
+test "joining paragraphs with other name bindings marks where they start, and splitting there undoes it" {
+    let d = Document.new([
+        .Para { p: Paragraph { inlines: [t("ab", 0)], binds: " x=1" } },
+        .Para { p: Paragraph { inlines: [t("cd", 0)], binds: " x=2" } },
+        .Para { p: Paragraph { inlines: [t("ef", 0)], binds: " x=2" } },
+    ])
+    d.begin()?
+    d.delete_text(0, 2, 1)?
+    d.delete_text(0, 4, 1)?
+    assert shape(d.paragraph(0)?) == "[0:ab]{ x=2}[0:cdef]" && d.paragraph(0)?.binds == " x=1"
+    d.insert_text(0, 3, "\n")?
+    assert d.paragraph(0)?.binds == " x=1" && d.paragraph(1)?.binds == " x=2" && shape(d.paragraph(1)?) == "[0:def]"
+}
+
+test "CM-03: only a confirmed write clears dirty, and only up to what was written" {
+    let d = doc_of([[t("", 0)]])
+    assert !d.mark_saved()
+    d.begin()?
+    d.insert_text(0, 0, "a")?
+    d.commit()?
+    d.mark_written()
+    assert d.is_dirty()
+    d.begin()?
+    d.insert_text(0, 0, "b")?
+    d.commit()?
+    assert d.mark_saved() && d.is_dirty()
+    assert d.undo()?
+    assert !d.is_dirty()
+}
+
+test "growth limits refuse an insertion and change nothing" {
+    let d = doc_of([[t("a", 0)]])
+    d.begin()?
+    assert code_of(try d.insert_text(0, 0, "x".repeat(MAX_TEXT))) == "EditError.TooLarge"
+    assert code_of(try d.insert_text(0, 0, "\n".repeat(MAX_PARAGRAPHS))) == "EditError.TooLarge"
+    d.insert_text(0, 0, "\n".repeat(MAX_PARAGRAPHS - 1))?
+    assert d.paragraph_count() == MAX_PARAGRAPHS
+    d.delete_text(0, 0, MAX_PARAGRAPHS - 1)?
+    assert flat(d) == "a"
 }
 
 // Random edits against a plain-string oracle.
@@ -229,7 +330,7 @@ test "random edits match a string oracle, and undo-all restores the original exa
     verify.property(seed: seed + 1, trials: 60) { mut tape =>
         let d = Document.new([
             .Para { p: Paragraph { inlines: [t("alpha ", 0), mark("<m1>"), link_open(), t("bétа", 4), link_close(), t(" tail", 1)], origin: .Some(Span { start: 0, end: 9 }) } },
-            .Opaque { span: Span { start: 9, end: 20 } },
+            .Opaque { span: Span { start: 9, end: 20 }, kind: "", label: "" },
             .Para { p: Paragraph { inlines: [mark("<m2>")], origin: .Some(Span { start: 20, end: 29 }) } },
             .Para { p: Paragraph { inlines: [t("漢字🙂", 2)], section: "<s>", origin: .Some(Span { start: 29, end: 40 }) } },
         ])

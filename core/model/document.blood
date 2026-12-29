@@ -21,15 +21,18 @@ pub struct Document {
     priv undo: Vec<Step>
     priv redo: Vec<Step>
     priv open: Option<Step>
-    /// Identity of the current committed content; `saved` is the one last opened or saved.
+    /// Identity of the current committed content. `saved` is the one last opened or known to be saved,
+    /// `written` the one last turned into bytes.
     priv state: u64
     priv saved: u64
+    priv written: Option<u64>
     priv next_state: u64
 }
 
 pub fn Document.new(move blocks: Vec<Block>) -> Document {
     let d = Document {
-        blocks: move blocks, para_at: [], undo: [], redo: [], open: .None, state: 0, saved: 0, next_state: 1,
+        blocks: move blocks, para_at: [], undo: [], redo: [], open: .None, state: 0, saved: 0, written: .None,
+        next_state: 1,
     }
     d.reindex()
     d
@@ -53,7 +56,16 @@ pub fn Document.is_dirty(d: Document) -> bool {
     d.state != d.saved
 }
 
-pub fn Document.mark_saved(mut d: Document) { d.saved = d.state }
+/// The committed content was serialised. That alone does not make it saved.
+pub fn Document.mark_written(mut d: Document) { d.written = .Some(d.state) }
+
+/// The bytes last serialised are safe on disk. Edits made since then keep the document dirty.
+/// False if it was never serialised.
+pub fn Document.mark_saved(mut d: Document) -> bool {
+    let .Some(w) = d.written else { return false }
+    d.saved = w
+    true
+}
 
 pub fn Document.paragraph(d: Document, para: u64) -> view Paragraph fails { EditError } {
     if para >= d.para_at.len() { fail .NoParagraph }
@@ -71,7 +83,7 @@ priv fn Document.apply(mut d: Document, move delta: Delta) -> Delta {
     if put == new_len {
         let i = at
         for b in move old {
-            taken.push(d.blocks.replace(i, move b) ?? Block.Opaque { span: Span { start: 0, end: 0 } })
+            taken.push(d.blocks.replace(i, move b) ?? Block.Opaque { span: Span { start: 0, end: 0 }, kind: "", label: "" })
             i += 1
         }
     } else {
@@ -181,49 +193,52 @@ priv fn check_offset(p: Paragraph, off: u64) fails { EditError } {
     if !p.is_boundary(off) { fail .NotBoundary }
 }
 
-/// `\n`, `\r\n` and `\r` all start a new paragraph.
+priv fn text_size(d: Document) -> u64 {
+    let n: u64 = 0
+    for b in d.blocks { if b is .Para { p } { n += p.len() } }
+    n
+}
+
+/// Insertions this small are not measured against `MAX_TEXT`, so that typing stays fast.
+const SMALL: u64 = 4096
+
+/// `\n`, `\r\n` and `\r` all start a new paragraph. Every line gets the formatting that text without
+/// line ends would get at `off`.
 pub fn Document.insert_text(mut d: Document, para: u64, off: u64, s: str) fails { EditError } {
     if d.open.is_none() { fail .NoOpenTxn }
     check_offset(d.paragraph(para)?, off)?
+    if s.len() > MAX_TEXT || (s.len() > SMALL && text_size(d) + s.len() > MAX_TEXT) { fail .TooLarge }
     check_text(s)?
     if s.len() == 0 { return }
     let lines: Vec<str> = if s.contains("\r") { s.replace("\r\n", "\n").replace("\r", "\n").split("\n") } else { s.split("\n") }
+    if lines.len() > 1 && d.para_at.len() + lines.len() - 1 > MAX_PARAGRAPHS { fail .TooLarge }
     let at = d.para_at[para]
-    let fresh: Vec<Block> = []
-    if lines.len() == 1 {
-        fresh.push(.Para { p: d.paragraph(para)?.inserted(off, lines[0]) })
-    } else {
-        let (head, tail) = d.paragraph(para)?.split(off)
-        let last = lines.len() - 1
-        let head_len = head.len()
-        for i in 0..last {
-            if i == 0 {
-                fresh.push(.Para { p: grown(head, head_len, lines[0]) })
-            } else {
-                // Middle paragraphs look like the first half with its content removed.
-                fresh.push(.Para { p: blank_like(tail).inserted(0, lines[i]) })
-            }
-        }
-        fresh.push(.Para { p: grown(tail, 0, lines[last]) })
+    let last = lines.len() - 1
+    if last == 0 {
+        let p = d.paragraph(para)?.inserted(off, lines[0])
+        d.replace(at, 1, [.Para { p: move p }])?
+        return
     }
+    // Insert the first and last line, with one stand-in for all lines between them, as one piece of
+    // text. Then split at the line ends.
+    let probe = lines[0].clone()
+    probe.push(if last > 1 { "\n-\n" } else { "\n" })
+    probe.push(lines[last])
+    let (head, rest) = d.paragraph(para)?.inserted(off, probe).split(off + lines[0].len())
+    let tail = rest.removed(0, 1)
+    let fresh: Vec<Block> = [.Para { p: move head }]
+    if last > 1 {
+        let (middle, end) = tail.split(1)
+        tail = end.removed(0, 1)
+        for i in 1..last { fresh.push(.Para { p: middle.with_line(lines[i]) }) }
+    }
+    fresh.push(.Para { p: move tail })
     d.replace(at, 1, move fresh)?
 }
 
-priv fn grown(p: Paragraph, off: u64, s: str) -> Paragraph {
-    if s.len() == 0 { p.clone() } else { p.inserted(off, s) }
-}
-
-priv fn blank_like(p: Paragraph) -> Paragraph {
-    let items: Vec<Inline> = []
-    if first_text(p.inlines) is .Some(i) { items.push(text_like(p.inlines[i], "")) }
-    let out = edited(p, move items)
-    out.attrs = ""
-    out.section = ""
-    out.lost_sections = 0
-    out
-}
-
 /// A paragraph break counts as one byte, so deleting past the end joins with the next paragraph.
+/// Deleting a first paragraph from its start, break included, leaves the properties of the paragraph
+/// the range ends in; otherwise the first paragraph's stay.
 /// Unmodelled blocks between joined paragraphs are kept, right after the merged paragraph.
 pub fn Document.delete_text(mut d: Document, para: u64, off: u64, len: u64) fails { EditError } {
     if d.open.is_none() { fail .NoOpenTxn }
@@ -250,16 +265,16 @@ pub fn Document.delete_text(mut d: Document, para: u64, off: u64, len: u64) fail
         rem -= n
     }
     check_offset(d.paragraph(last)?, end)?
-    let merged = d.paragraph(para)?.removed(off, off + avail)
+    let parts: Vec<Paragraph> = [d.paragraph(para)?.removed(off, off + avail)]
     for i in para + 1..=last {
         let q = d.paragraph(i)?
-        let cut = if i == last { end } else { q.len() }
-        merged = merged.joined(q.removed(0, cut))
+        parts.push(q.removed(0, if i == last { end } else { q.len() }))
     }
+    let joined = merged(move parts, off == 0)
     let stop = d.para_at[last]
-    let fresh: Vec<Block> = [.Para { p: move merged }]
+    let fresh: Vec<Block> = [.Para { p: move joined }]
     for i in at + 1..stop {
-        if d.blocks[i] is .Opaque { span } { fresh.push(.Opaque { span }) }
+        if d.blocks[i] is .Opaque { .. } { fresh.push(d.blocks[i].clone()) }
     }
     d.replace(at, stop - at + 1, move fresh)?
 }

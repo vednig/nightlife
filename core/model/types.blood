@@ -7,6 +7,10 @@ pub const ITALIC: u32 = 2
 pub const UNDERLINE: u32 = 4
 pub const FORMAT_MASK: u32 = 7
 pub const UNDO_DEPTH: u64 = 100
+/// Most text and paragraphs an insertion may grow a document to. Readers accept twice as much, so a
+/// document made here always opens again.
+pub const MAX_TEXT: u64 = 8_388_608
+pub const MAX_PARAGRAPHS: u64 = 250_000
 
 /// Soft line break inside a paragraph (`\n` always means "new paragraph" at the ABI).
 pub const LINE_BREAK: u8 = 11
@@ -16,6 +20,18 @@ pub const LINE_BREAK: u8 = 11
 pub struct Span {
     pub start: u64
     pub end: u64
+}
+
+/// What layout does with an anchor.
+@derive(Eq)
+pub enum Look {
+    /// Nothing to see: bookmarks, field codes, comment ranges.
+    Hidden
+    /// Ends the line, or the line and the page.
+    LineEnd
+    PageEnd
+    /// Content the user must know is there; drawn as a labelled placeholder.
+    Shown { kind: str }
 }
 
 /// One item of a paragraph. Only `Text` has a length; everything else is a zero-width anchor that
@@ -28,7 +44,10 @@ pub enum Inline {
     /// second; otherwise the container just spans both paragraphs (complex fields).
     Open { raw: str, close: str, splits: bool }
     Close { raw: str }
-    Opaque { raw: str }
+    Opaque { raw: str, look: Look }
+    /// Joining paragraphs put this here: the items after it were read where `binds` was declared,
+    /// not under the paragraph's own `binds`.
+    Scope { binds: str }
 }
 
 @derive(Eq)
@@ -36,6 +55,10 @@ pub struct Paragraph {
     pub inlines: Vec<Inline>
     pub props: str = ""
     pub attrs: str = ""
+    /// Raw name bindings (XML namespaces) that the raw strings in `inlines` rely on.
+    pub binds: str = ""
+    /// Starts a new page.
+    pub page_before: bool = false
     /// Raw section break carried by this paragraph, or empty.
     pub section: str = ""
     /// Verbatim source range while the paragraph is unedited; `.None` after any edit.
@@ -47,8 +70,9 @@ pub struct Paragraph {
 @derive(Eq)
 pub enum Block {
     Para { p: Paragraph }
-    /// Not modelled: written back verbatim from the source range.
-    Opaque { span: Span }
+    /// Not modelled: written back verbatim from the source range. Drawn as a placeholder with this
+    /// label unless `kind` is empty.
+    Opaque { span: Span, kind: str, label: str }
 }
 
 @derive(Copy, Eq, Show)
@@ -61,6 +85,8 @@ pub enum EditError {
     BadFormatBits
     /// Text holds a character XML 1.0 cannot store; `at` is its byte offset.
     BadChar { at: u64 }
+    /// The insertion would grow the document past `MAX_TEXT` or `MAX_PARAGRAPHS`.
+    TooLarge
 }
 
 pub fn Paragraph.empty() -> Paragraph {

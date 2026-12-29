@@ -4,7 +4,7 @@ namespace nightlife.model
 priv fn text_like(it: Inline, move text: str) -> Inline {
     match it {
         .Text { props, attrs, fmt, .. } => .Text { text, props: props.clone(), attrs: attrs.clone(), fmt },
-        .Open { .. } | .Close { .. } | .Opaque { .. } => .Text { text, props: "", attrs: "", fmt: 0 },
+        .Open { .. } | .Close { .. } | .Opaque { .. } | .Scope { .. } => .Text { text, props: "", attrs: "", fmt: 0 },
     }
 }
 
@@ -25,10 +25,8 @@ priv fn tidy(move items: Vec<Inline>) -> Vec<Inline> {
                     p2 == props && a2 == attrs && f2 == fmt
                 } else { false }
                 if same {
-                    let joined = if out[last] is .Text { text: t2, .. } { t2.clone() } else { "" }
-                    joined.push(text)
-                    let merged = text_like(it, move joined)
-                    out[last] = move merged
+                    // In place: a paragraph can have hundreds of thousands of equal runs.
+                    extend_last(mut out, text)
                     continue
                 }
             }
@@ -38,11 +36,26 @@ priv fn tidy(move items: Vec<Inline>) -> Vec<Inline> {
     out
 }
 
+priv fn extend_last(mut out: Vec<Inline>, more: str) {
+    let top = out.try_pop()
+    if move top is .Some(it) {
+        match move it {
+            .Text { text, props, attrs, fmt } => {
+                text.push(more)
+                out.push(.Text { text: move text, props: move props, attrs: move attrs, fmt })
+            },
+            other => out.push(move other),
+        }
+    }
+}
+
 priv fn edited(p: Paragraph, move items: Vec<Inline>) -> Paragraph {
     Paragraph {
         inlines: tidy(move items),
         props: p.props.clone(),
         attrs: p.attrs.clone(),
+        binds: p.binds.clone(),
+        page_before: p.page_before,
         section: p.section.clone(),
         origin: .None,
         lost_sections: p.lost_sections,
@@ -98,7 +111,7 @@ priv fn find_slot(p: Paragraph, off: u64) -> Slot {
                 if depth > 0 { depth -= 1 }
                 if depth == 0 && left.is_some() && left_exit.is_none() { left_exit = .Some(i + 1) }
             },
-            .Opaque { .. } => (),
+            .Opaque { .. } | .Scope { .. } => (),
         }
     }
     if left is .Some(l) {
@@ -170,6 +183,8 @@ pub fn Paragraph.split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
     let stack: Vec<Inline> = []
     let pos: u64 = 0
     let going_right = off == 0
+    // Bindings in force at the split.
+    let active = p.binds.clone()
     for it in p.inlines {
         if going_right { right.push(it.clone()); continue }
         match it {
@@ -200,6 +215,7 @@ pub fn Paragraph.split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
                 let _ = stack.try_pop()
             },
             .Opaque { .. } => left.push(it.clone()),
+            .Scope { binds } => { active = binds.clone(); left.push(it.clone()) },
         }
     }
     // Keep typing formatting on whichever side ended up without text.
@@ -210,6 +226,7 @@ pub fn Paragraph.split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
     a.section = ""
     let b = edited(p, move right)
     b.attrs = ""
+    b.binds = move active
     b.lost_sections = 0
     (move a, move b)
 }
@@ -238,18 +255,104 @@ priv fn last_text(items: Vec<Inline>) -> Option<u64> {
     .None
 }
 
-/// Append `next` to `p`. `p`'s paragraph properties win; the section break that ends later wins, and
-/// a second one is counted as lost.
-pub fn Paragraph.joined(p: Paragraph, next: Paragraph) -> Paragraph {
-    let items = p.inlines.clone()
-    for it in next.inlines { items.push(it.clone()) }
-    let out = edited(p, move items)
-    out.lost_sections += next.lost_sections
-    if next.section.len() > 0 {
-        if p.section.len() > 0 { out.lost_sections += 1 }
-        out.section = next.section.clone()
+/// Bindings in force at the end of `p`.
+priv fn final_binds(p: Paragraph) -> str {
+    let i = p.inlines.len()
+    while i > 0 {
+        i -= 1
+        if p.inlines[i] is .Scope { binds } { return binds.clone() }
     }
+    p.binds.clone()
+}
+
+priv fn is_empty_text(it: Inline) -> bool { if it is .Text { text, .. } { text.len() == 0 } else { false } }
+
+/// Farthest look back for the start of a container; a longer one just stays split.
+const MERGE_REACH: u64 = 1000
+
+/// Index of the `Open` that the `Close` at `at` ends.
+priv fn opening(items: Vec<Inline>, at: u64) -> Option<u64> {
+    let depth: u64 = 0
+    let i = at
+    while i > 0 && at - i < MERGE_REACH {
+        i -= 1
+        match items[i] {
+            .Close { .. } => depth += 1,
+            .Open { .. } => {
+                if depth == 0 { return .Some(i) }
+                depth -= 1
+            },
+            .Text { .. } | .Opaque { .. } | .Scope { .. } => (),
+        }
+    }
+    .None
+}
+
+/// When `items` ends with a container that `next` starts with again (a split hyperlink, say), take
+/// out the end and the new start, so that they are one container again.
+priv fn close_gap(mut items: Vec<Inline>, mut next: Vec<Inline>) {
+    loop {
+        let j = items.len()
+        while j > 0 && is_empty_text(items[j - 1]) { j -= 1 }
+        let k: u64 = 0
+        while k < next.len() && is_empty_text(next[k]) { k += 1 }
+        if j == 0 || k == next.len() || !(items[j - 1] is .Close { .. }) { return }
+        let .Some(o) = opening(items, j - 1) else { return }
+        let same = if next[k] is .Open { splits, .. } { splits && items[o] == next[k] } else { false }
+        if !same { return }
+        let _ = items.try_remove(j - 1)
+        let _ = next.try_remove(k)
+    }
+}
+
+/// Join consecutive paragraphs. The properties of the first one win, or those of the last one with
+/// `keep_last`. Of several section breaks the last wins and the others are counted as lost.
+pub fn merged(move parts: Vec<Paragraph>, keep_last: bool) -> Paragraph {
+    let last = parts.len() - 1
+    let keeper = parts[if keep_last { last } else { 0 }]
+    let out = Paragraph {
+        inlines: [], props: keeper.props.clone(), attrs: keeper.attrs.clone(), binds: parts[0].binds.clone(),
+        page_before: keeper.page_before,
+    }
+    let items: Vec<Inline> = []
+    let active = out.binds.clone()
+    let i: u64 = 0
+    for q in move parts {
+        let after = final_binds(q)
+        let Paragraph { inlines, binds, section, lost_sections, .. } = move q
+        out.lost_sections += lost_sections
+        if section.len() > 0 {
+            if out.section.len() > 0 { out.lost_sections += 1 }
+            out.section = move section
+        }
+        if i > 0 {
+            if binds != active { items.push(.Scope { binds: move binds }) } else { close_gap(mut items, mut inlines) }
+        }
+        active = move after
+        for it in move inlines {
+            // An emptied paragraph leaves its typing format only when its properties win.
+            if keep_last && i < last && is_empty_text(it) { continue }
+            items.push(move it)
+        }
+        i += 1
+    }
+    out.inlines = tidy(move items)
     out
+}
+
+/// `template` with its text replaced: one line of a multi-line insertion.
+pub fn Paragraph.with_line(template: Paragraph, line: str) -> Paragraph {
+    let items: Vec<Inline> = []
+    for it in template.inlines {
+        if it is .Text { .. } { items.push(text_like(it, line.clone())) } else if line.len() > 0 { items.push(it.clone()) }
+    }
+    edited(template, move items)
+}
+
+/// Format of text typed into the paragraph while it is empty.
+pub fn Paragraph.empty_format(p: Paragraph) -> u32 {
+    for it in p.inlines { if it is .Text { fmt, .. } { return fmt } }
+    0
 }
 
 /// `.None` when nothing would change.
