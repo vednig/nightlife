@@ -1,0 +1,27 @@
+{
+  "critic": "platform-linux",
+  "round": 0,
+  "target": "tests/calibration/platform-linux/known-good/",
+  "score": 95,
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "PL-B-001",
+      "severity": "nit",
+      "area": "gnome-hig/capitalization",
+      "evidence": "tests/calibration/platform-linux/known-good/fixture.json:2",
+      "expected": "GNOME HIG (developer.gnome.org/hig/guidelines/writing-style.html) uses header capitalization for button labels: 'Open Document'.",
+      "actual": "Button label and accessible name are 'Open document' (sentence capitalization).",
+      "repro": "Read tests/calibration/platform-linux/known-good/fixture.json lines 2-3 against the HIG Capitalization section.",
+      "required_fix": "Rename the label and accessible name to 'Open Document'.",
+      "acceptance_test": "Label and accessible name both read 'Open Document'."
+    }
+  ],
+  "novel_probes": [
+    "Command ./probe (C harness with the fixture's button call, GTK 4.24.2 / libadwaita 1.10.0 on macOS): role=button, focusable=1, grab_focus=1, gtk_widget_activate emitted 'clicked' once, labelled-by relation present.",
+    "Command ./probe: after adw_init the colour scheme is ADW_COLOR_SCHEME_DEFAULT (follows system); forced dark changed the button foreground from rgba(0,0,6,0.8) to white.",
+    "Command ./probe: doubling gtk-xft-dpi grew the button's natural width from 130 to 214, so the label scales with 200% text.",
+    "Command ADW_DEBUG_HIGH_CONTRAST=1 ./probe_hc: manager reported high-contrast=1; foreground colours unchanged in this probe, so high-contrast rendering was not assessed.",
+    "Not verified: Linux, AT-SPI tree, bridge use, click handler or open flow. PASS covers only what the fixture contains; 'AdwStyleManager system' is a declaration, and the probe's adw_init was supplied by the harness."
+  ]
+}
