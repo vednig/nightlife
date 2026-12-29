@@ -1,0 +1,15 @@
+{
+ "paragraphs": [
+  "root",
+  "one",
+  "linkcontroltwo",
+  "default",
+  "last"
+ ],
+ "constructs": [
+  "z:mark",
+  "w:hyperlink",
+  "w:sdt",
+  "mark"
+ ]
+}

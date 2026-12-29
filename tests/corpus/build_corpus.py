@@ -254,6 +254,17 @@ def build():
         para(run("السلام عليكم")) + para(run("שלום")) + para(run("नमस्ते")) + SECT)),
         "Arabic, Hebrew and Devanagari", ["السلام عليكم", "שלום", "नमस्ते"], constructs=["complex-script-text"])
 
+    # FF-007 to FF-010: one prefix with another meaning at the root, on paragraphs and on containers.
+    end = '<w:sdt><w:sdtPr><w:id w:val="20"/></w:sdtPr><w:sdtContent>' + run("control") + '</w:sdtContent><w:sdtEndPr z:end="1"/></w:sdt>'
+    add("18-scopes.docx", package(document(
+        '<w:p><w:r z:in="root"><w:t>root</w:t></w:r><z:mark z:in="root"/></w:p>'
+        '<w:p xmlns:z="urn:one" z:para="one"><w:pPr><w:rPr><z:kept z:in="one"/></w:rPr></w:pPr><w:r z:in="one"><w:rPr><z:kept z:in="one"/></w:rPr><w:t>one</w:t></w:r></w:p>'
+        f'<w:p xmlns:z="urn:two" z:para="two"><w:hyperlink xmlns:z="urn:link" z:in="link"><w:r z:in="link"><w:t>link</w:t></w:r></w:hyperlink>{end}<w:r z:in="two"><w:t>two</w:t></w:r></w:p>'
+        '<w:p xmlns="urn:plain"><mark/><w:r><w:t>default</w:t></w:r></w:p>'
+        '<w:p><z:mark/><w:r><w:t>last</w:t></w:r></w:p>' + SECT, ' xmlns:z="urn:root"')),
+        "One prefix bound to different namespaces at the root, on paragraphs and on a hyperlink",
+        ["root", "one", "linkcontroltwo", "default", "last"], constructs=["z:mark", "w:hyperlink", "w:sdt", "mark"])
+
     good = files["01-plain-text.docx"][0]
     at = good.index(b"word/document.xml") + len("word/document.xml") + 12
     broken = bytearray(good)

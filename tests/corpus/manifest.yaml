@@ -122,6 +122,13 @@ files:
     open_status: NL_OK
     constructs: ["complex-script-text"]
     golden: ../golden/docx/17-complex-script.docx.json
+  - path: docx/18-scopes.docx
+    description: "One prefix bound to different namespaces at the root, on paragraphs and on a hyperlink"
+    sha256: bb980b3595424e9423007e9583f9b9d721d3cde1620b2a2ddbfb2180b83e6256
+    bytes: 1220
+    open_status: NL_OK
+    constructs: ["z:mark", "w:hyperlink", "w:sdt", "mark"]
+    golden: ../golden/docx/18-scopes.docx.json
   - path: docx/90-corrupt.docx
     description: "01 with one byte of document.xml's compressed data flipped"
     sha256: 0c537d8911579f961768a6efb155ca7d895ab6976e2ed8e8e25b5f4a3064fc2f

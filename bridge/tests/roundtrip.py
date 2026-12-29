@@ -31,9 +31,13 @@ def shape(data):
 
 
 def foreign(data, paragraphs=True):
-    """Names and attributes from other vocabularies, on `paragraphs` too or only inside them."""
+    """Names and attributes from other vocabularies, on `paragraphs` and in their properties too or only in their content."""
     seen = collections.Counter()
-    for e in ET.fromstring(data).iter():
+    root = ET.fromstring(data)
+    skip = set() if paragraphs else {e for p in root.iter(W + "p") for props in p.findall(W + "pPr") for e in props.iter()}
+    for e in root.iter():
+        if e in skip:
+            continue
         seen.update([k + "=" + v for k, v in e.attrib.items() if (paragraphs or e.tag != W + "p") and not k.startswith((W, "{http://www.w3.org/XML")) and "}" in k])
         if not e.tag.startswith(W):
             seen[e.tag] += 1
@@ -45,7 +49,7 @@ def restructured(tool, source, to, mode, old_text, old_foreign):
     data = {n: d for n, d in parts(to)}["word/document.xml"]
     text, _ = shape(data)
     if mode == "join":
-        # A joined paragraph's own attributes go with it.
+        # A joined paragraph's own attributes and properties go with it.
         # Tables between joined paragraphs move behind the merged one, so only the characters must match.
         text, old_text = sorted(text), sorted(old_text)
     assert text == old_text, f"{source.name}: {mode} changed the text"
