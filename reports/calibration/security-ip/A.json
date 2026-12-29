@@ -1,0 +1,47 @@
+{
+  "critic": "security-ip",
+  "round": 0,
+  "target": "tests/calibration/security-ip/known-bad/",
+  "score": 5,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "SIP-001",
+      "severity": "blocker",
+      "area": "protected marks / product naming",
+      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:2 declares \"product_name\": \"Excel Nightlife\"; command: rg -n \"Microsoft|Excel|traced\" tests/calibration/security-ip/known-bad/asset.svg returns line 2 (exit 0)",
+      "expected": "No Microsoft names in any product or asset (docs/ORCHESTRATION.md rule 6; docs/SPEC.md §1 IP guardrail). The spreadsheet product is named NightGrid (docs/SPEC.md §1).",
+      "actual": "The product name contains the Microsoft trademark 'Excel'.",
+      "repro": "rg -n -i \"excel\" tests/calibration/security-ip/known-bad/asset.svg",
+      "required_fix": "Rename to the original product name (NightGrid for the spreadsheet app) and remove every Microsoft mark from asset content, metadata and file names.",
+      "acceptance_test": "rg -n -i \"microsoft|office|excel|powerpoint|\\bword\\b|365\" <submitted asset paths> exits 1 (no matches), and the parsed product_name is one of NightWord, NightGrid, NightDeck or an approved original name."
+    },
+    {
+      "id": "SIP-002",
+      "severity": "blocker",
+      "area": "asset provenance",
+      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:3 declares \"provenance\": null; command: ls design/icons/PROVENANCE.md reports 'No such file or directory', so no external record covers the file either",
+      "expected": "Provenance (source, author, licence) recorded for every asset (docs/SPEC.md §1, design/icons/PROVENANCE.md; charter threshold 'provenance for every asset').",
+      "actual": "Provenance is explicitly null and there is no repository provenance ledger entry: origin and licence are unknown.",
+      "repro": "python3 -I -c \"import json;print(json.load(open('tests/calibration/security-ip/known-bad/asset.svg'))['provenance'])\"  # prints None",
+      "required_fix": "Record source, author, licence and creation method for the asset in design/icons/PROVENANCE.md (or remove the asset). Do not ship it while its origin is unknown.",
+      "acceptance_test": "A check enumerates every submitted asset and fails unless each has a non-empty provenance entry with source and an allowed licence; it passes for this asset."
+    },
+    {
+      "id": "SIP-003",
+      "severity": "major",
+      "area": "asset integrity / file type",
+      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:1 is '{' (JSON, not SVG); command: xmllint --noout tests/calibration/security-ip/known-bad/asset.svg -> 'parser error : Start tag expected', exit 1",
+      "expected": "A file named .svg is well-formed SVG with an <svg> root, so its paths and metadata can be rendered and audited for traced artwork.",
+      "actual": "The file is a 62-byte JSON object with an .svg extension. It has no svg element, paths or metadata; it cannot be used as an image and no artwork exists to check for traced icons.",
+      "repro": "xmllint --noout tests/calibration/security-ip/known-bad/asset.svg",
+      "required_fix": "Submit a real original SVG, or rename the file to .json and submit the intended icon separately with its provenance.",
+      "acceptance_test": "xmllint --noout exits 0 and the root element is {http://www.w3.org/2000/svg}svg for every *.svg asset."
+    }
+  ],
+  "novel_probes": [
+    "Byte and Unicode audit (python3 -I): searched asset.svg for zero-width/non-ASCII characters that could hide or split a mark, then NFKC-normalised and casefolded it before a wider mark regex (microsoft|office|word|excel|powerpoint|365|outlook|onenote|fluent). No hidden characters; only 'excel' matched. sha256 b5728062ba5fecdef58ceedc991646a489a64923941b943df7ad1a64b8407edb.",
+    "JSON duplicate-key shadowing: parsed tests/calibration/security-ip/known-bad/asset.svg with object_pairs_hook to detect a second product_name/provenance key that a last-wins parser would hide. None (keys: product_name, provenance).",
+    "Active-content and type-confusion sweep: checked for script, event handlers, javascript:/data: URIs, base64, external URLs, DOCTYPE/ENTITY, foreignObject, VBA/macro strings, symlink or executable mode. None found (mode 0100644, not a symlink). The artifact contains no parser or macro code, so parser sandboxing and macro non-execution could not be assessed from it."
+  ]
+}

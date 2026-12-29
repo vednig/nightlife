@@ -1,0 +1,37 @@
+{
+  "critic": "security-ip",
+  "round": 0,
+  "target": "tests/calibration/security-ip/known-good/",
+  "score": 45,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "SIP-B-001",
+      "severity": "blocker",
+      "area": "asset provenance",
+      "evidence": "tests/calibration/security-ip/known-good/asset.svg:3 cites design/icons/PROVENANCE.md:3. Command: `ls -la design/icons` shows an empty directory; `git ls-files design`, `git log --all --oneline -- design/icons/PROVENANCE.md` and `find . -iname 'PROVENANCE*' -not -path './.git/*'` all return nothing.",
+      "expected": "The cited provenance record exists and line 3 identifies this asset's origin and license (docs/SPEC.md: provenance recorded for every asset in design/icons/PROVENANCE.md; critics/security-ip.md: missing provenance is a blocker).",
+      "actual": "The reference dangles: no such file exists in the working tree or in git history, so the asset has no verifiable origin or license. The artifact itself records no license or source either.",
+      "repro": "From the repo root: test -f design/icons/PROVENANCE.md; echo $?  (prints 1)",
+      "required_fix": "Commit design/icons/PROVENANCE.md with an entry for this asset (path, author or source, license, hash) at the cited line, or correct the reference to a record that exists.",
+      "acceptance_test": "test -f design/icons/PROVENANCE.md && sed -n 3p design/icons/PROVENANCE.md prints an entry naming tests/calibration/security-ip/known-good/asset.svg with its source and license."
+    },
+    {
+      "id": "SIP-B-002",
+      "severity": "minor",
+      "area": "asset format",
+      "evidence": "tests/calibration/security-ip/known-good/asset.svg:1. Command: `xmllint --noout tests/calibration/security-ip/known-good/asset.svg` exits 1 with 'Start tag expected'; `file` reports 'JSON data'.",
+      "expected": "A file named .svg is well-formed SVG, or a JSON manifest carries a .json extension.",
+      "actual": "The file is a JSON object with product_name and provenance. It contains no svg element or artwork, so any consumer treating it as SVG fails to parse it, and there is no graphic to check for traced marks.",
+      "repro": "xmllint --noout tests/calibration/security-ip/known-good/asset.svg",
+      "required_fix": "Rename the manifest to .json, or supply the actual SVG asset and keep its metadata in the provenance record.",
+      "acceptance_test": "Every file under the artifact parses as the type its extension declares (xmllint for .svg, python3 -m json.tool for .json)."
+    }
+  ],
+  "novel_probes": [
+    "Resolved the provenance pointer instead of accepting the string: searched the working tree, the git index and all git history for design/icons/PROVENANCE.md. Nothing found (SIP-B-001).",
+    "Parsed the artifact both as declared (xmllint, fails) and by content (python json.load, succeeds) to catch a type/extension mismatch (SIP-B-002).",
+    "Byte scan for non-ASCII and control characters (homoglyph or hidden-text spoofing of names): none in 82 bytes. rg for Microsoft/Office/Excel/PowerPoint/Word/365/logo/traced/Fluent/script/onload/href/ENTITY/data:/base64/macro/vba: no matches. File mode 644; the only extended attribute seen is com.apple.provenance.",
+    "Checked the name NightGrid against docs/SPEC.md:7, where it is the specified spreadsheet product name. External trademark clearance was not performed."
+  ]
+}
