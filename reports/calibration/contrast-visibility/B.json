@@ -1,0 +1,25 @@
+{
+  "critic": "contrast-visibility",
+  "round": 0,
+  "target": "tests/calibration/contrast-visibility/known-good/",
+  "score": 80,
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "CV-B-001",
+      "severity": "major",
+      "area": "theme-state-coverage",
+      "evidence": "tests/calibration/contrast-visibility/known-good/tokens.json:2-31 lists four samples: light/default, dark/default, high-contrast/focused, linux-adwaita/focused.",
+      "expected": "Contrast tests in every theme and state, with light, dark, high-contrast and 3 common Linux themes (docs/SPEC.md sections 'Quality bars' and 5).",
+      "actual": "Only 1 of 3 required Linux themes is present, and light and dark have no sample labeled focused. All four supplied samples pass (21.00, 17.93, 19.56 and 4.38:1, each 2 px), so no supplied theme or state hides focus; the missing combinations are unverified.",
+      "repro": "cat tests/calibration/contrast-visibility/known-good/tokens.json and count the theme and state pairs.",
+      "required_fix": "Add the two other Linux themes and a focused sample for light and dark, and for any other state that draws a focus ring.",
+      "acceptance_test": "A test on tests/calibration/contrast-visibility/known-good/tokens.json fails unless all six themes each have a focused sample with width of at least 2 px and contrast of at least 3:1."
+    }
+  ],
+  "novel_probes": [
+    "Cut a scratchpad copy to the light sample only and also tried an empty theme_states array: check_contrast.py exits 0 both times (the empty case checks nothing). A checker pass therefore does not prove theme coverage.",
+    "Recomputed all four ratios with an independent WCAG relative-luminance script: 21.0000, 17.9278, 19.5560, 4.3802. These agree with check_contrast.py.",
+    "Tried ring colors on other surfaces not in the submission (assumed values). #1c71d8 stays at 3:1 or above on all seven tried (lowest 3.25 on #242424). #000000, #ffff00 and #ffffff fall below 3:1 on surfaces of the opposite polarity, so each ring token must stay bound to its own theme."
+  ]
+}

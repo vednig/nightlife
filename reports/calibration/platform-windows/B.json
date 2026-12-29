@@ -1,0 +1,27 @@
+{
+  "critic": "platform-windows",
+  "round": 0,
+  "target": "tests/calibration/platform-windows/known-good/",
+  "score": 85,
+  "verdict": "CANNOT_RUN",
+  "findings": [
+    {
+      "id": "PW-B1",
+      "severity": "nit",
+      "area": "localization readiness",
+      "evidence": "tests/calibration/platform-windows/known-good/fixture.json:2 inlines Content=\"Open\" and AutomationProperties.Name=\"Open document\" with no x:Uid.",
+      "expected": "User-visible and assistive-technology strings come from .resw resources through x:Uid (docs/SPEC.md: 12 launch locales, due G5).",
+      "actual": "Both strings are English literals in markup. Not required for G1.",
+      "repro": "Command: rg -n \"x:Uid\" tests/calibration/platform-windows/known-good/fixture.json (no match).",
+      "required_fix": "Add x:Uid and move Content and AutomationProperties.Name to Strings/<locale>/Resources.resw.",
+      "acceptance_test": "Test case: a pseudo-localized resw changes both the visible label and the UIA Name."
+    }
+  ],
+  "novel_probes": [
+    "Resource-key probe: ButtonBackground is defined in all three theme dictionaries of the real WinUI Button_themeresources.xaml (Default line 30, HighContrast line 78, Light line 128; sha256 897f3e3f...1fdcb6e), so the ThemeResource reference resolves in every theme. It matches the default style setter at line 155, so it is redundant but harmless.",
+    "Contrast probe: composited the theme brushes over the solid page base: dark 13.75:1, light 16.77:1 (python3 -I contrast.py). Foreground and background are both theme-driven under HighContrast (lines 78 and 82); contrast-theme rendering was not measured.",
+    "Label-in-name probe (WCAG 2.5.3): the accessible name \"Open document\" begins with the visible label \"Open\", so speech-input users can still invoke it.",
+    "XML parse probe: the XAML string parses as a single Button element inside a presentation-namespace Grid (python3 -I wellformed.py). This is not a XAML compile.",
+    "CANNOT_RUN evidence: Command: uname -sm gives Darwin arm64 (macOS 15.8.3); which msbuild makeappx XamlCompiler.exe finds none; no Microsoft.WindowsAppSDK package under ~/.nuget/packages; docs/ORCHESTRATION.md states the WinUI 3 XAML compiler needs Windows. UIA tree, theme switching and build were not exercised. The snippet also carries no title bar or caption buttons, KeyboardAccelerator, TSF, MSIX or bridge evidence, so this verdict is not a G1 pass; static review found no blocker or major."
+  ]
+}
