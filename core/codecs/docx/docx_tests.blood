@@ -2,11 +2,11 @@
 namespace nightlife.docx
 
 const CORPUS: str = "../tests/corpus/docx"
-const GOOD: [str; 17] = [
+const GOOD: [str; 18] = [
     "01-plain-text.docx", "02-formatted-runs.docx", "03-table.docx", "04-footnotes.docx", "05-hyperlink-field.docx",
     "06-tracked-changes.docx", "07-image.docx", "08-unicode.docx", "09-empty.docx", "10-macros.docm", "11-structure.docx",
     "12-default-namespace.docx", "13-namespaces.docx", "14-default-no-prefix.docx", "15-container-ids.docx", "16-page-breaks.docx",
-    "17-complex-script.docx",
+    "17-complex-script.docx", "18-scopes.docx",
 ]
 
 @derive(std.Json)
@@ -85,7 +85,7 @@ test "corpus: editing any paragraph keeps the other parts, every anchor and ever
                     match it {
                         .Opaque { raw, .. } => assert xml_now.contains(raw),
                         .Open { raw, .. } => assert xml_now.contains(raw),
-                        .Close { .. } | .Text { .. } | .Scope { .. } => (),
+                        .Close { .. } | .Text { .. } => (),
                     }
                 }
                 let saved = d.save()?
@@ -392,6 +392,101 @@ test "only what a reader of the document would miss is reported" {
     assert c.report().contains(r#""construct":"w:cols","count":1,"handling":"not-rendered""#)
 }
 
+const W_NS: str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+/// The main part after deleting, saved and opened again with the same text.
+priv fn after_delete(main: str, para: u64, at: u64, n: u64) -> str fails { DocxError, zip.Error, nightlife.model.EditError } {
+    let d = with_main(std.bytes.of_str(main))?
+    edit(mut d, { mut m => try m.delete_text(para, at, n) })?
+    let again = Docx.open(d.save()?)?
+    assert texts(again)? == texts(d)?
+    let s = xml_of(d)?
+    while d.doc.undo()? {}
+    assert d.main_xml()? == d.src
+    s
+}
+
+priv fn body_str(inner: str) -> str { std.text.from_utf8_lossy(body(inner)) }
+
+test "FF-007: a paragraph's attributes keep their namespaces when it takes over the text before it" {
+    let last = r#"<w:p xmlns:z="urn:z" z:para="1"><w:r><w:t>Second</w:t></w:r></w:p>"#
+    let want = r#"<w:p z:para="1" xmlns:z="urn:z"><w:r><w:t>Second</w:t></w:r></w:p>"#
+    assert after_delete(body_str("<w:p><w:r><w:t>First</w:t></w:r></w:p>$last"), 0, 0, 6)?.contains(want)
+    assert after_delete(body_str("<w:p xmlns:z=\"urn:other\" z:para=\"0\"><w:r z:r=\"0\"><w:t>First</w:t></w:r></w:p>$last"), 0, 0, 6)?.contains(want)
+    // Anchors of the first one stay, and keep theirs.
+    let s = after_delete(body_str("<w:p xmlns:z=\"urn:other\"><z:mark z:k=\"1\"/><w:r><w:t>First</w:t></w:r></w:p>$last"), 0, 0, 6)?
+    assert s.contains(r#"<w:p z:para="1" xmlns:z="urn:z"><z:mark xmlns:z="urn:other" z:k="1"/><w:r><w:t>Second</w:t></w:r></w:p>"#)
+}
+
+test "FF-010: names declared further out are declared again where a joined paragraph hides them" {
+    let main = "<w:document xmlns:w=\"$W_NS\" xmlns:z=\"urn:root\"><w:body><w:p xmlns:z=\"urn:p0\"><w:r z:attr=\"p0\"><w:t>P0</w:t></w:r></w:p><w:p><w:r z:attr=\"root\"><w:t>P1</w:t></w:r><z:o/></w:p></w:body></w:document>"
+    let s = after_delete(main, 0, 2, 1)?
+    assert s.contains(r#"<w:p xmlns:z="urn:p0"><w:r z:attr="p0"><w:t>P0</w:t></w:r><w:r xmlns:z="urn:root" z:attr="root"><w:t>P1</w:t></w:r><z:o xmlns:z="urn:root"/></w:p>"#)
+    // The same with the default namespace, which nothing declares at the root.
+    let t = after_delete(body_str("<w:p xmlns=\"urn:d\"><w:r><w:t>a</w:t></w:r><in/></w:p><w:p><w:r><w:t>b</w:t></w:r><out/></w:p>"), 0, 1, 1)?
+    assert t.contains("<in/><w:r><w:t>b</w:t></w:r><out xmlns=\"\"/>")
+    // Section breaks and paragraph properties of the paragraph that ends up elsewhere.
+    let sect = "<w:p xmlns:z=\"urn:1\"><w:r><w:t>a</w:t></w:r></w:p><w:p><w:pPr><w:sectPr z:s=\"root\"/></w:pPr><w:r><w:t>b</w:t></w:r></w:p>"
+    let u = after_delete("<w:document xmlns:w=\"$W_NS\" xmlns:z=\"urn:root\"><w:body>$sect</w:body></w:document>", 0, 1, 1)?
+    assert u.contains(r#"<w:sectPr xmlns:z="urn:root" z:s="root"/>"#)
+}
+
+test "FF-009: a content control declares what only its end uses" {
+    let sdt = r#"<w:sdt><w:sdtPr><w:id w:val="10"/></w:sdtPr><w:sdtContent><w:r><w:t>Sdt</w:t></w:r></w:sdtContent><w:sdtEndPr z:end="1"/></w:sdt>"#
+    let s = after_delete(body_str("<w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:p xmlns:z=\"urn:z\">$sdt</w:p>"), 0, 5, 1)?
+    assert s.contains(r#"<w:sdt xmlns:z="urn:z"><w:sdtPr>"#) && s.contains(r#"<w:sdtEndPr z:end="1"/>"#)
+}
+
+test "names declared on a container hold for its content only" {
+    let link = r#"<w:hyperlink xmlns:z="urn:link"><w:r z:k="1"><w:t>link</w:t></w:r></w:hyperlink>"#
+    let main = body_str("<w:p><w:r><w:t>a</w:t></w:r></w:p><w:p xmlns:z=\"urn:p\">$link<w:r z:k=\"2\"><w:t>b</w:t></w:r></w:p>")
+    let s = after_delete(main, 0, 1, 1)?
+    assert s.contains("$link<w:r xmlns:z=\"urn:p\" z:k=\"2\"><w:t>b</w:t></w:r></w:p>")
+    let d = with_main(std.bytes.of_str(main))?
+    // Splitting right after the link leaves its run properties on an empty paragraph.
+    edit(mut d, { mut m => try m.delete_text(1, 4, 1) })?
+    edit(mut d, { mut m => try m.insert_text(1, 4, "\nnew") })?
+    assert texts(Docx.open(d.save()?)?)? == ["a", "link", "new"]
+}
+
+test "FF-008: formatting a default-namespace file whose prefixes are all taken" {
+    let foreign = ""
+    for i in 0..70 { foreign.push(" xmlns:x$i=\"urn:$i\"") }
+    for names in [" xmlns:nlw=\"urn:custom\"", foreign, "$foreign xmlns:nlw=\"urn:custom\" xmlns:nlw1=\"urn:custom\""] {
+        let tag = if names.contains("xmlns:nlw=") { " nlw:tag=\"1\"" } else { "" }
+        let main = "<document xmlns=\"$W_NS\"$names><body><p$tag><r><rPr><b/></rPr><t>BoldText</t></r></p><p><r><t>Second</t></r></p></body></document>"
+        let d = with_main(std.bytes.of_str(main))?
+        for bit in [1u32, 2, 4] {
+            edit(mut d, { mut m => try m.set_format(0, 0, 8, 7, 7 ^ bit) })?
+            edit(mut d, { mut m => try m.set_format(1, 0, 6, 7, bit) })?
+            let again = Docx.open(d.save()?)?
+            assert texts(again)? == ["BoldText", "Second"]
+            assert again.doc.paragraph(0)?.empty_format() == 7 ^ bit && again.doc.paragraph(1)?.empty_format() == bit
+            edit(mut again, { mut m => try m.set_format(0, 0, 8, 7, 0) })?
+            assert Docx.open(again.save()?)?.doc.paragraph(0)?.empty_format() == 0
+        }
+    }
+}
+
+test "FF-011: insertions under another prefix and columns listed one by one are reported" {
+    let d = with_main(std.bytes.of_str("<w:document xmlns:w=\"$W_NS\" xmlns:q=\"$W_NS\"><w:body><w:p><q:ins w:id=\"1\" w:author=\"A\"><w:r><w:t>inserted</w:t></w:r></q:ins></w:p></w:body></w:document>"))?
+    assert !d.report().contains("w:ins-attribution")
+    edit(mut d, { mut m => try m.insert_text(0, 3, "NEW") })?
+    assert d.report().contains(r#"{"construct":"w:ins-attribution","count":1,"handling":"dropped-on-edit""#)
+    let c = with_main(body(r#"<w:p/><w:sectPr><w:cols w:equalWidth="0"><w:col w:w="4000" w:space="720"/><w:col w:w="4000"/></w:cols></w:sectPr>"#))?
+    assert c.report().contains(r#""construct":"w:cols","count":1,"handling":"not-rendered""#)
+}
+
+test "FF-007, FF-010: a save that would give a name another namespace is refused" {
+    let d = with_main(body(r#"<w:p xmlns:z="urn:1"><w:r z:a="1"><w:t>x</w:t></w:r><z:o/></w:p>"#))?
+    edit(mut d, { mut m => try m.insert_text(0, 1, "y") })?
+    d.read_back(d.main_xml()?)?
+    let good = xml_of(d)?
+    for wrong in [good.replace("urn:1", "urn:2"), good.replace("<z:o/>", "<z:o xmlns:z=\"urn:2\"/>"), good.replace("<z:o/>", ""), good.replace("<w:r z:a", "<w:r xmlns:z=\"urn:2\" z:a")] {
+        assert wrong != good && (try d.read_back(std.bytes.of_str(wrong))) is .Err(.Internal { .. })
+    }
+}
+
 test "a save that would not read back is refused" {
     let d = Docx.new_blank()?
     assert (try d.read_back(body("<w:p z:x=\"1\"/>"))) is .Err(.Internal { .. })
@@ -459,7 +554,7 @@ const PIECES: [str; 7] = ["a", "é ", "漢字", "🙂", "\t", "x\ny", " & <b> "]
 
 test "random edits of corpus files always save, reopen and keep their text and parts" (seed: u64) {
     provide { std.sys.Host } {
-        let name = GOOD[(seed * 5 + 2) % 17]
+        let name = GOOD[(seed * 5 + 2) % 18]
         let bytes = load(name)?
         verify.property(seed: seed + 77, trials: 25) { mut tape =>
             try {

@@ -15,6 +15,7 @@ pub enum DocxError {
 
 const TOO_LARGE: str = "This document is too large to open safely."
 const ENCODING: str = "This document uses a text encoding that is not supported."
+const ODD_NAMES: str = "This document uses XML in a way that is not supported."
 const NOT_DOCX: str = "This file is not a DOCX document."
 
 @derive(Copy)

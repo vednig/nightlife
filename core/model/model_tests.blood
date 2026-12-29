@@ -1,9 +1,9 @@
 namespace nightlife.model
 
-priv fn t(text: str, fmt: u32) -> Inline { .Text { text: text.clone(), props: "", attrs: "", fmt } }
-priv fn mark(name: str) -> Inline { .Opaque { raw: name.clone(), look: .Hidden } }
-priv fn link_open() -> Inline { .Open { raw: "<L>", close: "</L>", splits: true } }
-priv fn link_close() -> Inline { .Close { raw: "</L>" } }
+priv fn t(text: str, fmt: u32) -> Inline { .Text { text: text.clone(), props: "", attrs: "", fmt, scope: 0 } }
+priv fn mark(name: str) -> Inline { .Opaque { raw: name.clone(), look: .Hidden, scope: 0 } }
+priv fn link_open() -> Inline { .Open { raw: "<L>", close: "</L>", splits: true, scope: 0, inner: 0 } }
+priv fn link_close() -> Inline { .Close { raw: "</L>", scope: 0 } }
 
 priv fn doc_of(move paras: Vec<Vec<Inline>>) -> Document {
     let blocks: Vec<Block> = []
@@ -32,9 +32,8 @@ priv fn shape(p: Paragraph) -> str {
         match it {
             .Text { text, fmt, .. } => { out.push("[$fmt:$text]") },
             .Open { raw, .. } => out.push(raw),
-            .Close { raw } => out.push(raw),
+            .Close { raw, .. } => out.push(raw),
             .Opaque { raw, .. } => out.push(raw),
-            .Scope { binds } => out.push("{$binds}"),
         }
     }
     out
@@ -241,18 +240,26 @@ test "CM-05: splitting and rejoining a container gives the original back" {
     }
 }
 
-test "joining paragraphs with other name bindings marks where they start, and splitting there undoes it" {
-    let d = Document.new([
-        .Para { p: Paragraph { inlines: [t("ab", 0)], binds: " x=1" } },
-        .Para { p: Paragraph { inlines: [t("cd", 0)], binds: " x=2" } },
-        .Para { p: Paragraph { inlines: [t("ef", 0)], binds: " x=2" } },
-    ])
+priv fn scoped(text: str, scope: u32) -> Paragraph {
+    Paragraph { inlines: [.Text { text: text.clone(), props: "", attrs: " z:a=\"1\"", fmt: 0, scope }], attrs: " z:p=\"$scope\"", scope }
+}
+
+priv fn scopes_of(p: Paragraph) -> Vec<u32> { [it.scope() for it in p.inlines] }
+
+test "FF-007: text and paragraph attributes keep their scope through joins and splits" {
+    let paras: Vec<Block> = [.Para { p: scoped("ab", 1) }, .Para { p: scoped("cd", 2) }, .Para { p: scoped("ef", 2) }]
+    let d = Document.new(paras.clone())
     d.begin()?
     d.delete_text(0, 2, 1)?
     d.delete_text(0, 4, 1)?
-    assert shape(d.paragraph(0)?) == "[0:ab]{ x=2}[0:cdef]" && d.paragraph(0)?.binds == " x=1"
+    assert shape(d.paragraph(0)?) == "[0:ab][0:cdef]" && d.paragraph(0)?.scope == 1 && scopes_of(d.paragraph(0)?) == [1, 2]
     d.insert_text(0, 3, "\n")?
-    assert d.paragraph(0)?.binds == " x=1" && d.paragraph(1)?.binds == " x=2" && shape(d.paragraph(1)?) == "[0:def]"
+    assert d.paragraph(0)?.scope == 1 && d.paragraph(1)?.scope == 2 && shape(d.paragraph(1)?) == "[0:def]"
+    // From the very start of a paragraph the last one's attributes win, and with them their scope.
+    let e = Document.new(move paras)
+    e.begin()?
+    e.delete_text(0, 0, 4)?
+    assert e.paragraph(0)?.attrs == " z:p=\"2\"" && e.paragraph(0)?.scope == 2 && scopes_of(e.paragraph(0)?) == [2]
 }
 
 test "CM-03: only a confirmed write clears dirty, and only up to what was written" {

@@ -35,19 +35,18 @@ pub enum Look {
 }
 
 /// One item of a paragraph. Only `Text` has a length; everything else is a zero-width anchor that
-/// editing moves along with the text around it and never deletes.
+/// editing moves along with the text around it and never deletes. `scope` is the codec's number for
+/// what the names in the raw strings mean; it goes wherever they go.
 @derive(Eq)
 pub enum Inline {
-    Text { text: str, props: str, attrs: str, fmt: u32 }
+    Text { text: str, props: str, attrs: str, fmt: u32, scope: u32 }
     /// Start of a container (hyperlink, tracked insertion, ...). `close` is the matching end markup.
     /// `splits`: splitting the paragraph inside it closes it in the first half and reopens it in the
-    /// second; otherwise the container just spans both paragraphs (complex fields).
-    Open { raw: str, close: str, splits: bool }
-    Close { raw: str }
-    Opaque { raw: str, look: Look }
-    /// Joining paragraphs put this here: the items after it were read where `binds` was declared,
-    /// not under the paragraph's own `binds`.
-    Scope { binds: str }
+    /// second; otherwise the container just spans both paragraphs (complex fields). `inner` is the
+    /// scope of its content.
+    Open { raw: str, close: str, splits: bool, scope: u32, inner: u32 }
+    Close { raw: str, scope: u32 }
+    Opaque { raw: str, look: Look, scope: u32 }
 }
 
 @derive(Eq)
@@ -55,8 +54,8 @@ pub struct Paragraph {
     pub inlines: Vec<Inline>
     pub props: str = ""
     pub attrs: str = ""
-    /// Raw name bindings (XML namespaces) that the raw strings in `inlines` rely on.
-    pub binds: str = ""
+    /// Scope of `attrs`, declared by the paragraph itself. `props` and `section` rely on none.
+    pub scope: u32 = 0
     /// Starts a new page.
     pub page_before: bool = false
     /// Raw section break carried by this paragraph, or empty.
@@ -90,7 +89,7 @@ pub enum EditError {
 }
 
 pub fn Paragraph.empty() -> Paragraph {
-    Paragraph { inlines: [Inline.Text { text: "", props: "", attrs: "", fmt: 0 }] }
+    Paragraph { inlines: [Inline.Text { text: "", props: "", attrs: "", fmt: 0, scope: 0 }] }
 }
 
 pub fn Paragraph.len(p: Paragraph) -> u64 {

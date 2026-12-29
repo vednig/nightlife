@@ -18,8 +18,8 @@ priv struct Items {
 
 /// Equal neighbouring runs become one here: files can hold hundreds of thousands of them.
 priv fn Items.add(mut s: Items, move it: nightlife.model.Inline, role: Role) {
-    if it is .Text { text, props, attrs, fmt } && s.list.len() > 0 {
-        let same = if s.list[s.list.len() - 1] is .Text { props: p, attrs: a, fmt: f, .. } { f == fmt && p == props && a == attrs } else { false }
+    if it is .Text { text, props, attrs, fmt, scope } && s.list.len() > 0 {
+        let same = if s.list[s.list.len() - 1] is .Text { props: p, attrs: a, fmt: f, scope: x, .. } { f == fmt && p == props && a == attrs && x == scope } else { false }
         if same { nightlife.model.extend_last(mut s.list, text); return }
     }
     s.list.push(move it)
@@ -29,6 +29,7 @@ priv fn Items.add(mut s: Items, move it: nightlife.model.Inline, role: Role) {
 pub struct Body {
     pub blocks: Vec<nightlife.model.Block>
     pub names: Names
+    pub scopes: Scopes
     /// Everything before the first block and after the last one, verbatim.
     pub head: str
     pub tail: str
@@ -40,6 +41,7 @@ pub struct Body {
 /// What reading carries along.
 priv struct Reader {
     n: Names
+    scopes: Scopes
     location: str
     facts: Facts
     /// Bytes that may still be spent on repeating a run's properties for each of its anchors.
@@ -72,7 +74,7 @@ pub fn read_body(t: Tree, location: str) -> Body fails { DocxError } {
         fail .Refused { why: NOT_DOCX }
     }
     if !n.is(t, root, "document") { fail .Refused { why: NOT_DOCX } }
-    let r = Reader { n: move n, location: location.clone(), facts: Facts.new(), spare: 2 * t.src.len() + 16_777_216, text: 0 }
+    let r = Reader { n: move n, scopes: Scopes.new(t, root, root), location: location.clone(), facts: Facts.new(), spare: 2 * t.src.len() + 16_777_216, text: 0 }
     let body: u64 = 0
     let c = t.first(root)
     while c < t.end(root) {
@@ -85,6 +87,10 @@ pub fn read_body(t: Tree, location: str) -> Body fails { DocxError } {
         c = t.next(c)
     }
     if body == 0 { fail .Bad { why: "no w:body" } }
+    for a in t.attributes(body) {
+        if a.1 != r.n.uri && (a.0 == declaration_of(r.n.w) || (r.n.attr != "" && a.0 == declaration_of(r.n.attr))) { fail .Refused { why: ODD_NAMES } }
+    }
+    r.scopes = Scopes.new(t, root, body)
     let blocks: Vec<nightlife.model.Block> = []
     let paras: u64 = 0
     // Where a paragraph goes if the body has none: before the final section properties.
@@ -127,16 +133,16 @@ pub fn read_body(t: Tree, location: str) -> Body fails { DocxError } {
     }
     let node = t.nodes[body]
     let total = t.src.len()
-    let Reader { n: names, facts, .. } = move r
+    let Reader { n: names, scopes, facts, .. } = move r
     if node.kind is .EmptyTag {
         let head = t.slice(0, node.start.to_u64())
         head.push("<${names.w}body${t.attrs_raw(body)}>")
         let tail = "</${names.w}body>"
         tail.push(t.slice(node.end.to_u64(), total))
-        return Body { blocks: move blocks, names: move names, head: move head, tail: move tail, section: move section, facts: move facts }
+        return Body { blocks: move blocks, names: move names, scopes: move scopes, head: move head, tail: move tail, section: move section, facts: move facts }
     }
     Body {
-        blocks: move blocks, names: move names, head: t.slice(0, node.end.to_u64()),
+        blocks: move blocks, names: move names, scopes: move scopes, head: t.slice(0, node.end.to_u64()),
         tail: t.slice(t.nodes[node.close.to_u64()].start.to_u64(), total), section: move section, facts: move facts,
     }
 }
@@ -158,12 +164,6 @@ priv fn rebinds(t: Tree, n: Names, i: u64) -> bool {
     false
 }
 
-/// Attributes of a paragraph that its content may rely on: namespace declarations, and the
-/// compatibility attributes that name prefixes.
-priv fn is_binding(name: str) -> bool {
-    name.starts_with("xmlns") || name.ends_with(":Ignorable") || name.ends_with(":ProcessContent") || name.ends_with(":MustUnderstand")
-}
-
 /// More declarations on one paragraph than any real writer makes. Splitting it could repeat them, so it
 /// stays opaque.
 priv fn too_many_names(t: Tree, i: u64) -> bool {
@@ -174,10 +174,9 @@ priv fn too_many_names(t: Tree, i: u64) -> bool {
     count > 32 || (count > 0 && raw.len() > 4096)
 }
 
-priv fn attr_text(list: Vec<(str, str)>, bindings: bool) -> str {
+priv fn attr_text(list: Vec<(str, str)>) -> str {
     let out = std.bytes.Bytes.new()
     for a in list {
-        if is_binding(a.0) != bindings { continue }
         out.push_byte(' ')
         out.push_str(a.0)
         out.push_str("=\"")
@@ -189,6 +188,11 @@ priv fn attr_text(list: Vec<(str, str)>, bindings: bool) -> str {
 
 priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragraph {
     let items = Items { list: [], roles: [] }
+    let attrs = t.attrs_raw(i)
+    let all = scan_attributes(attrs)
+    let scope = r.scopes.below(0, scan_attributes(attrs))
+    if scope != 0 { attrs = attr_text([(a.0.clone(), a.1.clone()) for a in all if !is_binding(a.0)]) }
+    let props_scope = scope
     let props = ""
     let section = ""
     let mark = ""
@@ -201,6 +205,7 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
             // Leading only: anything before it (whitespace) is not content.
             let k = t.first(c)
             let kept = "<${r.n.w}pPr${t.attrs_raw(c)}>"
+            props_scope = r.scopes.below(scope, t.attributes(c))
             while k < t.end(c) {
                 if r.n.is(t, k, "sectPr") {
                     section = t.raw(k)
@@ -221,30 +226,23 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
             }
             kept.push("</${r.n.w}pPr>")
             props = move kept
-            read_inlines(t, mut r, from, c, 0, mut items)
+            read_inlines(t, mut r, from, c, 0, scope, mut items)
             from = t.next(c)
         }
         c = t.next(c)
     }
-    read_inlines(t, mut r, from, t.end(i), 0, mut items)
+    read_inlines(t, mut r, from, t.end(i), 0, scope, mut items)
     let Items { list, roles } = move items
     let inlines = pair_fields(move list, roles)
     if !inlines.any({ it => it is .Text { .. } }) {
         // No runs: text typed here takes the paragraph mark's formatting, as Word does.
-        inlines.push(.Text { text: "", props: move mark, attrs: "", fmt: mark_fmt })
+        inlines.push(.Text { text: "", props: move mark, attrs: "", fmt: mark_fmt, scope: props_scope })
     }
-    let attrs = t.attrs_raw(i)
-    let binds = ""
-    let all = scan_attributes(attrs)
-    if all.any({ a => is_binding(a.0) }) {
-        binds = attr_text(all, true)
-        attrs = attr_text(all, false)
-        // These two may end up on another paragraph.
-        props = inject(props, binds)
-        section = inject(section, binds)
-    }
+    // These two may end up on another paragraph: they declare themselves what they need.
+    props = r.scopes.place(props, "", scope, Place.at(0))
+    section = r.scopes.place(section, "", props_scope, Place.at(0))
     nightlife.model.Paragraph {
-        inlines: move inlines, props: move props, attrs: move attrs, binds: move binds, page_before,
+        inlines: move inlines, props: move props, attrs: move attrs, scope, page_before,
         section: move section, origin: .Some(t.span(i)),
     }
 }
@@ -261,27 +259,29 @@ priv fn mark_props(t: Tree, mut r: Reader, i: u64) -> str {
         }
         c = t.next(c)
     }
-    if out == "" { "" } else { "<${r.n.w}rPr>$out</${r.n.w}rPr>" }
+    if out == "" { "" } else { "<${r.n.w}rPr${attr_text(bindings_in(t.attributes(i)))}>$out</${r.n.w}rPr>" }
 }
 
-priv fn read_inlines(t: Tree, mut r: Reader, from: u64, to: u64, depth: u64, mut out: Items) {
+priv fn read_inlines(t: Tree, mut r: Reader, from: u64, to: u64, depth: u64, scope: u32, mut out: Items) {
     let c = from
     while c < to {
         if r.n.is(t, c, "r") {
-            read_run(t, mut r, c, mut out)
+            read_run(t, mut r, c, scope, mut out)
         } else if container_content(t, r.n, c) is .Some(inner) && depth < MAX_NESTING {
             r.note(r.n.display(t, c), .Preserved)
             let s = t.span(c)
             let start = t.nodes[inner]
             let stop = t.nodes[start.close.to_u64()]
             let close = t.slice(stop.start.to_u64(), s.end)
-            out.add(.Open { raw: t.slice(s.start, start.end.to_u64()), close: close.clone(), splits: true }, .Plain)
-            read_inlines(t, mut r, t.first(inner), t.end(inner), depth + 1, mut out)
-            out.add(.Close { raw: move close }, .Plain)
+            let below = r.scopes.below(scope, t.attributes(c))
+            if inner != c { below = r.scopes.below(below, t.attributes(inner)) }
+            out.add(.Open { raw: t.slice(s.start, start.end.to_u64()), close: close.clone(), splits: true, scope, inner: below }, .Plain)
+            read_inlines(t, mut r, t.first(inner), t.end(inner), depth + 1, below, mut out)
+            out.add(.Close { raw: move close, scope }, .Plain)
         } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
             let look = look_of(r.n, t, c)
             r.note_seen(t, c, look)
-            out.add(.Opaque { raw: t.raw(c), look: move look }, .Plain)
+            out.add(.Opaque { raw: t.raw(c), look: move look, scope }, .Plain)
         }
         c = t.next(c)
     }
@@ -305,7 +305,7 @@ priv fn container_content(t: Tree, n: Names, i: u64) -> Option<u64> {
 
 /// One `w:r`. Text, tabs and soft breaks become text; any other child becomes an anchor wrapped in a
 /// run with the same properties.
-priv fn read_run(t: Tree, mut r: Reader, i: u64, mut out: Items) {
+priv fn read_run(t: Tree, mut r: Reader, i: u64, scope: u32, mut out: Items) {
     let attrs = t.attrs_raw(i)
     let props = ""
     let fmt: u32 = 0
@@ -324,7 +324,7 @@ priv fn read_run(t: Tree, mut r: Reader, i: u64, mut out: Items) {
     if cost > r.spare {
         let look = look_of(r.n, t, i)
         r.note_seen(t, i, look)
-        out.add(.Opaque { raw: t.raw(i), look: move look }, .Plain)
+        out.add(.Opaque { raw: t.raw(i), look: move look, scope }, .Plain)
         return
     }
     r.spare -= cost
@@ -341,7 +341,7 @@ priv fn read_run(t: Tree, mut r: Reader, i: u64, mut out: Items) {
             r.text += s.len()
         } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
             if text.len() > 0 {
-                out.add(.Text { text: std.mem.take(mut text), props: props.clone(), attrs: attrs.clone(), fmt }, .Plain)
+                out.add(.Text { text: std.mem.take(mut text), props: props.clone(), attrs: attrs.clone(), fmt, scope }, .Plain)
             }
             made = true
             let look = look_of(r.n, t, c)
@@ -349,15 +349,15 @@ priv fn read_run(t: Tree, mut r: Reader, i: u64, mut out: Items) {
             let role: Role = if r.n.is(t, c, "fldChar") {
                 match r.n.attr_of(t, c, "fldCharType") ?? "" { "begin" => .FieldBegin, "end" => .FieldEnd, _ => .Plain }
             } else { .Plain }
-            out.add(.Opaque { raw: "<${r.n.w}r$attrs>$props${t.raw(c)}</${r.n.w}r>", look: move look }, role)
+            out.add(.Opaque { raw: "<${r.n.w}r$attrs>$props${t.raw(c)}</${r.n.w}r>", look: move look, scope }, role)
         }
         c = next
     }
     if text.len() > 0 {
-        out.add(.Text { text: move text, props: move props, attrs: move attrs, fmt }, .Plain)
+        out.add(.Text { text: move text, props: move props, attrs: move attrs, fmt, scope }, .Plain)
     } else if !made {
         // A run without content still carries properties; keep it as it is.
-        out.add(.Opaque { raw: t.raw(i), look: .Hidden }, .Plain)
+        out.add(.Opaque { raw: t.raw(i), look: .Hidden, scope }, .Plain)
     }
 }
 
@@ -434,56 +434,19 @@ priv fn pair_fields(move list: Vec<nightlife.model.Inline>, roles: Vec<Role>) ->
                 },
                 .Plain => (),
             },
-            .Text { .. } | .Scope { .. } => (),
+            .Text { .. } => (),
         }
     }
     let out: Vec<nightlife.model.Inline> = []
     let i: u64 = 0
     for it in move list {
         let mate = pair[i]
-        if it is .Opaque { raw, .. } && mate != i {
-            out.push(if mate > i { .Open { raw: raw.clone(), close: "", splits: false } } else { .Close { raw: raw.clone() } })
+        if it is .Opaque { raw, scope, .. } && mate != i {
+            out.push(if mate > i { .Open { raw: raw.clone(), close: "", splits: false, scope, inner: scope } } else { .Close { raw: raw.clone(), scope } })
         } else {
             out.push(move it)
         }
         i += 1
     }
-    out
-}
-
-/// Is prefix `p` (without colon) used in `raw`? May say yes for look-alike text, which is harmless.
-priv fn uses(raw: str, p: str) -> bool {
-    let b: [u8] = raw
-    std.bytes.find(b, 0, b.len(), "$p:") < b.len()
-}
-
-/// Add to the first tag of `raw` those of `binds` that `raw` relies on and does not declare itself.
-pub fn inject(raw: str, binds: str) -> str {
-    let b: [u8] = raw
-    if binds == "" || b.len() < 2 || b[0] != '<' || b[1] == '!' || b[1] == '?' { return raw.clone() }
-    let (name_end, stop) = first_tag(b)
-    let have = [std.text.from_utf8_lossy(b[s.name..s.name_end]) for s in attr_spans(b, name_end, stop)]
-    let list = scan_attributes(binds)
-    let used = [d.0 == "xmlns" || (d.0.starts_with("xmlns:") && uses(raw, d.0[6..])) for d in list]
-    // `mc:Ignorable="z"` matters when z is used, and then needs the declarations of mc and of all it names.
-    for i in 0..list.len() {
-        if list[i].0.starts_with("xmlns") { continue }
-        let names = list[i].1.split(" ")
-        let matters = false
-        for k in 0..list.len() { if used[k] && names.any({ x => list[k].0 == "xmlns:$x" }) { matters = true } }
-        if !matters { continue }
-        used[i] = true
-        for k in 0..list.len() {
-            if names.any({ x => list[k].0 == "xmlns:$x" }) || (list[k].0.starts_with("xmlns:") && list[i].0.starts_with("${list[k].0[6..]}:")) { used[k] = true }
-        }
-    }
-    let extra: Vec<(str, str)> = []
-    for i in 0..list.len() {
-        if used[i] && !have.any({ x => x == list[i].0 }) { extra.push((list[i].0.clone(), list[i].1.clone())) }
-    }
-    if extra.len() == 0 { return raw.clone() }
-    let out = raw[..name_end].clone()
-    out.push(attr_text(extra, true))
-    out.push(raw[name_end..])
     out
 }

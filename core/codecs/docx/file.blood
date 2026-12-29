@@ -12,6 +12,7 @@ pub struct Docx {
     /// Source of the main part; unedited blocks are ranges of it.
     priv src: Vec<u8>
     priv names: Names
+    priv scopes: Scopes
     priv head: str
     priv tail: str
     /// Raw final section properties.
@@ -172,11 +173,11 @@ pub fn Docx.open(bytes: [u8]) -> Docx fails { DocxError } {
         path: e.path.clone(), method: e.method, crc32: e.crc32, uncompressed_size: e.uncompressed_size,
         raw_compressed: e.raw_compressed.clone(), version_made_by: e.version_made_by, external_attrs: e.external_attrs,
     }
-    let Body { blocks, names, head, tail, section, facts } = move body
+    let Body { blocks, names, scopes, head, tail, section, facts } = move body
     let Tree { src, .. } = move t
     Docx {
         doc: nightlife.model.Document.new(move blocks), archive: move archive, comment: archive_comment(bytes),
-        main: move main, original: move original, src: move src, names: move names, head: move head, tail: move tail,
+        main: move main, original: move original, src: move src, names: move names, scopes: move scopes, head: move head, tail: move tail,
         section: move section, facts: move facts, part_facts: move part_facts, signed,
     }
 }
@@ -265,28 +266,49 @@ pub fn Docx.save(mut d: Docx) -> Vec<u8> fails { DocxError } {
     out
 }
 
-/// Never hand out a main part that would not open again with the same paragraphs.
+/// Never hand out a main part that would not open again with the same paragraphs, or where a name moved by
+/// an edit would mean something else.
 pub fn Docx.read_back(d: Docx, xml_out: Vec<u8>) fails { DocxError } {
-    let body = try {
+    let (t, body) = try {
         let t = Tree.parse(xml_out.clone())?
         t.check_names()?
-        read_body(t, d.main)?
+        let made = read_body(t, d.main)?
+        (move t, move made)
     } catch { e => fail .Internal { why: "refusing to write a document that would not open: ${e.why()}" } }
     let at: u64 = 0
     for b in body.blocks {
         if b is .Para { p } {
             let same = match try d.doc.paragraph(at) { .Ok(q) => q.text() == p.text(), .Err(_) => false }
             if !same { fail .Internal { why: "refusing to write a document that would open with another text in paragraph $at" } }
+            if !(d.same_names(t, at, p) ?? false) { fail .Internal { why: "refusing to write a document with other XML namespaces in paragraph $at" } }
             at += 1
         }
     }
     if at != d.doc.paragraph_count() { fail .Internal { why: "refusing to write a document that would open with $at paragraphs" } }
 }
 
+/// Does paragraph `at` of the model, if it was edited, have the same names as `p` read from `t`?
+priv fn Docx.same_names(d: Docx, t: Tree, at: u64, p: nightlife.model.Paragraph) -> bool fails { DocxError } {
+    let .Ok(q) = try d.doc.paragraph(at) else { return false }
+    if q.origin.is_some() { return true }
+    let .Some(span) = p.origin else { return false }
+    if span.end == 0 { return true }
+    let want = d.scopes.names_of_paragraph(d.names, q)?
+    // Nodes are in source order.
+    let lo: u64 = 0
+    let hi = t.nodes.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if t.nodes[mid].start.to_u64() < span.start { lo = mid + 1 } else { hi = mid }
+    }
+    let have = [x.1 for x in d.scopes.foreign_names(d.names, t, lo, t.nodes[lo].close.to_u64() + 1, 0)]
+    want == have
+}
+
 pub fn DocxError.why(e: DocxError) -> str { match e { .Bad { why } | .Refused { why } | .Internal { why } => why.clone() } }
 
 pub fn Docx.main_xml(d: Docx) -> Vec<u8> fails { DocxError } {
-    write_body(d.src, d.names, d.head, d.tail, d.doc.blocks())?
+    write_body(d.src, d.names, d.scopes, d.head, d.tail, d.doc.blocks())?
 }
 
 /// Text inside tracked insertions, by the insertion's start markup.
@@ -300,12 +322,12 @@ priv fn tracked_text(n: Names, blocks: [nightlife.model.Block]) -> Map<str, str>
                 .Open { raw, .. } => open.push(raw.clone()),
                 .Close { .. } => { let _ = open.try_pop() },
                 .Text { text, .. } => for raw in open {
-                    if !raw.starts_with("<${n.w}ins") && !raw.starts_with("<${n.w}moveTo") { continue }
+                    if !n.is_insertion(raw) { continue }
                     let all = out.lookup_str(raw) ?? ""
                     all.push(text)
                     out.insert(raw.clone(), move all)
                 },
-                .Opaque { .. } | .Scope { .. } => (),
+                .Opaque { .. } => (),
             }
         }
     }
@@ -314,7 +336,9 @@ priv fn tracked_text(n: Names, blocks: [nightlife.model.Block]) -> Map<str, str>
 
 /// Tracked insertions whose text was changed here. The change is still credited to their author.
 priv fn Docx.edited_insertions(d: Docx) -> u64 fails { DocxError } {
-    if std.bytes.find(d.src, 0, d.src.len(), "<${d.names.w}ins") == d.src.len() && std.bytes.find(d.src, 0, d.src.len(), "<${d.names.w}moveTo") == d.src.len() { return 0 }
+    // Not even something that looks like one, whatever its prefix.
+    if std.bytes.find(d.src, 0, d.src.len(), "ins ") == d.src.len() && std.bytes.find(d.src, 0, d.src.len(), "moveTo") == d.src.len()
+        && std.bytes.find(d.src, 0, d.src.len(), "ins>") == d.src.len() { return 0 }
     let was = tracked_text(d.names, read_body(Tree.parse(d.src.clone())?, d.main)?.blocks)
     let now = tracked_text(d.names, d.doc.blocks())
     let n: u64 = 0

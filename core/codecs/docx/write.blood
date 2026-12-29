@@ -1,7 +1,7 @@
 /// Model → `word/document.xml`. Unedited blocks are copied from the source byte for byte.
 namespace nightlife.docx
 
-pub fn write_body(src: [u8], n: Names, head: str, tail: str, blocks: [nightlife.model.Block]) -> Vec<u8> fails { DocxError } {
+pub fn write_body(src: [u8], n: Names, scopes: Scopes, head: str, tail: str, blocks: [nightlife.model.Block]) -> Vec<u8> fails { DocxError } {
     let out = std.bytes.Bytes.with_capacity(src.len() + 1024)
     out.push_str(head)
     let ids = Ids.new()
@@ -12,7 +12,7 @@ pub fn write_body(src: [u8], n: Names, head: str, tail: str, blocks: [nightlife.
                 out.push_bytes(src[span.start..span.end])
                 for it in p.inlines { if it is .Open { raw, splits, .. } && splits { ids.remember(raw) } }
             } else {
-                write_paragraph(mut out, src, n, p, mut ids)?
+                write_paragraph(mut out, src, n, scopes, p, mut ids)?
             },
         }
     }
@@ -20,28 +20,35 @@ pub fn write_body(src: [u8], n: Names, head: str, tail: str, blocks: [nightlife.
     out.into_vec()
 }
 
-priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, p: nightlife.model.Paragraph, mut ids: Ids) fails { DocxError } {
-    out.push_str("<${n.w}p${p.attrs}${p.binds}>")
-    out.push_str(with_section(n, p.props, p.section)?)
-    // Bindings that the paragraph's own tag does not provide.
-    let foreign = ""
+priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, scopes: Scopes, p: nightlife.model.Paragraph, mut ids: Ids) fails { DocxError } {
+    out.push_str("<${n.w}p${p.attrs}${scopes.text(p.scope)}>")
+    let own = Place.at(p.scope)
+    let props = scopes.place(p.props, "", 0, own)
+    let section = if p.section == "" { "" } else {
+        scopes.place(p.section, "", 0, if props == "" { own } else { scopes.enter(own, props[..first_tag(props).1 + 1], 0xFFFF_FFFF, 0) })
+    }
+    out.push_str(with_section(n, props, section)?)
+    // The paragraph, and the containers open in it.
+    let places: Vec<Place> = [move own]
     for it in p.inlines {
         match it {
-            .Text { text, props, attrs, fmt } => if text.len() > 0 {
-                let format = write_format(n, props, fmt)?
+            .Text { text, props: q, attrs, fmt, scope } => if text.len() > 0 {
+                let format = write_format(n, q, fmt)?
                 // Only the start of the run: the text itself uses no prefixes.
-                let start = "<${n.w}r$attrs>$format"
-                out.push_str(if foreign == "" { start } else { inject(start, foreign) })
+                out.push_str(scopes.place("<${n.w}r$attrs>$format", "", scope, places[places.len() - 1]))
                 write_text(mut out, n, text)
                 out.push_str("</${n.w}r>")
             },
-            .Open { raw, close, splits } => {
-                let start = if splits { ids.unique(src, n, raw, close)? } else { raw.clone() }
-                out.push_str(inject(start, foreign))
+            .Open { raw, close, splits, scope, inner } => {
+                let start = scopes.place(if splits { ids.unique(src, n, raw, close)? } else { raw.clone() }, close, scope, places[places.len() - 1])
+                out.push_str(start)
+                if splits { places.push(scopes.enter(places[places.len() - 1], start, scope, inner)) }
             },
-            .Close { raw } => out.push_str(raw),
-            .Opaque { raw, .. } => out.push_str(if foreign == "" { raw } else { inject(raw, foreign) }),
-            .Scope { binds } => { foreign = if binds == p.binds { "" } else { binds.clone() } },
+            .Close { raw, scope } => if raw.starts_with("</") {
+                out.push_str(raw)
+                if places.len() > 1 { let _ = places.try_pop() }
+            } else { out.push_str(scopes.place(raw, "", scope, places[places.len() - 1])) },
+            .Opaque { raw, scope, .. } => out.push_str(scopes.place(raw, "", scope, places[places.len() - 1])),
         }
     }
     out.push_str("</${n.w}p>")
@@ -51,6 +58,16 @@ priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, p: nightl
 priv fn with_section(n: Names, props: str, section: str) -> str fails { DocxError } {
     if section == "" { return props.clone() }
     if props == "" { return "<${n.w}pPr>$section</${n.w}pPr>" }
+    let at = section_slot(n, props)?
+    let out = props[..at].clone()
+    out.push(section)
+    out.push(props[at..])
+    out
+}
+
+/// Where in `props` a section break goes.
+priv fn section_slot(n: Names, props: str) -> u64 fails { DocxError } {
+    if props == "" { return 0 }
     let t = Tree.parse(std.bytes.of_str(props))?
     let root = t.root()
     let at = t.nodes[t.end(root)].start.to_u64()
@@ -59,10 +76,7 @@ priv fn with_section(n: Names, props: str, section: str) -> str fails { DocxErro
         if n.is(t, c, "pPrChange") { at = t.nodes[c].start.to_u64() }
         c = t.next(c)
     }
-    let out = props[..at].clone()
-    out.push(section)
-    out.push(props[at..])
-    out
+    at
 }
 
 priv fn write_text(mut out: std.bytes.Bytes, n: Names, text: str) {

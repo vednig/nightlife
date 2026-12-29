@@ -9,6 +9,9 @@ pub struct Names {
     pub w: str
     /// Attribute prefix with its colon; empty when the root binds no prefix to the namespace.
     pub attr: str
+    /// Prefix with colon to declare on the spot for an attribute when `attr` is empty: one that no part of
+    /// the file uses for anything else.
+    pub spare: str
     pub uri: str
     /// Further prefixes, with colon, that mean the namespace wherever the file declares them.
     pub aliases: Vec<str>
@@ -17,7 +20,7 @@ pub struct Names {
 /// Most aliases; blocks that use more stay opaque.
 const MAX_ALIASES: u64 = 16
 
-pub fn Names.standard() -> Names { Names { w: "w:", attr: "w:", uri: NS_TRANSITIONAL, aliases: [] } }
+pub fn Names.standard() -> Names { Names { w: "w:", attr: "w:", spare: "nlw:", uri: NS_TRANSITIONAL, aliases: [] } }
 
 /// Read the bindings off the root element, and the aliases off every declaration in the part.
 pub fn Names.of_root(t: Tree, root: u64) -> Option<Names> {
@@ -35,17 +38,17 @@ pub fn Names.of_root(t: Tree, root: u64) -> Option<Names> {
             if a.1 == uri && a.0.starts_with("xmlns:") { attr = "${a.0[6..]}:" }
         }
     }
-    let n = Names { w: move w, attr: move attr, uri: move uri, aliases: [] }
-    n.aliases = find_aliases(t, root, n)
+    let n = Names { w: move w, attr: move attr, spare: "", uri: move uri, aliases: [] }
+    find_aliases(t, root, mut n)
     .Some(n)
 }
 
 priv fn declaration_of(prefix: str) -> str { if prefix == "" { "xmlns" } else { "xmlns:${prefix[..prefix.len() - 1]}" } }
 
-/// Prefixes bound to the namespace and never to another one.
-priv fn find_aliases(t: Tree, root: u64, n: Names) -> Vec<str> {
+/// Fill in `aliases`, the prefixes bound to the namespace and never to another one, and `spare`.
+priv fn find_aliases(t: Tree, root: u64, mut n: Names) {
     let good: Vec<str> = []
-    let clash: Vec<str> = []
+    let clash: Set<str> = Set.new()
     // Most files declare everything on the root.
     let rest = t.nodes[root].end.to_u64()
     let more = std.bytes.find(t.src, rest, t.src.len(), "xmlns") < t.src.len()
@@ -56,26 +59,26 @@ priv fn find_aliases(t: Tree, root: u64, n: Names) -> Vec<str> {
         for a in t.attributes(i) {
             if !a.0.starts_with("xmlns:") { continue }
             let p = "${a.0[6..]}:"
-            if p == n.w || (p == n.attr && a.1 == n.uri && n.w != "") { continue }
-            let list = if a.1 == n.uri { good } else { clash }
-            if list.len() <= MAX_ALIASES * 4 && !list.any({ x => x == p }) {
-                if a.1 == n.uri { good.push(move p) } else { clash.push(move p) }
-            }
+            if p == n.w || p == n.attr { continue }
+            if a.1 != n.uri { let _ = clash.insert(move p) } else if good.len() < 1024 && !good.any({ x => x == p }) { good.push(move p) }
         }
     }
-    // With that many foreign prefixes some were not recorded, so no alias can be trusted.
-    if clash.len() > MAX_ALIASES * 4 { return [] }
-    [p.clone() for p in good if !clash.any({ x => x == p })][..].to_vec()
+    for p in good { if n.aliases.len() < MAX_ALIASES && !clash.contains(p) { n.aliases.push(p.clone()) } }
+    if n.aliases.len() > 0 { n.spare = n.aliases[0].clone(); return }
+    let k: u64 = 0
+    n.spare = "nlw:"
+    while clash.contains(n.spare) { k += 1; n.spare = "nlw$k:" }
 }
 
 /// Is `prefix` (with colon) one this document uses for the namespace?
-pub fn Names.means(n: Names, prefix: str) -> bool { prefix == n.w || n.aliases.any({ a => a == prefix }) }
+pub fn Names.means(n: Names, prefix: str) -> bool { prefix == n.w || (n.attr != "" && prefix == n.attr) || n.aliases.any({ a => a == prefix }) }
 
 /// The part of `q` after a prefix that means WordprocessingML.
 priv fn Names.strip(n: Names, q: [u8]) -> Option<[u8]> {
     let colon = std.bytes.find_byte(q, 0, q.len(), ':')
     let cut = if colon == q.len() { 0 } else { colon + 1 }
     if std.bytes.eq(q[..cut], n.w) { return .Some(q[cut..]) }
+    if cut > 0 && std.bytes.eq(q[..cut], n.attr) { return .Some(q[cut..]) }
     if cut > 0 { for a in n.aliases { if std.bytes.eq(q[..cut], a) { return .Some(q[cut..]) } } }
     .None
 }
@@ -100,6 +103,13 @@ pub fn Names.display(n: Names, t: Tree, i: u64) -> str {
     std.text.from_utf8_lossy(t.name(i))
 }
 
+/// Is `raw` the start of a tracked insertion?
+pub fn Names.is_insertion(n: Names, raw: str) -> bool {
+    let b: [u8] = raw
+    if b.len() < 2 || b[0] != '<' { return false }
+    match n.strip(b[1..first_tag(b).0]) { .Some(l) => std.bytes.eq(l, "ins") || std.bytes.eq(l, "moveTo"), .None => false }
+}
+
 /// Value of the WordprocessingML attribute `local` of node `i`.
 pub fn Names.attr_of(n: Names, t: Tree, i: u64, local: str) -> Option<str> {
     for a in t.attributes(i) {
@@ -114,5 +124,5 @@ pub fn Names.val(n: Names, t: Tree, i: u64) -> Option<str> { n.attr_of(t, i, "va
 
 /// ` w:val="v"`, declaring a prefix on the spot when the file has none for attributes.
 pub fn Names.val_attr(n: Names, v: str) -> str {
-    if n.attr == "" { " xmlns:nlw=\"${n.uri}\" nlw:val=\"$v\"" } else { " ${n.attr}val=\"$v\"" }
+    if n.attr == "" { " xmlns:${n.spare[..n.spare.len() - 1]}=\"${n.uri}\" ${n.spare}val=\"$v\"" } else { " ${n.attr}val=\"$v\"" }
 }

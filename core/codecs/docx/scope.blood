@@ -1,0 +1,284 @@
+/// XML namespace scopes. Every piece of raw markup in the model remembers the scope it was read in, as a
+/// number the model does not look into; wherever an edit moves it, the writer adds the declarations it
+/// needs to mean the same there. Names are kept as attribute names: "xmlns" or "xmlns:z".
+namespace nightlife.docx
+
+/// Declarations of a paragraph (parent 0) or of a container in it, with the compatibility attributes that
+/// name prefixes, such as `mc:Ignorable`.
+priv struct Scope { parent: u32, names: Vec<(str, str)> }
+
+pub struct Scopes {
+    /// Number 0 is the scope of the body's children.
+    priv list: Vec<Scope>
+    priv known: Map<str, u32>
+    /// Declarations of the root and the body.
+    priv outer: Map<str, str>
+}
+
+/// Where the writer is: in scope `id`, below tags that add `over`.
+pub struct Place { pub id: u32, pub over: Vec<(str, str)> }
+
+pub fn Place.at(id: u32) -> Place { Place { id, over: [] } }
+
+/// Attributes that content may rely on: declarations, and the compatibility attributes.
+priv fn is_binding(name: str) -> bool {
+    is_declaration(name) || name.ends_with(":Ignorable") || name.ends_with(":ProcessContent") || name.ends_with(":MustUnderstand")
+}
+
+priv fn is_declaration(name: str) -> bool { name == "xmlns" || name.starts_with("xmlns:") }
+
+priv fn bindings_in(move list: Vec<(str, str)>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for a in move list { if is_binding(a.0) { out.push(move a) } }
+    out
+}
+
+pub fn Scopes.new(t: Tree, root: u64, body: u64) -> Scopes {
+    let outer: Map<str, str> = Map.new()
+    for i in [root, body] {
+        for a in t.attributes(i) { if is_declaration(a.0) { outer.insert(a.0.clone(), a.1.clone()) } }
+    }
+    Scopes { list: [Scope { parent: 0, names: [] }], known: Map.new(), outer: move outer }
+}
+
+/// The scope below a tag in `parent` with these attributes. Equal ones share a number.
+pub fn Scopes.below(mut s: Scopes, parent: u32, move attrs: Vec<(str, str)>) -> u32 {
+    let names = bindings_in(move attrs)
+    if names.len() == 0 { return parent }
+    let key = "$parent${attr_text(names)}"
+    if s.known.lookup_str(key) is .Some(id) { return id }
+    let id = s.list.len().to_u32()
+    s.list.push(Scope { parent, names: move names })
+    s.known.insert(move key, id)
+    id
+}
+
+/// Everything declared in scope `id` inside the body, as attributes.
+pub fn Scopes.text(s: Scopes, id: u32) -> str { if id == 0 { "" } else { attr_text(s.names(id)) } }
+
+/// The inner declaration of a name hides the outer one.
+priv fn Scopes.names(s: Scopes, id: u32) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let at = id
+    while at != 0 {
+        for a in s.list[at.to_u64()].names {
+            if !out.any({ x => x.0 == a.0 }) { out.push((a.0.clone(), a.1.clone())) }
+        }
+        at = s.list[at.to_u64()].parent
+    }
+    out
+}
+
+priv fn Scopes.find(s: Scopes, id: u32, name: str) -> Option<str> {
+    let at = id
+    while at != 0 {
+        for a in s.list[at.to_u64()].names { if a.0 == name { return .Some(a.1.clone()) } }
+        at = s.list[at.to_u64()].parent
+    }
+    s.outer.lookup_str(name)
+}
+
+priv fn Scopes.find_at(s: Scopes, w: Place, name: str) -> Option<str> {
+    let i = w.over.len()
+    while i > 0 {
+        i -= 1
+        if w.over[i].0 == name { return .Some(w.over[i].1.clone()) }
+    }
+    s.find(w.id, name)
+}
+
+/// The place below container start markup `raw`, already placed at `w`. `scope` and `inner` are the
+/// scopes the container and its content were read in.
+pub fn Scopes.enter(_s: Scopes, w: Place, raw: str, scope: u32, inner: u32) -> Place {
+    if w.over.len() == 0 && w.id == scope { return Place.at(inner) }
+    let over: Vec<(str, str)> = [(a.0.clone(), a.1.clone()) for a in w.over]
+    let b: [u8] = raw
+    let first = first_tag(b)
+    // A content control starts with several tags; the content is below the first and the last one.
+    let last = b.len()
+    while last > 0 && b[last - 1] != '<' { last -= 1 }
+    for a in tag_attributes(b, first.0, first.1) { if is_binding(a.0) { over.push((a.0.clone(), a.1.clone())) } }
+    if last > first.1 {
+        let tag = first_tag(b[last - 1..])
+        for a in tag_attributes(b[last - 1..], tag.0, tag.1) { if is_binding(a.0) { over.push((a.0.clone(), a.1.clone())) } }
+    }
+    Place { id: w.id, over: move over }
+}
+
+priv fn tag_attributes(b: [u8], from: u64, to: u64) -> Vec<(str, str)> {
+    let stop = if to > from && b[to - 1] == '/' { to - 1 } else { to }
+    scan_attributes(std.text.from_utf8_lossy(b[from..stop]))
+}
+
+/// Is prefix `p` used in `raw`? May say yes for look-alike text, which is harmless.
+priv fn uses(raw: str, p: str) -> bool {
+    let b: [u8] = raw
+    std.bytes.find(b, 0, b.len(), "$p:") < b.len()
+}
+
+/// Has `raw` an element without a prefix?
+priv fn uses_default(raw: str) -> bool {
+    let b: [u8] = raw
+    for i in 0..b.len() {
+        if b[i] != '<' || i + 1 == b.len() || b[i + 1] == '/' || b[i + 1] == '!' || b[i + 1] == '?' { continue }
+        let k = i + 1
+        while k < b.len() && b[k] != ':' && b[k] != '>' && b[k] != '/' && !is_space(b[k]) { k += 1 }
+        if k < b.len() && b[k] != ':' { return true }
+    }
+    false
+}
+
+/// `raw`, read in scope `id`, as it has to be written at `w` to mean the same: its first tag declares
+/// what it uses and `w` declares otherwise. `close` is end markup that belongs to it.
+pub fn Scopes.place(s: Scopes, raw: str, close: str, id: u32, w: Place) -> str {
+    if w.over.len() == 0 && w.id == id { return raw.clone() }
+    let b: [u8] = raw
+    if b.len() < 2 || b[0] != '<' || b[1] == '/' || b[1] == '!' || b[1] == '?' { return raw.clone() }
+    // Only a name declared on one of the two sides can mean something else.
+    let names = [a.0.clone() for a in s.names(id)]
+    for a in s.names(w.id) { if !names.any({ x => x == a.0 }) { names.push(a.0.clone()) } }
+    for a in w.over { if !names.any({ x => x == a.0 }) { names.push(a.0.clone()) } }
+    if names.len() == 0 { return raw.clone() }
+    let (name_end, stop) = first_tag(b)
+    let have = [std.text.from_utf8_lossy(b[x.name..x.name_end]) for x in attr_spans(b, name_end, stop)]
+    let used = [
+        if x == "xmlns" { uses_default(raw) || uses_default(close) }
+        else if x.starts_with("xmlns:") { uses(raw, x[6..]) || uses(close, x[6..]) }
+        else { false }
+        for x in names
+    ]
+    // `mc:Ignorable="z"` matters when z is used, and then needs the declarations of mc and of all it names.
+    for i in 0..names.len() {
+        if is_declaration(names[i]) { continue }
+        let .Some(v) = s.find(id, names[i]) else { continue }
+        let listed = v.split(" ")
+        let matters = false
+        for k in 0..names.len() { if used[k] && listed.any({ x => names[k] == "xmlns:$x" }) { matters = true } }
+        if !matters { continue }
+        used[i] = true
+        for k in 0..names.len() {
+            if listed.any({ x => names[k] == "xmlns:$x" }) || (names[k].starts_with("xmlns:") && names[i].starts_with("${names[k][6..]}:")) { used[k] = true }
+        }
+    }
+    let extra: Vec<(str, str)> = []
+    for i in 0..names.len() {
+        if !used[i] || have.any({ x => x == names[i] }) { continue }
+        let want = s.find(id, names[i])
+        if want == s.find_at(w, names[i]) { continue }
+        match want {
+            .Some(v) => extra.push((names[i].clone(), v.clone())),
+            // Declared here but not where it was read: only the default namespace can be taken back.
+            .None => if names[i] == "xmlns" { extra.push(("xmlns", "")) },
+        }
+    }
+    if extra.len() == 0 { return raw.clone() }
+    let out = raw[..name_end].clone()
+    out.push(attr_text(extra))
+    out.push(raw[name_end..])
+    out
+}
+
+/// Has the markup only names with the document's own WordprocessingML prefix, and no declarations?
+priv fn only_main(n: Names, raw: [u8]) -> bool {
+    let main: [u8] = n.w
+    let i: u64 = 0
+    while i < raw.len() {
+        if raw[i] == ':' {
+            let from = i
+            while from > 0 && raw[from - 1] != '<' && raw[from - 1] != '/' && raw[from - 1] != '"' && raw[from - 1] != '\'' && !is_space(raw[from - 1]) { from -= 1 }
+            if !std.bytes.eq(raw[from..i + 1], main) { return false }
+        } else if raw[i] == '<' && main.len() > 0 && i + 1 < raw.len() && raw[i + 1] != '/' && !std.bytes.starts_with(raw[i + 1..], main) {
+            return false
+        }
+        i += 1
+    }
+    main.len() > 0 || std.bytes.find(raw, 0, raw.len(), "xmlns") == raw.len()
+}
+
+/// The names in nodes `from..to` that are not WordprocessingML, in order and with their namespaces, each as
+/// (position in the source, fingerprint). `id` is the scope around the nodes.
+pub fn Scopes.foreign_names(s: Scopes, n: Names, t: Tree, from: u64, to: u64, id: u32) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    // (last node it holds for, name, namespace)
+    let local: Vec<(u64, str, str)> = []
+    for i in from..to {
+        while local.len() > 0 && local[local.len() - 1].0 < i { let _ = local.try_pop() }
+        if !t.is_element(i) { continue }
+        let tag = t.nodes[i]
+        if local.len() == 0 && only_main(n, t.src.view_of()[tag.start.to_u64()..tag.end.to_u64()]) && !s.hides_main(n, id) { continue }
+        let attrs = t.attributes(i)
+        for a in attrs { if is_declaration(a.0) { local.push((tag.close.to_u64(), a.0.clone(), a.1.clone())) } }
+        for k in 0..attrs.len() + 1 {
+            let q = if k == 0 { std.text.from_utf8_lossy(t.name(i)) } else { attrs[k - 1].0.clone() }
+            let b: [u8] = q
+            let colon = std.bytes.find_byte(b, 0, b.len(), ':')
+            // An attribute without a prefix has no namespace, wherever it is.
+            if k > 0 && (colon == b.len() || is_binding(q)) { continue }
+            let decl = if colon == b.len() { "xmlns" } else { "xmlns:${q[..colon]}" }
+            if decl == "xmlns:xml" { continue }
+            let j = local.len()
+            while j > 0 && local[j - 1].1 != decl { j -= 1 }
+            let uri = if j > 0 { local[j - 1].2.clone() } else { s.find(id, decl) ?? "" }
+            if uri == n.uri { continue }
+            let print: u64 = 0xCBF2_9CE4_8422_2325
+            for x in std.bytes.of_str("$uri}${if colon == b.len() { q } else { q[colon + 1..].clone() }}${if k == 0 { "" } else { "=" }}") {
+                print = (print ^ x.to_u64()).wrapping_mul(0x100_0000_01B3)
+            }
+            out.push((tag.start.to_u64(), print))
+        }
+    }
+    out
+}
+
+/// Never so for a paragraph the model holds; then its names cannot be told by their prefix.
+priv fn Scopes.hides_main(s: Scopes, n: Names, id: u32) -> bool {
+    id != 0 && s.find(id, declaration_of(n.w)) != .Some(n.uri.clone())
+}
+
+/// Fingerprints of the foreign names a paragraph must have when written, from the model alone.
+pub fn Scopes.names_of_paragraph(s: Scopes, n: Names, p: nightlife.model.Paragraph) -> Vec<u64> fails { DocxError } {
+    let out: Vec<u64> = []
+    let _ = s.names_of_raw(n, "<${n.w}p${p.attrs}>", "</${n.w}p>", p.scope, mut out)?
+    // The section break is the last property but for `w:pPrChange`.
+    let props = with_section(n, p.props, "")?
+    let cut = if p.section == "" { props.len() } else { section_slot(n, props)? }
+    let ends: Vec<Vec<u64>> = []
+    s.names_around(n, props, cut, p.section, mut out)?
+    for it in p.inlines {
+        match it {
+            .Text { text, props: q, attrs, scope, .. } => if text.len() > 0 {
+                let _ = s.names_of_raw(n, "<${n.w}r$attrs>$q", "</${n.w}r>", scope, mut out)?
+            },
+            .Open { raw, close, splits, scope, .. } => {
+                let tail = s.names_of_raw(n, raw, close, scope, mut out)?
+                if splits { ends.push(move tail) }
+            },
+            .Close { raw, scope } => if raw.starts_with("</") {
+                if ends.try_pop() is .Some(tail) { for x in tail { out.push(x) } }
+            } else { let _ = s.names_of_raw(n, raw, "", scope, mut out)? },
+            .Opaque { raw, scope, .. } => { let _ = s.names_of_raw(n, raw, "", scope, mut out)? },
+        }
+    }
+    out
+}
+
+priv fn Scopes.names_around(s: Scopes, n: Names, props: str, cut: u64, section: str, mut out: Vec<u64>) fails { DocxError } {
+    if props != "" && !only_main(n, props) {
+        let t = Tree.parse(std.bytes.of_str(props))?
+        let names = s.foreign_names(n, t, 0, t.nodes.len(), 0)
+        for x in names { if x.0 < cut { out.push(x.1) } }
+        let _ = s.names_of_raw(n, section, "", 0, mut out)?
+        for x in names { if x.0 >= cut { out.push(x.1) } }
+    } else {
+        let _ = s.names_of_raw(n, section, "", 0, mut out)?
+    }
+}
+
+/// Adds the names in `raw`; returns those in `close`.
+priv fn Scopes.names_of_raw(s: Scopes, n: Names, raw: str, close: str, id: u32, mut out: Vec<u64>) -> Vec<u64> fails { DocxError } {
+    let tail: Vec<u64> = []
+    if !raw.starts_with("<") || raw.starts_with("<!") || raw.starts_with("<?") || (only_main(n, raw) && only_main(n, close)) { return tail }
+    let t = Tree.parse(std.bytes.of_str("$raw$close"))?
+    for x in s.foreign_names(n, t, 0, t.nodes.len(), id) { if x.0 < raw.len() { out.push(x.1) } else { tail.push(x.1) } }
+    tail
+}

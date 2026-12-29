@@ -8,7 +8,13 @@ priv fn note_section(t: Tree, mut r: Reader, i: u64) {
     while c < t.end(i) {
         let missing = match r.n.local(t, c) ?? "" {
             "pgBorders" | "lnNumType" | "textDirection" | "bidi" | "vAlign" => true,
-            "cols" => { let k = r.n.attr_of(t, c, "num") ?? "1"; k != "1" },
+            "cols" => {
+                // Columns of different widths are listed one by one, with or without a number.
+                let listed: u64 = 0
+                for k in t.first(c)..t.end(c) { if r.n.is(t, k, "col") { listed += 1 } }
+                let k = r.n.attr_of(t, c, "num") ?? "1"
+                k != "1" || listed > 1
+            },
             _ => false,
         }
         if missing { r.facts.note(r.n.display(t, c), .NotRendered, r.location) }

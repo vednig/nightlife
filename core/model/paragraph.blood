@@ -3,8 +3,8 @@ namespace nightlife.model
 
 priv fn text_like(it: Inline, move text: str) -> Inline {
     match it {
-        .Text { props, attrs, fmt, .. } => .Text { text, props: props.clone(), attrs: attrs.clone(), fmt },
-        .Open { .. } | .Close { .. } | .Opaque { .. } | .Scope { .. } => .Text { text, props: "", attrs: "", fmt: 0 },
+        .Text { props, attrs, fmt, scope, .. } => .Text { text, props: props.clone(), attrs: attrs.clone(), fmt, scope },
+        .Open { .. } | .Close { .. } | .Opaque { .. } => .Text { text, props: "", attrs: "", fmt: 0, scope: 0 },
     }
 }
 
@@ -15,14 +15,14 @@ priv fn tidy(move items: Vec<Inline>) -> Vec<Inline> {
     let out: Vec<Inline> = []
     let kept_empty = false
     for it in move items {
-        if it is .Text { text, props, attrs, fmt } {
+        if it is .Text { text, props, attrs, fmt, scope } {
             if text.len() == 0 {
                 if has_text || kept_empty { continue }
                 kept_empty = true
             } else if out.len() > 0 {
                 let last = out.len() - 1
-                let same = if out[last] is .Text { props: p2, attrs: a2, fmt: f2, .. } {
-                    p2 == props && a2 == attrs && f2 == fmt
+                let same = if out[last] is .Text { props: p2, attrs: a2, fmt: f2, scope: s2, .. } {
+                    p2 == props && a2 == attrs && f2 == fmt && (s2 == scope || (props == "" && attrs == ""))
                 } else { false }
                 if same {
                     // In place: a paragraph can have hundreds of thousands of equal runs.
@@ -40,9 +40,9 @@ pub fn extend_last(mut out: Vec<Inline>, more: str) {
     let top = out.try_pop()
     if move top is .Some(it) {
         match move it {
-            .Text { text, props, attrs, fmt } => {
+            .Text { text, props, attrs, fmt, scope } => {
                 text.push(more)
-                out.push(.Text { text: move text, props: move props, attrs: move attrs, fmt })
+                out.push(.Text { text: move text, props: move props, attrs: move attrs, fmt, scope })
             },
             other => out.push(move other),
         }
@@ -54,7 +54,7 @@ priv fn edited(p: Paragraph, move items: Vec<Inline>) -> Paragraph {
         inlines: tidy(move items),
         props: p.props.clone(),
         attrs: p.attrs.clone(),
-        binds: p.binds.clone(),
+        scope: p.scope,
         page_before: p.page_before,
         section: p.section.clone(),
         origin: .None,
@@ -111,7 +111,7 @@ priv fn find_slot(p: Paragraph, off: u64) -> Slot {
                 if depth > 0 { depth -= 1 }
                 if depth == 0 && left.is_some() && left_exit.is_none() { left_exit = .Some(i + 1) }
             },
-            .Opaque { .. } | .Scope { .. } => (),
+            .Opaque { .. } => (),
         }
     }
     if left is .Some(l) {
@@ -135,7 +135,7 @@ pub fn Paragraph.inserted(p: Paragraph, off: u64, s: str) -> Paragraph {
             let fmt: u32 = if like < p.inlines.len() {
                 if p.inlines[like] is .Text { fmt: f, .. } { f } else { 0 }
             } else { 0 }
-            out.push(.Text { text: s.clone(), props: "", attrs: "", fmt })
+            out.push(.Text { text: s.clone(), props: "", attrs: "", fmt, scope: p.scope })
         }
         if i == p.inlines.len() { break }
         let it = p.inlines[i]
@@ -183,8 +183,6 @@ pub fn Paragraph.split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
     let stack: Vec<Inline> = []
     let pos: u64 = 0
     let going_right = off == 0
-    // Bindings in force at the split.
-    let active = p.binds.clone()
     for it in p.inlines {
         if going_right { right.push(it.clone()); continue }
         match it {
@@ -215,9 +213,10 @@ pub fn Paragraph.split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
                 let _ = stack.try_pop()
             },
             .Opaque { .. } => left.push(it.clone()),
-            .Scope { binds } => { active = binds.clone(); left.push(it.clone()) },
         }
     }
+    // What the second half starts with was perhaps joined to this paragraph from another scope.
+    let scope_b = if right.len() > 0 { right[0].scope() } else { p.scope }
     // Keep typing formatting on whichever side ended up without text.
     let donor_l = last_text(left)
     if donor_l.is_none() && first_text(p.inlines) is .Some(i) { left.push(text_like(p.inlines[i], "")) }
@@ -226,7 +225,7 @@ pub fn Paragraph.split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
     a.section = ""
     let b = edited(p, move right)
     b.attrs = ""
-    b.binds = move active
+    b.scope = scope_b
     b.lost_sections = 0
     (move a, move b)
 }
@@ -235,7 +234,7 @@ priv fn reopen(mut left: Vec<Inline>, mut right: Vec<Inline>, stack: Vec<Inline>
     let i = stack.len()
     while i > 0 {
         i -= 1
-        if stack[i] is .Open { close, splits, .. } && splits { left.push(.Close { raw: close.clone() }) }
+        if stack[i] is .Open { close, splits, .. } && splits { left.push(.Close { raw: close.clone(), scope: stack[i].scope() }) }
     }
     for it in stack {
         if it is .Open { splits, .. } && splits { right.push(it.clone()) }
@@ -255,14 +254,8 @@ priv fn last_text(items: Vec<Inline>) -> Option<u64> {
     .None
 }
 
-/// Bindings in force at the end of `p`.
-priv fn final_binds(p: Paragraph) -> str {
-    let i = p.inlines.len()
-    while i > 0 {
-        i -= 1
-        if p.inlines[i] is .Scope { binds } { return binds.clone() }
-    }
-    p.binds.clone()
+pub fn Inline.scope(it: Inline) -> u32 {
+    match it { .Text { scope, .. } | .Open { scope, .. } | .Close { scope, .. } | .Opaque { scope, .. } => scope }
 }
 
 priv fn is_empty_text(it: Inline) -> bool { if it is .Text { text, .. } { text.len() == 0 } else { false } }
@@ -282,7 +275,7 @@ priv fn opening(items: Vec<Inline>, at: u64) -> Option<u64> {
                 if depth == 0 { return .Some(i) }
                 depth -= 1
             },
-            .Text { .. } | .Opaque { .. } | .Scope { .. } => (),
+            .Text { .. } | .Opaque { .. } => (),
         }
     }
     .None
@@ -311,24 +304,19 @@ pub fn merged(move parts: Vec<Paragraph>, keep_last: bool) -> Paragraph {
     let last = parts.len() - 1
     let keeper = parts[if keep_last { last } else { 0 }]
     let out = Paragraph {
-        inlines: [], props: keeper.props.clone(), attrs: keeper.attrs.clone(), binds: parts[0].binds.clone(),
+        inlines: [], props: keeper.props.clone(), attrs: keeper.attrs.clone(), scope: keeper.scope,
         page_before: keeper.page_before,
     }
     let items: Vec<Inline> = []
-    let active = out.binds.clone()
     let i: u64 = 0
     for q in move parts {
-        let after = final_binds(q)
-        let Paragraph { inlines, binds, section, lost_sections, .. } = move q
+        let Paragraph { inlines, section, lost_sections, .. } = move q
         out.lost_sections += lost_sections
         if section.len() > 0 {
             if out.section.len() > 0 { out.lost_sections += 1 }
             out.section = move section
         }
-        if i > 0 {
-            if binds != active { items.push(.Scope { binds: move binds }) } else { close_gap(mut items, mut inlines) }
-        }
-        active = move after
+        if i > 0 { close_gap(mut items, mut inlines) }
         for it in move inlines {
             // An emptied paragraph leaves its typing format only when its properties win.
             if keep_last && i < last && is_empty_text(it) { continue }
@@ -361,7 +349,7 @@ pub fn Paragraph.formatted(p: Paragraph, from: u64, to: u64, mask: u32, values: 
     let pos: u64 = 0
     let changed = false
     for it in p.inlines {
-        if it is .Text { text, props, attrs, fmt } {
+        if it is .Text { text, props, attrs, fmt, scope } {
             let end = pos + text.len()
             let want = (fmt & ~mask) | (values & mask)
             let a = std.num.max(from, pos)
@@ -371,7 +359,7 @@ pub fn Paragraph.formatted(p: Paragraph, from: u64, to: u64, mask: u32, values: 
             } else {
                 changed = true
                 if a > pos { out.push(text_like(it, text[..a - pos].clone())) }
-                out.push(.Text { text: text[a - pos..b - pos].clone(), props: props.clone(), attrs: attrs.clone(), fmt: want })
+                out.push(.Text { text: text[a - pos..b - pos].clone(), props: props.clone(), attrs: attrs.clone(), fmt: want, scope })
                 if b < end { out.push(text_like(it, text[b - pos..].clone())) }
             }
             pos = end

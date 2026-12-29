@@ -161,7 +161,7 @@ priv fn Para.collect(mut into: Para, p: nightlife.model.Paragraph, ascii: Ascii)
                 .PageEnd => into.stops.push(Stop { index: into.chars.len(), page: true }),
                 .Shown { kind } => into.count(kind),
             },
-            .Open { .. } | .Close { .. } | .Scope { .. } => (),
+            .Open { .. } | .Close { .. } => (),
         }
     }
 }
