@@ -1,0 +1,115 @@
+# Bridge ABI — contract v1.0 (G1 subset)
+
+Owner: `bridge-abi`. Contract header: `bridge/include/nightlife.h` (hand-maintained, normative).
+The header Blood generates (`blood build ... --emit-header`) must declare **identical** prototypes.
+`bridge/tests/header_diff.sh` enforces that, and the diff must be empty except for comments and the `blood_*` runtime block.
+
+## Principles
+
+- Pure C ABI. Only fixed-width ints, `uint8_t*` + `size_t` pairs, and pointers to scalars.
+- Every function returns `int32_t` status (`NL_OK == 0`) except `nl_abi_version`. Results come back through out-params.
+- **No unwinding across FFI.** If Blood traps, the export returns 0. Because `NL_OK == 0`, callers MUST check
+  `blood_last_trap_code()` after every call. The shell helper `nl_check()` does this, and a non-zero trap maps to
+  `NL_E_TRAP`. *(Builder: if you can make the Blood side return a non-zero status on trap, do it and document it.)*
+- **Handles** are opaque `uint64_t`, reference-checked: a freed or stale handle returns `NL_E_INVALID_HANDLE`, never UB.
+  Handle 0 is never valid.
+- **Strings in:** UTF-8 `(const uint8_t *ptr, size_t len)`; invalid UTF-8 → `NL_E_UTF8`. **Strings/bytes out:** a
+  buffer handle; the caller reads `nl_buf_len` + `nl_buf_copy`, then `nl_buf_free`.
+- **Ownership:** the caller owns every handle it receives and must free it (`nl_doc_close`, `nl_buf_free`,
+  `nl_ctx_free`). Freeing a context frees all its children. Double free → `NL_E_INVALID_HANDLE`.
+- **Threads:** v1.0 is single-threaded per context. Calls must come from the thread that created the context.
+  Foreign threads call `blood_thread_enter()` first. A call from another thread → `NL_E_THREAD` (or trap). Async
+  open/save is v1.1 (core-scheduled, shells marshal results to the UI thread).
+- **File I/O lives in the shell** (sandboxed pickers on iOS/Android/macOS). Core takes and returns bytes. Shells write
+  atomically: temp file + rename / `NSFileCoordinator` / SAF.
+- **Transactions:** every mutation goes inside `nl_txn_begin` … `nl_txn_commit` | `nl_txn_abort`. A commit is one
+  undo step. Abort restores the exact pre-begin model. Only one open txn per document; a second begin →
+  `NL_E_TXN_STATE`. Mutating through a closed txn → `NL_E_TXN_STATE`.
+
+## Status codes
+
+| Name | Value |
+|---|---|
+| NL_OK | 0 |
+| NL_E_INVALID_HANDLE | 1 |
+| NL_E_INVALID_ARG | 2 |
+| NL_E_UTF8 | 3 |
+| NL_E_FORMAT | 4 (unreadable/corrupt file) |
+| NL_E_UNSUPPORTED | 5 (e.g. encrypted package, legacy binary) |
+| NL_E_TXN_STATE | 6 |
+| NL_E_RANGE | 7 |
+| NL_E_VERSION | 8 |
+| NL_E_THREAD | 9 |
+| NL_E_TRAP | 10 (shell-side mapping of a Blood trap) |
+| NL_E_INTERNAL | 11 |
+
+## Functions (v1.0)
+
+```c
+uint32_t nl_abi_version(void);                     /* (major << 16) | minor ; v1.0 = 0x00010000 */
+int32_t  nl_ctx_new(uint32_t client_major, uint32_t client_minor, uint64_t *out_ctx); /* NL_E_VERSION if major differs or client minor > core minor */
+int32_t  nl_ctx_free(uint64_t ctx);
+int32_t  nl_ctx_last_error(uint64_t ctx, uint64_t *out_buf);   /* UTF-8 message for last failing call on ctx */
+
+int32_t  nl_buf_len(uint64_t ctx, uint64_t buf, uint64_t *out_len);
+int32_t  nl_buf_copy(uint64_t ctx, uint64_t buf, uint8_t *dst, size_t dst_len); /* dst_len must be >= len, else NL_E_RANGE */
+int32_t  nl_buf_free(uint64_t ctx, uint64_t buf);
+
+int32_t  nl_doc_new(uint64_t ctx, uint64_t *out_doc);
+int32_t  nl_doc_open_docx(uint64_t ctx, const uint8_t *bytes, size_t len, uint64_t *out_doc);
+int32_t  nl_doc_save_docx(uint64_t ctx, uint64_t doc, uint64_t *out_buf);
+int32_t  nl_doc_close(uint64_t ctx, uint64_t doc);
+
+int32_t  nl_doc_paragraph_count(uint64_t ctx, uint64_t doc, uint64_t *out_n);
+int32_t  nl_doc_paragraph_text(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t *out_buf); /* plain UTF-8 */
+int32_t  nl_doc_fidelity_report(uint64_t ctx, uint64_t doc, uint64_t *out_buf);  /* JSON, schema below */
+int32_t  nl_doc_is_dirty(uint64_t ctx, uint64_t doc, uint32_t *out_dirty);
+
+int32_t  nl_txn_begin(uint64_t ctx, uint64_t doc, uint64_t *out_txn);
+int32_t  nl_txn_insert_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, const uint8_t *text, size_t len);
+                                       /* offset must be a UTF-8 char boundary, else NL_E_RANGE; '\n' in text splits paragraphs */
+int32_t  nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, uint64_t byte_len);
+                                       /* deleting past paragraph end joins with the next paragraph */
+int32_t  nl_txn_set_format(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, uint64_t byte_len,
+                           uint32_t mask, uint32_t values);  /* bits: 1=bold 2=italic 4=underline */
+int32_t  nl_txn_commit(uint64_t ctx, uint64_t txn);
+int32_t  nl_txn_abort(uint64_t ctx, uint64_t txn);
+
+int32_t  nl_doc_undo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
+int32_t  nl_doc_redo(uint64_t ctx, uint64_t doc, uint32_t *out_did);   /* undo depth 100 */
+
+int32_t  nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t *out_buf); /* display list, below */
+int32_t  nl_command_list(uint64_t ctx, uint64_t *out_buf);  /* shared shortcut/command registry, JSON (subset of commands.tsv) */
+```
+
+## Fidelity report JSON
+
+```json
+{"format":"docx","level":"F1","preserved_parts":["word/styles.xml", "..."],
+ "unsupported":[{"construct":"w:tbl","count":2,"handling":"preserved-verbatim|dropped-on-edit|not-rendered","location":"word/document.xml"}],
+ "content_loss":false}
+```
+
+`content_loss` MUST be true whenever saving would lose anything the source file had. The shell MUST show the report
+(banner + details) when `unsupported` is non-empty, and MUST warn before saving if `content_loss` is true.
+
+## Display list (rendering ABI v1)
+
+Core owns layout: line breaking, positions, pagination. Shells only draw. JSON v1 (a binary encoding replaces it in G2):
+
+```json
+{"v":1,"page":{"w":612000,"h":792000,"margin":72000},
+ "lines":[{"para":0,"y":72000,"baseline":86000,"h":17000,
+   "runs":[{"x":72000,"w":51234,"text":"Hello","byte_start":0,"font":"Carlito","size":11000,"b":0,"i":0,"u":0}]}],
+ "caret_stops":"per-run advances array optional"}
+```
+
+Units: milli-points (1/1000 pt), integers only, which keeps output deterministic across platforms. G1 measures with
+Carlito advance widths bundled in core (`core/fonts/Carlito-*.ttf`, SIL OFL 1.1). Shells draw each run at (x, baseline)
+with the native text stack (CoreText / DirectWrite / Pango / Android Paint), using Carlito.
+**G1 limitation (must stay documented):** no shaping, bidi or complex scripts. HarfBuzz arrives in G2.
+
+## Hit testing
+
+Shells map clicks to (para, byte_offset) from the display list runs, using per-run `advances` (milli-pt per UTF-8 char,
+array included in each run). There is no shell-side text measurement for document logic.
