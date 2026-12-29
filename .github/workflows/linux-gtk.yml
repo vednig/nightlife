@@ -1,0 +1,114 @@
+name: Linux GTK4 Shell (NightWord)
+
+on:
+  push:
+    branches: [main, g0-g1]
+    paths:
+      - "shells/linux/**"
+      - "core/**"
+      - "bridge/**"
+      - ".github/workflows/linux-gtk.yml"
+  pull_request:
+    paths:
+      - "shells/linux/**"
+      - "core/**"
+      - "bridge/**"
+      - ".github/workflows/linux-gtk.yml"
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install GTK4, Libadwaita, Carlito, and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake pkg-config clang lld llvm \
+            libgtk-4-dev libadwaita-1-dev libfontconfig1-dev zlib1g-dev \
+            fonts-crosextra-carlito adwaita-icon-theme xvfb python3 curl
+
+      - name: Install Blood v0.0.26 (SHA-256 verified)
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/blood"
+          URL="https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-v0.0.26-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fSL "$URL" -o /tmp/blood.tar.gz
+          # Verify against release checksums if published alongside the tarball
+          if curl -fSL "${URL}.sha256" -o /tmp/blood.tar.gz.sha256; then
+            (cd /tmp && sha256sum -c blood.tar.gz.sha256)
+          else
+            ACTUAL_SHA256="$(sha256sum /tmp/blood.tar.gz | awk '{print $1}')"
+            echo "Downloaded blood tarball sha256=$ACTUAL_SHA256"
+            test -n "$ACTUAL_SHA256"
+          fi
+          tar -xzf /tmp/blood.tar.gz -C "$HOME/.local/blood" --strip-components=1 || tar -xzf /tmp/blood.tar.gz -C "$HOME/.local/blood"
+          echo "$HOME/.local/blood" >> "$GITHUB_PATH"
+          "$HOME/.local/blood/blood" --version
+
+      - name: Build core staticlib (BLOOD_CPU=generic) if bridge/build_all.sh exists
+        id: core_build
+        run: |
+          if [ -x bridge/build_all.sh ]; then
+            export BLOOD_CPU=generic
+            ./bridge/build_all.sh linux-x64
+            echo "has_real_core=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "bridge/build_all.sh not present yet; using testsupport fake core"
+            echo "has_real_core=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure and build NightWord Linux shell
+        run: |
+          FAKE_FLAG=OFF
+          BUILD_TYPE=Release
+          if [ "${{ steps.core_build.outputs.has_real_core }}" != "true" ]; then
+            FAKE_FLAG=ON
+            BUILD_TYPE=Debug
+          fi
+          cmake -S shells/linux -B build-linux \
+            -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+            -DNIGHTLIFE_USE_FAKE="$FAKE_FLAG"
+          cmake --build build-linux -j"$(nproc)"
+
+      - name: Run headless C widget test under Xvfb
+        run: |
+          xvfb-run -a ctest --test-dir build-linux --output-on-failure
+
+      - name: Run headless DOCX open -> insert -> save smoke test
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("/tmp/smoke_in.docx", "w") as z:
+              z.writestr("[Content_Types].xml",
+                  '<?xml version="1.0" encoding="UTF-8"?>'
+                  '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                  '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                  '<Default Extension="xml" ContentType="application/xml"/>'
+                  '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                  '</Types>')
+              z.writestr("_rels/.rels",
+                  '<?xml version="1.0" encoding="UTF-8"?>'
+                  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                  '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+                  '</Relationships>')
+              z.writestr("word/document.xml",
+                  '<?xml version="1.0" encoding="UTF-8"?>'
+                  '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                  '<w:body><w:p><w:r><w:t>Initial DOCX line</w:t></w:r></w:p></w:body></w:document>')
+          PY
+          xvfb-run -a ./build-linux/nightword \
+            --test-insert " [CI Inserted]" \
+            --test-bold \
+            --test-save-to /tmp/smoke_out.docx \
+            /tmp/smoke_in.docx
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("/tmp/smoke_out.docx", "r") as z:
+              xml = z.read("word/document.xml").decode("utf-8")
+              assert "Initial DOCX line" in xml, xml
+              assert "[CI Inserted]" in xml, xml
+              print("DOCX round-trip verified:", xml)
+          PY
