@@ -214,3 +214,8 @@ Normative requirements:
   of paragraphs; each paragraph break counts as exactly one byte of `len`. A selection from (p1,o1) to (p2,o2) is
   deleted with ONE call: `len = (len(p1)-o1) + Σ_{p1<i<p2} (len(i)+1) + 1 + o2` (or `o2-o1` if p1 = p2). Shells MUST
   NOT loop over paragraphs or synthesise paragraph-join deletes themselves. Source: round-2 PL-013.
+- **Context loss (normative):** a context is dead ONLY after a trap (nl_check reports `NL_E_TRAP` /
+  `blood_last_trap_code() != 0`). `NL_E_INTERNAL` from a call that did not trap (e.g. a failed save, out of resources)
+  leaves the context and the document valid; shells MUST NOT replace the document or run trap recovery on it.
+- **User-visible strings:** core messages (`nl_status_text`, `nl_ctx_last_error`) must not name third-party products;
+  say "DOCX document", never a trademark (SPEC IP guardrail).
