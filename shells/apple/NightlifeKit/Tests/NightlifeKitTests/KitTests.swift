@@ -147,17 +147,23 @@ final class KitTests: XCTestCase {
         let editor = try EditorController(document: core.newDocument())
         editor.insert("one, two\nthree")
         func at(_ para: Int, _ byte: Int) -> TextPosition { TextPosition(para: para, byte: byte) }
-        XCTAssertEqual(editor.destination(.wordRight, from: at(0, 0)), at(0, 3))
-        XCTAssertEqual(editor.destination(.wordRight, from: at(0, 3)), at(0, 8), "skips the comma and space")
-        XCTAssertEqual(editor.destination(.wordRight, from: at(0, 8)), at(1, 5), "goes on into the next paragraph")
-        XCTAssertEqual(editor.destination(.wordRight, from: at(1, 5)), at(1, 5))
-        XCTAssertEqual(editor.destination(.wordLeft, from: at(1, 0)), at(0, 5))
-        XCTAssertEqual(editor.destination(.wordLeft, from: at(0, 0)), at(0, 0))
-        XCTAssertEqual(editor.destination(.left, from: at(1, 0)), at(0, 8))
-        XCTAssertEqual(editor.destination(.right, from: at(0, 8)), at(1, 0))
-        for (position, word) in [(at(0, 0), "one"), (at(0, 1), "one"), (at(0, 3), "one"), (at(0, 6), "two"), (at(0, 8), "two"), (at(1, 2), "three")] {
-            editor.selectWord(at: position)
-            XCTAssertEqual(editor.selectedText, word, "\(position)")
+        // Every boundary the core reports is a stop, both sides of spaces and punctuation included.
+        var p = at(0, 0), stops = [p]
+        while p != editor.documentEnd { p = editor.destination(.wordRight, from: p); stops.append(p) }
+        XCTAssertEqual(stops, [at(0, 0), at(0, 3), at(0, 4), at(0, 5), at(0, 8), at(1, 0), at(1, 5)])
+        var back = [p]
+        while p != at(0, 0) { p = editor.destination(.wordLeft, from: p); back.append(p) }
+        XCTAssertEqual(back, stops.reversed())
+
+        editor.selectWord(at: at(0, 1)); XCTAssertEqual(editor.selectedText, "one")
+        editor.selectWord(at: at(1, 5)); XCTAssertEqual(editor.selectedText, "three", "at the paragraph's end")
+        // Double-click anywhere on a word, including the right half of its last letter.
+        for (first, last, word) in [(0, 3, "one"), (5, 8, "two")] {
+            let from = editor.caretRect(at(0, first)), to = editor.caretRect(at(0, last))
+            for x in stride(from: from.minX + 0.2, to: to.minX - 0.1, by: 0.5) {
+                editor.selectWord(at: CGPoint(x: x, y: from.midY))
+                XCTAssertEqual(editor.selectedText, word, "\(x)")
+            }
         }
     }
 
@@ -260,7 +266,7 @@ final class KitTests: XCTestCase {
     func testLayoutFollowsWidth() throws {
         let editor = try open("sample.docx")
         let wide = editor.lineCount
-        editor.setLayoutWidth(340_000)
+        editor.setAvailableWidth(340_000)
         XCTAssertGreaterThan(editor.lineCount, wide)
         XCTAssertLessThanOrEqual(editor.displayList.lines.flatMap(\.runs).map { $0.x + $0.w }.max()!, 340_000)
     }
@@ -326,10 +332,148 @@ final class KitTests: XCTestCase {
 
     func testPagesStack() throws {
         let editor = try open("long.docx")
-        let list = editor.displayList
+        let list = try editor.document.layout(widthMilliPoints: 0)
         XCTAssertGreaterThan(list.pages, 50)
         XCTAssertEqual(list.sheetHeight, list.pages * list.page.h)
+        XCTAssertEqual(editor.displayList.sheetHeight, list.sheetHeight)
         XCTAssertLessThan(list.lines.last!.y + list.lines.last!.h, list.sheetHeight)
+    }
+
+    /// Whatever part of the layout is loaded, geometry must answer as if all of it were.
+    func testWindowedLayoutAnswersLikeTheFullLayout() throws {
+        let editor = try open("long.docx")
+        let full = try editor.document.layout(widthMilliPoints: 0).lines
+        func check(_ index: Int, _ note: String) {
+            let line = full[index], position = TextPosition(para: line.para, byte: line.byteStart + 1)
+            let rect = editor.caretRect(position)
+            XCTAssertEqual(rect.minY, CGFloat(line.y) / 1000, "\(note), line \(index)")
+            XCTAssertEqual(editor.position(at: CGPoint(x: rect.minX, y: rect.midY)), position, "\(note), line \(index)")
+        }
+        for top in [1_500_000, 0, full.last!.y / 2, full.last!.y - 100_000] {
+            editor.show(top..<top + 700_000)
+            if Core.laysOutRanges {
+                XCTAssertLessThan(editor.displayList.lines.count, 150)
+                XCTAssertTrue(editor.displayList.lines.allSatisfy { $0.y + $0.h > top - 350_000 && $0.y < top + 1_050_000 }, "one viewport of overscan at most")
+            }
+            XCTAssertEqual(editor.displayList.lines.filter { $0.y >= top && $0.y < top + 700_000 }, full.filter { $0.y >= top && $0.y < top + 700_000 })
+            for index in stride(from: 0, to: full.count, by: 97) + [0, 1, full.count - 1] { check(index, "top \(top)") }
+        }
+        // Down and up through the edges of the window and of pages, one line at a time.
+        editor.show(0..<700_000)
+        editor.select(anchor: TextPosition(para: 0, byte: 0), head: TextPosition(para: 0, byte: 0))
+        for line in full[1...200] { editor.move(.down); XCTAssertEqual(editor.head, line.start) }
+        for line in full[0...199].reversed() { editor.move(.up); XCTAssertEqual(editor.head, line.start) }
+        XCTAssertEqual(editor.lineCount, full.count)
+        XCTAssertEqual(editor.lineIndex(of: full[1234].start), 1234)
+        // Select All draws only what is near the screen, without its ends.
+        editor.selectAll()
+        XCTAssertEqual(editor.format, [])
+        editor.show(3_000_000..<3_700_000)
+        let pieces = editor.pieces(from: editor.selectionStart, to: editor.selectionEnd)
+        XCTAssertEqual(pieces.count, editor.displayList.lines.count)
+        if Core.laysOutRanges { XCTAssertFalse(pieces.contains { $0.hasStart || $0.hasEnd }) }
+    }
+
+    func testFormatOfASelectionBeyondTheWindow() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert(Array(repeating: "line", count: 300).joined(separator: "\n"))
+        editor.selectAll()
+        editor.toggle(.bold)
+        XCTAssertEqual(editor.format, [.bold])
+        editor.select(anchor: TextPosition(para: 290, byte: 0), head: TextPosition(para: 290, byte: 4))
+        editor.toggle(.bold)
+        editor.selectAll()
+        XCTAssertEqual(editor.format, [], "one plain word far below the window")
+    }
+
+    func testIncrementalTextMatchesTheCore() throws {
+        let editor = try open("long.docx")
+        func same(_ note: String) throws { XCTAssertEqual(editor.inputText as String, try text(editor).joined(separator: "\n"), note) }
+        editor.select(anchor: TextPosition(para: 500, byte: 3), head: TextPosition(para: 503, byte: 2))
+        editor.insert("é\n\n😀"); try same("replace")
+        editor.deleteBackward(); editor.deleteBackward(); try same("join")
+        editor.insert("\n"); try same("split")
+        XCTAssertTrue(editor.undo()); try same("undo")
+        XCTAssertTrue(editor.redo()); try same("redo")
+        editor.setMarked("にほ", selection: NSRange(location: 2, length: 0))
+        let at = editor.markedRange!.location
+        XCTAssertEqual(editor.inputText(in: NSRange(location: at - 1, length: 4)), editor.inputText.substring(with: NSRange(location: at - 1, length: 4)))
+    }
+
+    /// Contract: one nl_txn_delete_text for the whole range, each paragraph break counted as one byte.
+    func testDeletingAcrossParagraphsIsOneCall() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("añb\n\ncd\nefg")
+        editor.select(anchor: TextPosition(para: 3, byte: 1), head: TextPosition(para: 0, byte: 1))
+        let count = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "nightlife_FAKE_deletes")?.assumingMemoryBound(to: Int32.self)
+        let before = count?.pointee
+        editor.deleteBackward()
+        XCTAssertEqual(try text(editor), ["afg"])
+        XCTAssertEqual(editor.head, TextPosition(para: 0, byte: 1))
+        if let count, let before { XCTAssertEqual(count.pointee, before + 1) }
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(try text(editor), ["añb", "", "cd", "efg"], "one undo step")
+    }
+
+    /// Traps each core call of an edit in turn. Nothing may reach the core afterwards, frees included.
+    func testNothingIsSentAfterATrap() throws {
+        typealias Arm = @convention(c) (Int32) -> Void
+        typealias Count = @convention(c) () -> Int32
+        let global = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        guard let arm = dlsym(global, "nightlife_FAKE_trap_in").map({ unsafeBitCast($0, to: Arm.self) }),
+              let after = dlsym(global, "nightlife_FAKE_calls_after_trap").map({ unsafeBitCast($0, to: Count.self) })
+        else { throw XCTSkip("only the test double can trap on request") }
+        defer { arm(0) }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) // documents earlier tests left to close
+        var calls: Int32 = 0
+        while true {
+            calls += 1
+            arm(0)
+            let core = try Core()
+            var editor: EditorController? = try EditorController(document: core.newDocument())
+            var errors: [Error] = []
+            editor!.onError = { errors.append($0) }
+            arm(calls)
+            editor!.insert("a\nb")
+            _ = editor!.move(.left)
+            _ = try? core.openDocx(Data([1])) // fails, so the engine's message is read as well
+            _ = try? editor!.document.saveDocx()
+            if after() < 0 { break } // more calls than the edit makes
+            editor!.show(0..<100)
+            for _ in 0..<3 { _ = editor!.caretRect(TextPosition(para: 0, byte: 0)) }
+            editor = nil // closes the document, on the next turn of the main queue
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.002))
+            XCTAssertEqual(after(), 0, "call \(calls) trapped")
+            XCTAssertNotNil(core.trap)
+            for error in errors { guard case NightlifeError.trap = error else { XCTFail("\(error)"); continue } }
+        }
+        print("NOTE trapped at each of \(calls - 1) calls")
+        XCTAssertGreaterThan(calls, 20)
+    }
+
+    /// The engine's words, codes and element names are for the log and the technical details only.
+    func testMessagesAreForPeople() throws {
+        let internals = "damaged ZIP package: Error.Malformed"
+        for status in Int32(1)...12 {
+            let error = NightlifeError(status: status, message: internals)
+            for text in [error.errorDescription, error.failureReason, (error as NSError).localizedDescription] {
+                let text = try XCTUnwrap(text)
+                XCTAssertTrue(text.hasSuffix("."), text)
+                for word in ["Error", "Malformed", "ZIP", "engine", "status", "handle", "offset", "Word."] { XCTAssertFalse(text.contains(word), text) }
+            }
+        }
+        let table = try open("table.docx").report
+        XCTAssertEqual(table.contentNames, ["Tables"])
+        XCTAssertFalse(table.lossWarning.contains("w:"))
+    }
+
+    /// A soft break at the end of a paragraph opens an empty line, and the caret belongs there.
+    func testCaretAfterATrailingSoftBreak() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("abc\u{0B}")
+        let top = editor.caretRect(TextPosition(para: 0, byte: 0)).minY, end = editor.caretRect(editor.documentEnd).minY
+        print("NOTE trailing soft break: caret moves down \(end - top)")
+        XCTAssertEqual(editor.caretRect(TextPosition(para: 0, byte: 2)).minY, top)
     }
 
     func testFontsRegister() { XCTAssertEqual(FontBook.missing, []) }
@@ -355,6 +499,7 @@ final class KitTests: XCTestCase {
 
     /// Not a budget gate: prints the G1 cost of one keystroke in a long document.
     func testReportsKeystrokeCostInALongDocument() throws {
+        print("NOTE abi=\(String(Core.abiVersion, radix: 16)) ranges=\(Core.laysOutRanges)")
         let clock = ContinuousClock()
         var editor: EditorController!
         let opened = try clock.measure { editor = try open("long.docx") }

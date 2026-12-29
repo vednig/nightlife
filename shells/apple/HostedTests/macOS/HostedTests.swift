@@ -284,9 +284,20 @@ final class HostedTests: XCTestCase {
         XCTAssertTrue(document.isDocumentEdited)
     }
 
-    func testCorruptFileFailsWithTheEngineMessage() throws {
+    func testCorruptFileFailsWithAReadableMessage() throws {
         XCTAssertThrowsError(try open(fixture("corrupt.docx"))) { error in
-            print("CORRUPT", error.localizedDescription, (error as NSError).localizedFailureReason ?? "-")
+            let shown = [error.localizedDescription, (error as NSError).localizedFailureReason ?? "", (error as NSError).localizedRecoverySuggestion ?? ""]
+            print("CORRUPT", shown)
+            XCTAssertTrue(shown[0].contains("damaged"), "says what is wrong")
+            for text in shown { XCTAssertFalse(text.contains("ZIP") || text.contains("Error"), text) }
+            // The panel the app shows, as a sheet so that the test can go on.
+            do {
+                let document = try newDocument(), window = try window(document)
+                document.presentError(error, modalFor: window, delegate: nil, didPresent: nil, contextInfo: nil)
+                wait("error sheet") { window.attachedSheet != nil }
+                try snap("15-error", document)
+                window.endSheet(try XCTUnwrap(window.attachedSheet))
+            } catch { XCTFail("\(error)") }
         }
     }
 
@@ -406,6 +417,44 @@ final class HostedTests: XCTestCase {
         window.setContentSize(NSSize(width: 460, height: 600))
         wait("text re-wrapped") { document.editor.lineCount > wide }
         try snap("14-narrow", document)
+    }
+
+    /// With contract v1.2 only the lines near the screen are loaded.
+    func testLongDocumentScrolls() throws {
+        let document = try open(fixture("long.docx")), canvas = try canvas(document), editor = document.editor!
+        func inkInEachThird(_ note: String) throws {
+            let visible = canvas.visibleRect, image = try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in: visible))
+            canvas.cacheDisplay(in: visible, to: image)
+            let background = try XCTUnwrap(image.colorAt(x: image.pixelsWide / 2, y: 1)?.usingColorSpace(.sRGB))
+            for third in 0..<3 {
+                var ink = 0
+                for y in stride(from: third * image.pixelsHigh / 3, to: (third + 1) * image.pixelsHigh / 3, by: 3) {
+                    for x in stride(from: image.pixelsWide / 3, to: image.pixelsWide * 2 / 3, by: 2) {
+                        if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                           abs(color.brightnessComponent - background.brightnessComponent) > 0.4 { ink += 1 }
+                    }
+                }
+                XCTAssertGreaterThan(ink, 50, "\(note): third \(third) of the window is blank")
+            }
+            if Core.laysOutRanges { XCTAssertLessThan(editor.displayList.lines.count, 200, note) }
+        }
+        XCTAssertEqual(canvas.frame.height, CGFloat(editor.displayList.sheetHeight) / 1000 + 48, "scroll size")
+        // Text only, away from the gap between two pages.
+        let page = CGFloat(editor.displayList.page.h) / 1000
+        for index in [0, 3, 40] {
+            let height = canvas.visibleRect.height
+            canvas.scroll(NSPoint(x: 0, y: 24 + CGFloat(index) * page + 72))
+            pause(0.2)
+            if height < page - 150 { try inkInEachThird("page \(index)") }
+        }
+        try snap("16-long-document", document)
+        try press("down", .command)
+        try press("x")
+        XCTAssertTrue(canvas.visibleRect.contains(canvas.convert(canvas.window!.convertFromScreen(canvas.firstRect(forCharacterRange: canvas.selectedRange(), actualRange: nil)), from: nil).origin), "the caret is in view at the end")
+        try press("up", .command)
+        XCTAssertEqual(canvas.visibleRect.minY, 0, accuracy: 100)
+        try press("a", .command)
+        try snap("17-long-selection", document)
     }
 
     /// Prints, rather than asserts, the time from key event to finished drawing.

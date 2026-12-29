@@ -80,8 +80,8 @@ private final class SelectionRect: UITextSelectionRect {
     override var isVertical: Bool { false }
 }
 
-/// Word movement (Option-arrow, Option-delete) from the core's boundaries. The keyboard's own questions,
-/// such as which word to autocorrect, stay with the system.
+/// Characters and words as the core divides them, for double-tap, Option-arrow, Option-delete and the
+/// keyboard. Larger units, and anything during a composition, stay with the system.
 private final class Tokenizer: UITextInputStringTokenizer {
     private let editor: EditorController
 
@@ -90,14 +90,39 @@ private final class Tokenizer: UITextInputStringTokenizer {
         super.init(textInput: canvas)
     }
 
+    private func isOurs(_ granularity: UITextGranularity) -> Bool {
+        (granularity == .word || granularity == .character) && editor.marked == nil
+    }
+
+    private func isForward(_ direction: UITextDirection) -> Bool {
+        direction == .storage(.forward) || direction == .layout(.right) || direction == .layout(.down)
+    }
+
+    override func rangeEnclosingPosition(_ position: UITextPosition, with granularity: UITextGranularity, inDirection direction: UITextDirection) -> UITextRange? {
+        guard isOurs(granularity) else { return super.rangeEnclosingPosition(position, with: granularity, inDirection: direction) }
+        let p = editor.position(atInputOffset: (position as! Position).offset)
+        if granularity == .word { return editor.word(at: p, forward: isForward(direction)).map { Range(editor.range(from: $0.start, to: $0.end)) } }
+        let other = editor.destination(isForward(direction) ? .right : .left, from: p)
+        return other == p ? nil : Range(editor.range(from: min(p, other), to: max(p, other)))
+    }
+
+    override func isPosition(_ position: UITextPosition, atBoundary granularity: UITextGranularity, inDirection direction: UITextDirection) -> Bool {
+        guard isOurs(granularity) else { return super.isPosition(position, atBoundary: granularity, inDirection: direction) }
+        let p = editor.position(atInputOffset: (position as! Position).offset)
+        guard granularity == .word, let word = editor.word(at: p, forward: true) else { return true }
+        return word.start == p
+    }
+
+    override func isPosition(_ position: UITextPosition, withinTextUnit granularity: UITextGranularity, inDirection direction: UITextDirection) -> Bool {
+        guard isOurs(granularity) else { return super.isPosition(position, withinTextUnit: granularity, inDirection: direction) }
+        return rangeEnclosingPosition(position, with: granularity, inDirection: direction) != nil
+    }
+
     override func position(from position: UITextPosition, toBoundary granularity: UITextGranularity, inDirection direction: UITextDirection) -> UITextPosition? {
-        guard granularity == .word || granularity == .character, editor.marked == nil else {
-            return super.position(from: position, toBoundary: granularity, inDirection: direction)
-        }
-        let forward = direction == .storage(.forward) || direction == .layout(.right)
-        let from = editor.position(atInputOffset: (position as! Position).offset)
+        guard isOurs(granularity) else { return super.position(from: position, toBoundary: granularity, inDirection: direction) }
+        let p = editor.position(atInputOffset: (position as! Position).offset), forward = isForward(direction)
         let movement: EditorController.Movement = granularity == .word ? (forward ? .wordRight : .wordLeft) : (forward ? .right : .left)
-        return Position(editor.inputOffset(of: editor.destination(movement, from: from)))
+        return Position(editor.inputOffset(of: editor.destination(movement, from: p)))
     }
 }
 
@@ -135,6 +160,11 @@ final class MobileCanvas: UIView, UITextInput {
             self?.changed?()
             self?.setNeedsDisplay()
         }
+        // The system keeps the selection rectangles it was given, and those only reach a little off screen.
+        editor.onWindowChange = { [weak self] in
+            guard let self, editor.hasSelection else { return }
+            for case let display as UITextSelectionDisplayInteraction in interactions { display.setNeedsSelectionUpdate() }
+        }
         editor.onSelectionDidChange = { [weak self] in
             self?.tellKeyboard { $0.selectionDidChange($1) }
             self?.setNeedsDisplay()
@@ -168,16 +198,23 @@ final class MobileCanvas: UIView, UITextInput {
 
     // MARK: Layout and drawing
 
-    var renderer: PageRenderer {
-        PageRenderer(displayList: editor.displayList, theme: .current(
-            dark: traitCollection.userInterfaceStyle == .dark, highContrast: traitCollection.accessibilityContrast == .high))
+    var renderer: PageRenderer { PageRenderer(displayList: editor.displayList, theme: theme) }
+
+    private var theme: PageTheme {
+        .current(dark: traitCollection.userInterfaceStyle == .dark, highContrast: traitCollection.accessibilityContrast == .high)
+    }
+
+    /// Heights on the sheet, in milli-points.
+    private func heights(_ rect: CGRect) -> Range<Int> {
+        let from = max(0, rect.minY - sheetOrigin.y), to = max(from, rect.maxY - sheetOrigin.y)
+        return Int(from * 1000)..<Int(to * 1000) + 1
     }
 
     private func gutter(_ width: CGFloat) -> CGFloat { width < 500 ? 8 : 24 }
 
     func fit(width: CGFloat) -> CGSize {
         let gutter = gutter(width)
-        if width > 100 { editor.setLayoutWidth(Int(min(612, width - 2 * gutter).rounded(.down)) * 1000) }
+        if width > 100 { editor.setAvailableWidth(Int((width - 2 * gutter).rounded(.down)) * 1000) }
         return CGSize(width: width, height: renderer.sheetSize.height + 2 * gutter)
     }
 
@@ -190,7 +227,8 @@ final class MobileCanvas: UIView, UITextInput {
     }
 
     fileprivate func drawPage(_ rect: CGRect, in context: CGContext) {
-        let renderer = renderer, origin = sheetOrigin
+        let part = editor.part(covering: heights(rect))
+        let renderer = PageRenderer(displayList: part.displayList, theme: theme), origin = sheetOrigin
         context.setFillColor(renderer.theme.canvas)
         context.fill(rect)
         context.translateBy(x: origin.x, y: origin.y)
@@ -208,6 +246,7 @@ final class MobileCanvas: UIView, UITextInput {
     /// `visible` is in this view's coordinates.
     func showSurface(_ visible: CGRect) {
         if surface.superview == nil { insertSubview(surface, at: 0) }
+        editor.show(heights(visible))
         guard surface.frame != visible else { return }
         surface.frame = visible
         surface.setNeedsDisplay()
@@ -261,8 +300,7 @@ final class MobileCanvas: UIView, UITextInput {
     // MARK: UITextInput
 
     func text(in range: UITextRange) -> String? {
-        let clipped = NSIntersectionRange((range as! Range).range, NSRange(location: 0, length: editor.inputLength))
-        return editor.inputText.substring(with: clipped)
+        editor.inputText(in: (range as! Range).range)
     }
 
     func replace(_ range: UITextRange, withText text: String) {
@@ -343,16 +381,15 @@ final class MobileCanvas: UIView, UITextInput {
         return onPage(editor.caretRect(editor.position(atInputOffset: offset)))
     }
 
-    private func rects(_ range: UITextRange) -> [CGRect] {
+    private func pieces(_ range: UITextRange) -> [EditorController.SelectionPiece] {
         let range = (range as! Range).range
-        return editor.rects(from: editor.position(atInputOffset: range.location), to: editor.position(atInputOffset: NSMaxRange(range))).map(onPage)
+        return editor.pieces(from: editor.position(atInputOffset: range.location), to: editor.position(atInputOffset: NSMaxRange(range)))
     }
 
-    func firstRect(for range: UITextRange) -> CGRect { rects(range).first ?? caretRect(for: range.start) }
+    func firstRect(for range: UITextRange) -> CGRect { pieces(range).first.map { onPage($0.rect) } ?? caretRect(for: range.start) }
 
     func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
-        let all = rects(range)
-        return all.enumerated().map { SelectionRect($1, first: $0 == 0, last: $0 == all.count - 1) }
+        pieces(range).map { SelectionRect(onPage($0.rect), first: $0.hasStart, last: $0.hasEnd) }
     }
 
     func closestPosition(to point: CGPoint) -> UITextPosition? {

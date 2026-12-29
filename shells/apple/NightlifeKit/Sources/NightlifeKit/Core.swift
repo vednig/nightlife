@@ -1,5 +1,6 @@
 import CNightlifeCore
 import Foundation
+import os
 
 /// A failed bridge call. Built from the status code, or from the Blood trap record when the call
 /// trapped (a trapped export returns 0, so the status alone cannot be trusted).
@@ -46,20 +47,43 @@ public enum NightlifeError: Error, Equatable {
     }
 }
 
+/// What people see. The engine's own message is for developers and goes to the log instead.
 extension NightlifeError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .format: return "The document can’t be read."
-        case .unsupported: return "This kind of document isn’t supported."
-        case .trap: return "The document engine stopped while handling the request."
-        case .version: return "The document engine doesn’t match this version of the app."
-        default: return "The document engine reported a problem."
+        case .format: return "This document can’t be opened."
+        case .unsupported: return "This document isn’t supported."
+        case .invalidUTF8: return "This text can’t be added."
+        case .trap, .version, .internal: return "NightWord can’t continue."
+        default: return "That didn’t work."
         }
     }
 
-    public var failureReason: String? { message.isEmpty ? nil : message }
+    public var failureReason: String? {
+        switch self {
+        case .format: return "The file is damaged or isn’t a DOCX document."
+        case .unsupported: return "It may be password-protected, in an older format, or too large."
+        case .invalidUTF8: return "It contains characters that a document can’t hold."
+        case .trap, .internal: return "Something went wrong while working on the document. Quit NightWord and open it again. Changes since you last saved may be lost."
+        case .version: return "This copy of the app is incomplete. Install NightWord again."
+        default: return "Your document hasn’t been changed. Try again, or save a copy and reopen it."
+        }
+    }
 
-    public var recoverySuggestion: String? { failureReason }
+    /// The status or trap number and the engine's message, for the log.
+    var logged: Self {
+        log.error("\(String(describing: self).prefix { $0 != "(" }, privacy: .public): \(self.message, privacy: .private)")
+        return self
+    }
+}
+
+private let log = Logger(subsystem: "org.nightlife.nightword", category: "engine")
+
+/// Reads one of the engine's JSON payloads. A payload the app can't read is an engine fault, not the user's.
+func decodePayload<T: Decodable>(_ type: T.Type, from json: Data) throws -> T {
+    do { return try JSONDecoder().decode(type, from: json) } catch {
+        throw NightlifeError.internal("unreadable \(type): \(error)").logged
+    }
 }
 
 /// One bridge context. The contract is single-threaded per context, so the wrapper is confined to
@@ -70,21 +94,29 @@ public final class Core {
     public static let clientMinor: UInt32 = 1
 
     let ctx: UInt64
+    /// Set by the first trap. The context is lost then, so nothing more is sent to the core, frees included.
+    public private(set) var trap: NightlifeError?
 
     /// False when built against the fallback transcription of the contract (see shim.h).
     public static let usesNormativeHeader = NL_APPLE_NORMATIVE_HEADER == 1
-    public static var abiVersion: UInt32 { nl_abi_version() }
+    /// Read once, before anything can trap; 0, which no core reports, if this call itself trapped.
+    public static let abiVersion: UInt32 = {
+        let version = nl_abi_version()
+        return blood_last_trap_code() == 0 ? version : 0
+    }()
+    /// Contract v1.2: the core can lay out part of a document.
+    public static let laysOutRanges = abiVersion >> 16 == 1 && abiVersion & 0xffff >= 2
 
     public init() throws {
         var handle: UInt64 = 0
         let status = nl_ctx_new(Self.clientMajor, Self.clientMinor, &handle)
         let trap = blood_last_trap_code()
-        if trap != 0 { throw NightlifeError.trap(code: trap, message: Self.trapMessage()) }
+        if trap != 0 { throw NightlifeError.trap(code: trap, message: Self.trapMessage()).logged }
         guard status == 0 else {
             throw NightlifeError(
                 status: status,
                 message: "The engine reports ABI \(Self.abiVersion >> 16).\(Self.abiVersion & 0xffff); "
-                    + "the app needs \(Self.clientMajor).\(Self.clientMinor).")
+                    + "the app needs \(Self.clientMajor).\(Self.clientMinor).").logged
         }
         ctx = handle
     }
@@ -93,20 +125,32 @@ public final class Core {
     /// tests call this to check handle hygiene.
     public func shutdown() throws { try check { nl_ctx_free(ctx) } }
 
-    // MARK: The checked helper — every bridge call in the app goes through here.
+    // MARK: The checked helpers. Every call that uses a context goes through `call`.
+
+    /// Makes one call and looks for a trap before anything else can run on this thread; the trap record is
+    /// per thread, and the main actor keeps every call on the one that made the context.
+    private func call(_ body: () -> Int32) throws -> Int32 {
+        if let trap { throw trap }
+        let status = body()
+        let code = blood_last_trap_code()
+        guard code == 0 else {
+            let error = NightlifeError.trap(code: code, message: Self.trapMessage()).logged
+            trap = error
+            throw error
+        }
+        return status
+    }
 
     func check(_ body: () -> Int32) throws {
-        let status = body()
-        let trap = blood_last_trap_code()
-        if trap != 0 { throw NightlifeError.trap(code: trap, message: Self.trapMessage()) }
-        guard status == 0 else { throw NightlifeError(status: status, message: lastError()) }
+        let status = try call(body)
+        guard status == 0 else { throw NightlifeError(status: status, message: try lastError()).logged }
     }
 
     func bytes(_ body: (UnsafeMutablePointer<UInt64>) -> Int32) throws -> Data {
         var buffer: UInt64 = 0
         try check { body(&buffer) }
         let handle = buffer
-        defer { try? check { nl_buf_free(ctx, handle) } }
+        defer { _ = try? call { nl_buf_free(ctx, handle) } }
         var length: UInt64 = 0
         try check { nl_buf_len(ctx, handle, &length) }
         guard length > 0 else { return Data() }
@@ -127,15 +171,17 @@ public final class Core {
         blood_last_trap_msg().map { String(cString: $0) } ?? ""
     }
 
-    /// Reads the context's message without going through `check`, which would recurse on failure.
-    private func lastError() -> String {
+    /// The context's message for the last failure. Uses `call`, because `check` would come back here; it
+    /// throws only if reading the message traps.
+    private func lastError() throws -> String {
         var buffer: UInt64 = 0
-        guard nl_ctx_last_error(ctx, &buffer) == 0, blood_last_trap_code() == 0, buffer != 0 else { return "" }
-        defer { _ = nl_buf_free(ctx, buffer) }
+        guard try call({ nl_ctx_last_error(ctx, &buffer) }) == 0, buffer != 0 else { return "" }
+        let handle = buffer
+        defer { _ = try? call { nl_buf_free(ctx, handle) } }
         var length: UInt64 = 0
-        guard nl_buf_len(ctx, buffer, &length) == 0, length > 0 else { return "" }
+        guard try call({ nl_buf_len(ctx, handle, &length) }) == 0, length > 0 else { return "" }
         var raw = [UInt8](repeating: 0, count: Int(length))
-        guard nl_buf_copy(ctx, buffer, &raw, raw.count) == 0 else { return "" }
+        guard try call({ nl_buf_copy(ctx, handle, &raw, raw.count) }) == 0 else { return "" }
         return String(decoding: raw, as: UTF8.self)
     }
 
@@ -178,7 +224,7 @@ public final class Document {
         // The last reference can go away on any thread; the handle must be freed on the context's.
         guard !isClosed else { return }
         let core = core, handle = handle
-        DispatchQueue.main.async { MainActor.assumeIsolated { _ = nl_doc_close(core.ctx, handle) } }
+        DispatchQueue.main.async { MainActor.assumeIsolated { try? core.check { nl_doc_close(core.ctx, handle) } } }
     }
 
     public func close() throws {
@@ -227,6 +273,13 @@ public final class Document {
 
     public func layout(widthMilliPoints: Int) throws -> DisplayList {
         try DisplayList(json: core.bytes { nl_doc_layout(core.ctx, handle, UInt32(widthMilliPoints), $0) })
+    }
+
+    /// Only the lines and blocks that touch `y`. Needs `Core.laysOutRanges`.
+    public func layout(widthMilliPoints: Int, y: Range<Int>) throws -> DisplayList {
+        try DisplayList(json: core.bytes {
+            nl_doc_layout_range(core.ctx, handle, UInt32(widthMilliPoints), UInt64(y.lowerBound), UInt64(y.upperBound), $0)
+        })
     }
 
     public func undo() throws -> Bool {

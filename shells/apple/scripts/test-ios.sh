@@ -12,7 +12,7 @@ mkdir -p "$out"
 xcrun simctl install "$device" "$app" || exit 1
 documents="$(xcrun simctl get_app_container "$device" $id data)/Documents"
 mkdir -p "$documents"
-cp UITests/Fixtures/{sample,table,corrupt}.docx "$documents/"
+cp UITests/Fixtures/{sample,table,corrupt,long}.docx "$documents/"
 only=(); for test in "$@"; do only+=("-only-testing:NightWordMobileUITests/$test"); done
 result="build/ios-$config-$$.xcresult"; rm -rf "$result"
 xcodebuild test-without-building -project NightWord.xcodeproj -scheme NightWordMobile -configuration "$config" \

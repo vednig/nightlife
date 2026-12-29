@@ -9,8 +9,18 @@ public struct TextPosition: Hashable, Comparable, Sendable {
     public static func < (a: Self, b: Self) -> Bool { (a.para, a.byte) < (b.para, b.byte) }
 }
 
+/// The part of a document's layout that touches the range `y` of the sheet, in milli-points.
+public struct LayoutPart {
+    /// From 0 when the part has the first line, up to `Int.max` when it has the last.
+    let y: Range<Int>
+    public let displayList: DisplayList
+    var lines: [DisplayList.Line] { displayList.lines }
+    var hasStart: Bool { y.lowerBound == 0 }
+    var hasEnd: Bool { y.upperBound == .max }
+}
+
 /// Interaction state for one open document: selection, IME composition, and read caches of what the
-/// core returned (display list, paragraph text). It holds no document model. Every edit is a bridge
+/// core returned (paragraph text, and the layout around the viewport). It holds no document model. Every edit is a bridge
 /// transaction followed by re-reading the core.
 @MainActor
 public final class EditorController: ObservableObject {
@@ -20,7 +30,8 @@ public final class EditorController: ObservableObject {
     // Published values drive the SwiftUI chrome. The canvas is told about everything else through the
     // callbacks below, so typing does not re-evaluate the ribbon and layout can run during a view update.
     public let document: Document
-    public private(set) var displayList: DisplayList
+    /// The layout around the viewport. The rest is asked for only when something needs it.
+    private var window: LayoutPart
     public private(set) var anchor = TextPosition(para: 0, byte: 0)
     public private(set) var head = TextPosition(para: 0, byte: 0)
     @Published public private(set) var format: TextFormat = []
@@ -37,6 +48,8 @@ public final class EditorController: ObservableObject {
     public var onTextDidChange: (() -> Void)?
     public var onSelectionWillChange: (() -> Void)?
     public var onSelectionDidChange: (() -> Void)?
+    /// Scrolling brought in another part of the layout.
+    public var onWindowChange: (() -> Void)?
 
     public struct Marked: Equatable {
         public var text: String
@@ -44,50 +57,146 @@ public final class EditorController: ObservableObject {
         public var selection: NSRange
     }
 
-    private var width: Int
+    /// Page width given to the core; 0 is the document's own.
+    private var width = 0
+    private let naturalWidth: Int
+    private var visible: Range<Int>
+    /// The last part read outside the window, until the next edit.
+    private var aside: LayoutPart?
+    private var whole: DisplayList?
     private var goalX: Int?
     /// Format chosen with a collapsed caret, applied to the next typed text.
     private var pendingFormat: TextFormat?
     private var paragraphs: [String] = []
+    private var lengths: [Int] = [] // UTF-16
     private var starts: [Int] = []
-    private var plain: NSString = ""
+    private var length = 0
 
-    public init(document: Document, widthMilliPoints: Int = 612_000) throws {
+    public init(document: Document) throws {
         self.document = document
-        width = widthMilliPoints
-        displayList = try document.layout(widthMilliPoints: widthMilliPoints)
+        // Until a view says otherwise, one screenful at the top.
+        visible = 0..<1_000_000
+        window = try Self.read(document, width: 0, y: 0..<2_000_000)
+        naturalWidth = window.displayList.page.w
         report = try document.fidelityReport()
-        try reloadText()
+        try updateText(.unknown)
         format = formatAtSelection()
     }
 
     // MARK: Reading the core
 
-    private func reloadText() throws {
-        paragraphs = try (0..<document.paragraphCount()).map { try document.paragraphText($0) }
-        if paragraphs.isEmpty { paragraphs = [""] }
+    /// What an edit did to the paragraphs: `old` of them, from `first`, became `new`.
+    private enum TextChange { case none, unknown, paragraphs(first: Int, old: Int, new: Int) }
+
+    private func updateText(_ change: TextChange) throws {
+        switch change {
+        case .none: return
+        case .unknown:
+            paragraphs = try (0..<document.paragraphCount()).map { try document.paragraphText($0) }
+            if paragraphs.isEmpty { paragraphs = [""] }
+            lengths = paragraphs.map(\.utf16.count)
+        case .paragraphs(let first, let old, let new):
+            let count = try document.paragraphCount()
+            guard count == paragraphs.count - old + new else { return try updateText(.unknown) }
+            let fresh = try (first..<first + new).map { try document.paragraphText($0) }
+            paragraphs.replaceSubrange(first..<first + old, with: fresh)
+            lengths.replaceSubrange(first..<first + old, with: fresh.map(\.utf16.count))
+        }
         starts.removeAll(keepingCapacity: true)
         var offset = 0
-        for text in paragraphs {
+        for length in lengths {
             starts.append(offset)
-            offset += text.utf16.count + 1
+            offset += length + 1
         }
-        plain = paragraphs.joined(separator: "\n") as NSString
+        length = offset - 1
     }
 
-    public func setLayoutWidth(_ milliPoints: Int) {
-        guard milliPoints != width, milliPoints > 0 else { return }
-        do {
-            displayList = try document.layout(widthMilliPoints: milliPoints)
-            width = milliPoints
-        } catch { onError?(error) }
-    }
-
-    private func refresh() throws {
-        displayList = try document.layout(widthMilliPoints: width)
-        try reloadText()
+    private func refresh(_ change: TextChange) throws {
+        aside = nil
+        whole = nil
+        window = try read(windowRange)
+        try updateText(change)
         let latest = try document.fidelityReport()
         if latest != report { report = latest }
+    }
+
+    private var toldOfTrap = false
+
+    /// After a trap every read fails, and drawing would report it again for each frame.
+    private func readFailed(_ error: Error) {
+        guard document.core.trap != nil else { onError?(error); return }
+        if !toldOfTrap { toldOfTrap = true; onError?(error) }
+    }
+
+    // MARK: The layout window
+
+    public var displayList: DisplayList { window.displayList }
+
+    private static func read(_ document: Document, width: Int, y: Range<Int>) throws -> LayoutPart {
+        guard Core.laysOutRanges else {
+            return LayoutPart(y: 0..<Int.max, displayList: try document.layout(widthMilliPoints: width))
+        }
+        let from = max(0, y.lowerBound), list = try document.layout(widthMilliPoints: width, y: from..<max(from, y.upperBound))
+        return LayoutPart(y: from..<(y.upperBound >= list.sheetHeight ? Int.max : max(from, y.upperBound)), displayList: list)
+    }
+
+    private func read(_ y: Range<Int>) throws -> LayoutPart { try Self.read(document, width: width, y: y) }
+
+    /// The viewport plus half of one above and below.
+    private var windowRange: Range<Int> { max(0, visible.lowerBound - visible.count / 2)..<visible.upperBound + visible.count / 2 }
+
+    /// The views call this with the part of the sheet on screen, before they draw it.
+    public func show(_ y: Range<Int>) {
+        let end = window.displayList.sheetHeight
+        let from = min(max(0, y.lowerBound), end - 1)
+        visible = from..<max(from + 1, min(y.upperBound, end))
+        guard !Self.holds(window, visible) else { return }
+        do {
+            window = try read(windowRange)
+            onWindowChange?()
+        } catch { readFailed(error) }
+    }
+
+    private static func holds(_ part: LayoutPart, _ y: Range<Int>) -> Bool {
+        part.y.lowerBound <= y.lowerBound && y.upperBound <= part.y.upperBound
+    }
+
+    /// Layout for drawing `y`, which is usually but not always in the window.
+    public func part(covering y: Range<Int>) -> LayoutPart {
+        if Self.holds(window, y) { return window }
+        if let aside, Self.holds(aside, y) { return aside }
+        return keep(y) ?? window
+    }
+
+    /// Reads a part outside the window and remembers it.
+    private func keep(_ y: Range<Int>) -> LayoutPart? {
+        do {
+            let part = try read(y)
+            aside = part
+            return part
+        } catch {
+            readFailed(error)
+            return nil
+        }
+    }
+
+    /// Pages break where text would reach the margin, so lines are at most about this far apart.
+    private var reach: Int { max(visible.count, displayList.page.h / 2) }
+
+    /// `available` is the room for the page. It gets its own width if that fits; if not, lines re-break.
+    public func setAvailableWidth(_ available: Int) {
+        let next = available >= naturalWidth ? 0 : available
+        guard next != width, available > 0 else { return }
+        let previous = width
+        width = next
+        do {
+            window = try read(windowRange)
+            aside = nil
+            whole = nil
+        } catch {
+            width = previous
+            readFailed(error)
+        }
     }
 
     // MARK: Selection
@@ -136,12 +245,18 @@ public final class EditorController: ObservableObject {
         let start = selectionStart, end = selectionEnd
         if start == end {
             // Typing continues the run that ends at the caret, or the one that starts the paragraph.
-            let runs = lines(of: start.para).flatMap(\.runs)
-            return (runs.last { $0.byteStart < start.byte && start.byte <= $0.byteEnd } ?? runs.first)?.format ?? []
+            guard let place = place(of: start) else { return [] }
+            let runs = place.line.runs
+            if let run = runs.last(where: { $0.byteStart < start.byte && start.byte <= $0.byteEnd }) { return run.format }
+            if start.byte > 0, let last = neighbour(of: place, forward: false)?.line.runs.last { return last.format }
+            return runs.first?.format ?? []
         }
         var common: TextFormat = [.bold, .italic, .underline]
         var any = false
-        for line in lineRange(from: start.para, through: end.para) {
+        var next = place(of: start)
+        // Stops as soon as no attribute is common to all, so a long selection is rarely read to its end.
+        while let place = next, place.line.start < end, !(any && common.isEmpty) {
+            let line = place.line
             for run in line.runs where !run.text.isEmpty {
                 let runStart = TextPosition(para: line.para, byte: run.byteStart)
                 let runEnd = TextPosition(para: line.para, byte: run.byteEnd)
@@ -149,31 +264,100 @@ public final class EditorController: ObservableObject {
                 common.formIntersection(run.format)
                 any = true
             }
+            next = neighbour(of: place, forward: true)
         }
         return any ? common : []
     }
 
     // MARK: Geometry (display list only)
 
-    private func firstLineIndex(of para: Int) -> Int {
-        var low = 0, high = displayList.lines.count
+    /// One line of the layout, wherever in the document it is.
+    private struct Place {
+        let part: LayoutPart
+        let index: Int
+        var line: DisplayList.Line { part.lines[index] }
+    }
+
+    private enum Hit { case before, at(Int), after }
+
+    /// The line in `part` that shows `p`. At a soft wrap the later line wins, so the last line of a part
+    /// only counts for positions before its end.
+    private static func find(_ p: TextPosition, in part: LayoutPart) -> Hit {
+        let lines = part.lines
+        var low = 0, high = lines.count
         while low < high {
             let mid = (low + high) / 2
-            if displayList.lines[mid].para < para { low = mid + 1 } else { high = mid }
+            if lines[mid].start <= p { low = mid + 1 } else { high = mid }
         }
-        return low
+        if low == 0 { return part.hasStart && !lines.isEmpty ? .at(0) : .before }
+        if low == lines.count, !part.hasEnd, p >= TextPosition(para: lines[low - 1].para, byte: lines[low - 1].byteEnd) { return .after }
+        return .at(low - 1)
     }
 
-    private func lineRange(from first: Int, through last: Int) -> ArraySlice<DisplayList.Line> {
-        displayList.lines[firstLineIndex(of: first)..<firstLineIndex(of: last + 1)]
+    private func place(of p: TextPosition) -> Place? {
+        for part in [window, aside].compactMap({ $0 }) {
+            if case .at(let index) = Self.find(p, in: part) { return Place(part: part, index: index) }
+        }
+        // The core maps heights to text but not text to heights, so start from how far into the text
+        // `p` is and close in on it.
+        let total = displayList.sheetHeight
+        var low = 0, high = total, reach = reach, step = reach / 2, nearest: LayoutPart?
+        var y = Int(Double(total) * Double(starts[p.para]) / Double(max(1, length)))
+        for _ in 0..<64 {
+            guard let part = keep(y - reach / 2..<y + reach / 2) else { return nil }
+            guard let first = part.lines.first, let last = part.lines.last else {
+                if part.hasStart, part.hasEnd { return nil }
+                reach *= 2
+                continue
+            }
+            nearest = part
+            switch Self.find(p, in: part) {
+            case .at(let index): return Place(part: part, index: index)
+            case .before:
+                high = first.y
+                y = high - step > low ? high - step : (low + high) / 2
+            case .after:
+                low = last.y
+                y = low + step < high ? low + step : (low + high) / 2
+            }
+            step *= 2
+        }
+        return nearest.map { Place(part: $0, index: $0.lines[0].start > p ? 0 : $0.lines.count - 1) }
     }
 
-    private func lines(of para: Int) -> ArraySlice<DisplayList.Line> { lineRange(from: para, through: para) }
+    private func neighbour(of place: Place, forward: Bool) -> Place? {
+        let index = place.index + (forward ? 1 : -1)
+        if place.part.lines.indices.contains(index) { return Place(part: place.part, index: index) }
+        if forward ? place.part.hasEnd : place.part.hasStart { return nil }
+        let line = place.line
+        var reach = reach
+        while let part = keep(forward ? line.y..<line.y + line.h + reach : max(0, line.y - reach)..<line.y + line.h) {
+            if let found = forward ? part.lines.firstIndex(where: { $0.start > line.start }) : part.lines.lastIndex(where: { $0.start < line.start }) {
+                return Place(part: part, index: found)
+            }
+            if forward ? part.hasEnd : part.hasStart { return nil }
+            reach *= 2
+        }
+        return nil
+    }
 
-    /// Index in the display list of the line that shows `p`. At a soft wrap the later line wins.
-    public func lineIndex(of p: TextPosition) -> Int {
-        let range = lines(of: p.para)
-        return range.lastIndex { $0.byteStart <= p.byte } ?? min(range.startIndex, max(0, displayList.lines.count - 1))
+    /// The line at a height, or the nearest one below it.
+    private func place(atHeight height: Int) -> Place? {
+        let y = min(max(0, height), displayList.sheetHeight - 1)
+        var part = [window, aside].compactMap { $0 }.first { $0.y.contains(y) && !$0.lines.isEmpty }
+        var reach = reach
+        while part == nil {
+            guard let next = keep(y - reach / 2..<y + reach / 2) else { return nil }
+            if !next.lines.isEmpty { part = next } else if next.hasStart, next.hasEnd { return nil }
+            reach *= 2
+        }
+        guard let part else { return nil }
+        var low = 0, high = part.lines.count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            if part.lines[mid].y + part.lines[mid].h <= y { low = mid + 1 } else { high = mid }
+        }
+        return Place(part: part, index: low)
     }
 
     private func stops(_ line: DisplayList.Line) -> [(byte: Int, x: Int)] {
@@ -187,53 +371,69 @@ public final class EditorController: ObservableObject {
 
     /// Caret rectangle in points, sheet coordinates.
     public func caretRect(_ p: TextPosition) -> CGRect {
-        guard !displayList.lines.isEmpty else {
+        guard let line = place(of: p)?.line else {
             let m = CGFloat(displayList.page.margin) / 1000
             return CGRect(x: m, y: m, width: 2, height: 14)
         }
-        let line = displayList.lines[lineIndex(of: p)]
         return CGRect(x: CGFloat(x(of: p, in: line)) / 1000, y: CGFloat(line.y) / 1000, width: 2, height: CGFloat(line.h) / 1000)
     }
 
-    /// One rectangle per line covered by the range, in points. `endsHere` marks the last.
-    public func rects(from start: TextPosition, to end: TextPosition) -> [CGRect] {
-        guard start < end else { return [] }
-        let first = lineIndex(of: start), last = lineIndex(of: end)
+    public struct SelectionPiece { public let rect: CGRect, hasStart: Bool, hasEnd: Bool }
+
+    /// One rectangle, in points, for each line of `part` that the range covers.
+    public func pieces(from start: TextPosition, to end: TextPosition, in part: LayoutPart) -> [SelectionPiece] {
+        guard start < end, !part.lines.isEmpty else { return [] }
+        var first = 0, last = part.lines.count - 1, hasStart = false, hasEnd = false
+        switch Self.find(start, in: part) {
+        case .before: break
+        case .at(let index): (first, hasStart) = (index, true)
+        case .after: return []
+        }
+        switch Self.find(end, in: part) {
+        case .before: return []
+        case .at(let index): (last, hasEnd) = (index, true)
+        case .after: break
+        }
+        guard first <= last else { return [] }
         return (first...last).compactMap { index in
-            let line = displayList.lines[index]
-            let left = index == first ? x(of: start, in: line) : (stops(line).first?.x ?? 0)
-            var right = index == last ? x(of: end, in: line) : (stops(line).last?.x ?? 0)
+            let line = part.lines[index], ends = hasEnd && index == last, starts = hasStart && index == first
+            let left = starts ? x(of: start, in: line) : (stops(line).first?.x ?? 0)
+            var right = ends ? x(of: end, in: line) : (stops(line).last?.x ?? 0)
             // Show that a paragraph break is part of the selection.
-            if index != last, displayList.lines[index + 1].para != line.para { right += 4000 }
+            if !ends, line.byteEnd >= paragraphs[line.para].utf8.count { right += 4000 }
             guard right > left else { return nil }
-            return CGRect(x: CGFloat(left) / 1000, y: CGFloat(line.y) / 1000,
-                          width: CGFloat(right - left) / 1000, height: CGFloat(line.h) / 1000)
+            return SelectionPiece(rect: CGRect(x: CGFloat(left) / 1000, y: CGFloat(line.y) / 1000,
+                                               width: CGFloat(right - left) / 1000, height: CGFloat(line.h) / 1000),
+                                  hasStart: starts, hasEnd: ends)
         }
     }
 
-    public var selectionRects: [CGRect] { rects(from: selectionStart, to: selectionEnd) }
+    public func selectionRects(in part: LayoutPart) -> [CGRect] { pieces(from: selectionStart, to: selectionEnd, in: part).map(\.rect) }
+
+    /// The parts of a range near the viewport or, if none are, near where it starts.
+    public func pieces(from start: TextPosition, to end: TextPosition) -> [SelectionPiece] {
+        let near = pieces(from: start, to: end, in: window)
+        return near.isEmpty ? place(of: start).map { pieces(from: start, to: end, in: $0.part) } ?? [] : near
+    }
 
     /// Maps a point in sheet coordinates (points) to the nearest caret stop.
     public func position(at point: CGPoint) -> TextPosition {
-        let lines = displayList.lines
-        guard !lines.isEmpty else { return TextPosition(para: 0, byte: 0) }
-        let y = Int(point.y * 1000)
-        var low = 0, high = lines.count - 1
-        while low < high {
-            let mid = (low + high) / 2
-            if lines[mid].y + lines[mid].h <= y { low = mid + 1 } else { high = mid }
-        }
-        return nearestStop(lineIndex: low, x: Int(point.x * 1000))
+        guard let place = place(atHeight: milliPoints(point.y)) else { return TextPosition(para: 0, byte: 0) }
+        return nearestStop(place, x: milliPoints(point.x))
     }
 
-    private func nearestStop(lineIndex: Int, x: Int) -> TextPosition {
-        let line = displayList.lines[lineIndex]
-        var candidates = stops(line)
-        // The end of a soft-wrapped line is the same position as the start of the next one, where
-        // the caret would be drawn. Keep the caret on the line the user pointed at.
-        if candidates.count > 1, lineIndex + 1 < displayList.lines.count, displayList.lines[lineIndex + 1].para == line.para {
-            candidates.removeLast()
-        }
+    private func milliPoints(_ points: CGFloat) -> Int { Int(min(max(points, -1e9), 1e9) * 1000) }
+
+    /// Caret stops of a line. The end of a soft-wrapped line is the same position as the start of the
+    /// next, where the caret would be drawn, so it is left out to keep the caret on this line.
+    private func ownStops(_ line: DisplayList.Line) -> [(byte: Int, x: Int)] {
+        let all = stops(line)
+        let continues = line.byteEnd < paragraphs[line.para].utf8.count || line.softBreakAfter == true
+        return continues && all.count > 1 ? all.dropLast() : all
+    }
+
+    private func nearestStop(_ place: Place, x: Int) -> TextPosition {
+        let line = place.line, candidates = ownStops(line)
         let best = candidates.min { abs($0.x - x) < abs($1.x - x) }!
         let position = TextPosition(para: line.para, byte: best.byte)
         guard position.byte > 0, position.byte < paragraphs[line.para].utf8.count else { return position }
@@ -263,21 +463,20 @@ public final class EditorController: ObservableObject {
         switch movement {
         case .left: return boundary(.grapheme, from: p, forward: false)
         case .right: return boundary(.grapheme, from: p, forward: true)
-        case .wordLeft, .wordRight: return wordEdge(from: p, forward: movement == .wordRight)
+        case .wordLeft, .wordRight: return boundary(.word, from: p, forward: movement == .wordRight)
         case .documentStart: return TextPosition(para: 0, byte: 0)
         case .documentEnd: return documentEnd
         case .lineStart, .lineEnd:
-            guard !displayList.lines.isEmpty else { return p }
-            return nearestStop(lineIndex: lineIndex(of: p), x: movement == .lineStart ? Int.min / 2 : Int.max / 2)
+            guard let place = place(of: p) else { return p }
+            return nearestStop(place, x: movement == .lineStart ? Int.min / 2 : Int.max / 2)
         case .up, .down:
-            guard !displayList.lines.isEmpty else { return p }
-            let current = lineIndex(of: p)
-            let goal = goalX ?? x(of: p, in: displayList.lines[current])
+            guard let place = place(of: p) else { return p }
+            let goal = goalX ?? x(of: p, in: place.line)
             goalX = goal
-            let target = current + (movement == .up ? -1 : 1)
-            if target < 0 { return TextPosition(para: 0, byte: 0) }
-            if target >= displayList.lines.count { return documentEnd }
-            return nearestStop(lineIndex: target, x: goal)
+            guard let next = neighbour(of: place, forward: movement == .down) else {
+                return movement == .up ? TextPosition(para: 0, byte: 0) : documentEnd
+            }
+            return nearestStop(next, x: goal)
         }
     }
 
@@ -291,39 +490,32 @@ public final class EditorController: ObservableObject {
         do {
             return TextPosition(para: p.para, byte: try document.boundary(kind, paragraph: p.para, byteOffset: p.byte, forward: forward))
         } catch {
-            onError?(error)
+            readFailed(error)
             return p
         }
     }
 
-    /// Moves over spaces and punctuation to the far edge of a word, as Option-arrow does elsewhere.
-    private func wordEdge(from p: TextPosition, forward: Bool) -> TextPosition {
-        var position = p
-        while true {
-            let next = boundary(.word, from: position, forward: forward)
-            if next == position || isWord(from: min(position, next), to: max(position, next)) { return next }
-            position = next
-        }
-    }
-
-    /// Whether the text between two of the core's word boundaries is a word, not spaces or punctuation.
-    private func isWord(from start: TextPosition, to end: TextPosition) -> Bool {
-        guard start.para == end.para else { return false }
-        return plain.substring(with: range(from: start, to: end)).unicodeScalars
-            .contains { $0.properties.isAlphabetic || $0.properties.numericType != nil }
+    /// The span between two of the core's word boundaries that starts, ends or contains `p`. It can be
+    /// spaces or punctuation: only the core may say what a word is.
+    public func word(at p: TextPosition, forward: Bool) -> (start: TextPosition, end: TextPosition)? {
+        guard p.byte != (forward ? paragraphs[p.para].utf8.count : 0) else { return nil }
+        let edge = boundary(.word, from: p, forward: forward)
+        let other = boundary(.word, from: edge, forward: !forward)
+        return forward ? (other, edge) : (edge, other)
     }
 
     public func selectWord(at p: TextPosition) {
-        let atEnd = p.byte == paragraphs[p.para].utf8.count
-        let end = atEnd ? p : boundary(.word, from: p, forward: true)
-        guard end.byte > 0 else { return select(anchor: p, head: p) }
-        let start = boundary(.word, from: end, forward: false)
-        // Between a word and a space, take the word.
-        if start == p, p.byte > 0, !isWord(from: start, to: end) {
-            let before = boundary(.word, from: p, forward: false)
-            if isWord(from: before, to: p) { return select(anchor: before, head: p) }
-        }
-        select(anchor: start, head: end)
+        guard let word = word(at: p, forward: true) ?? word(at: p, forward: false) else { return select(anchor: p, head: p) }
+        select(anchor: word.start, head: word.end)
+    }
+
+    /// Selects the word under a point: the one with the character there, not the nearest caret stop,
+    /// which for the right half of a word's last letter already belongs to the space after it.
+    public func selectWord(at point: CGPoint) {
+        guard let line = place(atHeight: milliPoints(point.y))?.line else { return }
+        let characters = stops(line).dropLast(), x = milliPoints(point.x)
+        let byte = (characters.last { $0.x <= x } ?? characters.first)?.byte ?? line.byteStart
+        selectWord(at: TextPosition(para: line.para, byte: byte))
     }
 
     /// UTF-16 range of the character at `offset`; a composition, which the core hasn't seen, is one unit.
@@ -349,7 +541,7 @@ public final class EditorController: ObservableObject {
     }
 
     private func committedPosition(at offset: Int) -> TextPosition {
-        let offset = max(0, min(offset, plain.length))
+        let offset = max(0, min(offset, length))
         var low = 0, high = starts.count - 1
         while low < high {
             let mid = (low + high + 1) / 2
@@ -363,12 +555,28 @@ public final class EditorController: ObservableObject {
     private var markedLength: Int { marked?.text.utf16.count ?? 0 }
 
     /// Document text as an input method sees it: committed text with the composition spliced in.
-    public var inputText: NSString {
-        guard let marked else { return plain }
-        return plain.replacingCharacters(in: NSRange(location: committedOffset(of: head), length: 0), with: marked.text) as NSString
+    public var inputText: NSString { inputText(in: NSRange(location: 0, length: inputLength)) as NSString }
+
+    public func inputText(in range: NSRange) -> String {
+        let range = NSIntersectionRange(range, NSRange(location: 0, length: inputLength))
+        guard let marked, let composition = markedRange else { return committedText(in: range) }
+        let before = NSRange(location: range.location, length: max(0, min(NSMaxRange(range), composition.location) - range.location))
+        let inside = NSIntersectionRange(range, composition)
+        let from = max(range.location, NSMaxRange(composition))
+        let after = NSRange(location: from - composition.length, length: max(0, NSMaxRange(range) - from))
+        return committedText(in: before)
+            + (inside.length == 0 ? "" : (marked.text as NSString).substring(with: NSRange(location: inside.location - composition.location, length: inside.length)))
+            + committedText(in: after)
     }
 
-    public var inputLength: Int { plain.length + markedLength }
+    private func committedText(in range: NSRange) -> String {
+        guard range.length > 0 else { return "" }
+        let first = committedPosition(at: range.location).para, last = committedPosition(at: NSMaxRange(range)).para
+        let text = paragraphs[first...last].joined(separator: "\n") as NSString
+        return text.substring(with: NSRange(location: range.location - starts[first], length: range.length))
+    }
+
+    public var inputLength: Int { length + markedLength }
 
     public var markedRange: NSRange? {
         marked.map { NSRange(location: committedOffset(of: head), length: $0.text.utf16.count) }
@@ -400,15 +608,37 @@ public final class EditorController: ObservableObject {
         select(anchor: position(atInputOffset: inputRange.location), head: position(atInputOffset: NSMaxRange(inputRange)))
     }
 
-    public var lineCount: Int { displayList.lines.count }
+    // MARK: Line numbers, for accessibility
 
-    /// UTF-16 range of a display line, for accessibility.
+    /// Line numbers count from the top of the document, which a part of the layout can't tell. The full
+    /// layout is read only if an assistive app asks, and once for each edit.
+    private var allLines: [DisplayList.Line] {
+        if window.hasStart, window.hasEnd { return window.lines }
+        if whole == nil {
+            do { whole = try document.layout(widthMilliPoints: width) } catch { readFailed(error) }
+        }
+        return whole?.lines ?? window.lines
+    }
+
+    public var lineCount: Int { allLines.count }
+
+    public func lineIndex(of p: TextPosition) -> Int {
+        let lines = allLines
+        var low = 0, high = lines.count
+        while low < high {
+            let mid = (low + high) / 2
+            if lines[mid].start <= p { low = mid + 1 } else { high = mid }
+        }
+        return max(0, low - 1)
+    }
+
+    /// UTF-16 range of a display line.
     public func inputRange(ofLine index: Int) -> NSRange? {
-        guard displayList.lines.indices.contains(index) else { return nil }
-        let line = displayList.lines[index]
-        var result = range(from: TextPosition(para: line.para, byte: line.byteStart), to: TextPosition(para: line.para, byte: line.byteEnd))
-        let next = index + 1
-        if next < displayList.lines.count, displayList.lines[next].para != line.para { result.length += 1 }
+        let lines = allLines
+        guard lines.indices.contains(index) else { return nil }
+        let line = lines[index]
+        var result = range(from: line.start, to: TextPosition(para: line.para, byte: line.byteEnd))
+        if index + 1 < lines.count, lines[index + 1].para != line.para { result.length += 1 }
         return result
     }
 
@@ -461,7 +691,8 @@ public final class EditorController: ObservableObject {
         let typing = pendingFormat
         let carried = pendingFormat ?? format
         let caret = Self.end(of: text, insertedAt: start)
-        mutate(.edit, caret: { caret }) { [self] in
+        let change = TextChange.paragraphs(first: start.para, old: end.para - start.para + 1, new: caret.para - start.para + 1)
+        mutate(.edit, text: change, caret: { caret }) { [self] in
             try document.transaction { txn in
                 if start != end {
                     try txn.delete(paragraph: start.para, byteOffset: start.byte, byteCount: byteCount(from: start, to: end))
@@ -522,7 +753,7 @@ public final class EditorController: ObservableObject {
             return (para, from, to - from)
         }
         guard spans.contains(where: { $0.count > 0 }) else { return }
-        mutate(.edit, caret: nil) { [self] in
+        mutate(.edit, text: .none, caret: nil) { [self] in
             try document.transaction { try Self.apply(values, mask: attribute, to: spans, in: $0) }
             return true
         }
@@ -537,7 +768,7 @@ public final class EditorController: ObservableObject {
 
     private func history(_ kind: ChangeKind, _ body: @escaping () throws -> Bool) -> Bool {
         commitMarked()
-        let did = mutate(kind, caret: nil, body)
+        let did = mutate(kind, text: .unknown, caret: nil, body)
         switch (kind, did) {
         case (.undo, true): canRedo = true
         case (.redo, true): canUndo = true
@@ -548,12 +779,12 @@ public final class EditorController: ObservableObject {
     }
 
     @discardableResult
-    private func mutate(_ kind: ChangeKind, caret: (() -> TextPosition)?, _ body: () throws -> Bool) -> Bool {
+    private func mutate(_ kind: ChangeKind, text: TextChange, caret: (() -> TextPosition)?, _ body: () throws -> Bool) -> Bool {
         do {
             guard try body() else { return false }
             onTextWillChange?()
             onSelectionWillChange?()
-            try refresh()
+            try refresh(text)
             let target = caret?()
             anchor = clamp(target ?? anchor)
             head = clamp(target ?? head)
@@ -570,7 +801,7 @@ public final class EditorController: ObservableObject {
             return true
         } catch {
             // The transaction was aborted; show whatever the core now holds.
-            try? refresh()
+            try? refresh(.unknown)
             anchor = clamp(anchor)
             head = clamp(head)
             onTextDidChange?()
@@ -601,5 +832,5 @@ public final class EditorController: ObservableObject {
 
     // MARK: Pasteboard text
 
-    public var selectedText: String { plain.substring(with: range(from: selectionStart, to: selectionEnd)) }
+    public var selectedText: String { committedText(in: range(from: selectionStart, to: selectionEnd)) }
 }

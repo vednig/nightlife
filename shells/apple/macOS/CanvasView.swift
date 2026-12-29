@@ -81,16 +81,17 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         guard let clip = enclosingScrollView?.contentView else { return }
         // The clip's frame is unscaled, so zooming magnifies the page and does not re-break lines.
         let available = clip.frame.width - 2 * Self.gutter
-        editor.setLayoutWidth(Int(min(612, max(300, available)).rounded(.down)) * 1000)
+        editor.setAvailableWidth(Int(max(300, available).rounded(.down)) * 1000)
         resize()
         placeCaret()
         needsDisplay = true
     }
 
-    private var renderer: PageRenderer {
-        PageRenderer(displayList: editor.displayList, theme: .current(
-            dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua,
-            highContrast: highContrastForTesting ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast))
+    private var renderer: PageRenderer { PageRenderer(displayList: editor.displayList, theme: theme) }
+
+    private var theme: PageTheme {
+        .current(dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua,
+                 highContrast: highContrastForTesting ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
     }
 
     private var sheetOrigin: CGPoint {
@@ -104,15 +105,26 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
 
     // MARK: Drawing
 
+    /// AppKit draws ahead of scrolling by any amount it likes, which would lay out far more than the screen.
+    override func prepareContent(in rect: NSRect) { super.prepareContent(in: visibleRect) }
+
+    /// Heights on the sheet, in milli-points.
+    private func heights(_ rect: CGRect) -> Range<Int> {
+        let from = max(0, rect.minY - sheetOrigin.y), to = max(from, rect.maxY - sheetOrigin.y)
+        return Int(from * 1000)..<Int(to * 1000) + 1
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let renderer = renderer, origin = sheetOrigin
+        editor.show(heights(visibleRect))
+        let part = editor.part(covering: heights(dirtyRect))
+        let renderer = PageRenderer(displayList: part.displayList, theme: theme), origin = sheetOrigin
         context.setFillColor(renderer.theme.canvas)
         context.fill(dirtyRect)
         context.saveGState()
         context.translateBy(x: origin.x, y: origin.y)
         renderer.drawSheet(in: context, focused: isFocused)
-        renderer.drawSelection(editor.selectionRects, in: context)
+        renderer.drawSelection(editor.selectionRects(in: part), in: context)
         let dirty = dirtyRect.offsetBy(dx: -origin.x, dy: -origin.y)
         renderer.drawPlaceholders(in: context, dirty: dirty)
         renderer.drawText(in: context, dirty: dirty)
@@ -187,10 +199,12 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         addCursorRect(CGRect(origin: sheetOrigin, size: renderer.sheetSize), cursor: .iBeam)
     }
 
-    private func textPosition(for event: NSEvent) -> TextPosition {
+    private func sheetPoint(for event: NSEvent) -> CGPoint {
         let point = convert(event.locationInWindow, from: nil)
-        return editor.position(at: CGPoint(x: point.x - sheetOrigin.x, y: point.y - sheetOrigin.y))
+        return CGPoint(x: point.x - sheetOrigin.x, y: point.y - sheetOrigin.y)
     }
+
+    private func textPosition(for event: NSEvent) -> TextPosition { editor.position(at: sheetPoint(for: event)) }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
@@ -199,7 +213,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         inputContext?.discardMarkedText()
         switch event.clickCount {
         case 1: editor.select(anchor: event.modifierFlags.contains(.shift) ? editor.anchor : position, head: position)
-        case 2: editor.selectWord(at: position)
+        case 2: editor.selectWord(at: sheetPoint(for: event))
         default: editor.selectParagraph(at: position)
         }
         dragAnchor = editor.anchor
@@ -315,7 +329,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         let clipped = NSIntersectionRange(range, NSRange(location: 0, length: editor.inputLength))
         guard clipped.length > 0 || range.length == 0 else { return nil }
         actualRange?.pointee = clipped
-        return NSAttributedString(string: editor.inputText.substring(with: clipped))
+        return NSAttributedString(string: editor.inputText(in: clipped))
     }
 
     func characterIndex(for point: NSPoint) -> Int {
@@ -335,7 +349,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         if editor.marked != nil, let marked = editor.markedRange, NSIntersectionRange(marked, range).length > 0 || range.location == NSMaxRange(marked) {
             local = caretRect
         } else {
-            local = (editor.rects(from: start, to: end).first ?? editor.caretRect(start)).offsetBy(dx: sheetOrigin.x, dy: sheetOrigin.y)
+            local = (editor.pieces(from: start, to: end).first?.rect ?? editor.caretRect(start)).offsetBy(dx: sheetOrigin.x, dy: sheetOrigin.y)
         }
         return window?.convertToScreen(convert(local, to: nil)) ?? .zero
     }
@@ -372,7 +386,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     override func accessibilityRange(for index: Int) -> NSRange { editor.characterRange(atInputOffset: index) }
     override func accessibilityRange(for point: NSPoint) -> NSRange { NSRange(location: characterIndex(for: point), length: 0) }
     override func accessibilityString(for range: NSRange) -> String? {
-        editor.inputText.substring(with: NSIntersectionRange(range, NSRange(location: 0, length: editor.inputLength)))
+        editor.inputText(in: range)
     }
     override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
         accessibilityString(for: range).map(NSAttributedString.init(string:))

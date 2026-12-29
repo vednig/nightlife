@@ -8,15 +8,48 @@ public struct FidelityReport: Decodable, Equatable, Sendable {
         public let handling: String
         public let location: String
 
+        /// What people call it. The engine reports XML element and part names.
+        public var name: String {
+            switch construct {
+            case "w:tbl": return "Tables"
+            case "w:drawing", "w:pict", "w:object": return "Pictures and drawings"
+            case "w:footnoteReference", "footnotes": return "Footnotes"
+            case "w:endnoteReference", "endnotes": return "Endnotes"
+            case "w:hyperlink": return "Links"
+            case "w:fldChar", "w:instrText", "w:fldSimple": return "Fields"
+            case "w:ins", "w:del", "w:moveFrom", "w:moveTo", "w:trackRevisions": return "Tracked changes"
+            case "w:commentRangeStart", "w:commentRangeEnd", "w:commentReference", "comments": return "Comments"
+            case "w:bookmarkStart", "w:bookmarkEnd": return "Bookmarks"
+            case "w:color": return "Text color"
+            case "w:vertAlign": return "Superscript and subscript"
+            case "w:pStyle", "w:rStyle", "styles": return "Styles"
+            case "w:numPr", "numbering": return "Lists and numbering"
+            case "w:sectPr": return "Page setup"
+            case "w:sdt": return "Form fields and content controls"
+            case "header", "footer": return "Headers and footers"
+            case "vbaProject.bin": return "Macros"
+            case "digital-signature": return "Digital signature"
+            case "complex-script-text": return "Text in complex scripts"
+            case "estimated-width-text": return "Characters missing from the document font"
+            default: return "Other content"
+            }
+        }
+
         public var handlingDescription: String {
             switch handling {
             case "preserved-verbatim": return "Kept unchanged in the file, not shown here"
             case "dropped-on-edit": return "Lost if the surrounding text is edited"
             case "not-rendered": return "Not shown here"
             case "placeholder-rendered": return "Shown as a placeholder, and kept when you save"
-            default: return handling
+            default: return "Not fully supported here"
             }
         }
+    }
+
+    /// Names of the unsupported content in plain words, each once, in the engine's order.
+    public var contentNames: [String] {
+        var seen: Set<String> = []
+        return unsupported.map(\.name).filter { seen.insert($0).inserted }
     }
 
     public let format: String
@@ -39,7 +72,7 @@ public struct FidelityReport: Decodable, Equatable, Sendable {
         case contentLoss = "content_loss"
     }
 
-    init(json: Data) throws { self = try JSONDecoder().decode(Self.self, from: json) }
+    init(json: Data) throws { self = try decodePayload(Self.self, from: json) }
 }
 
 /// Display list JSON v1, with the contract v1.1 additions. All lengths are integer milli-points.
@@ -48,6 +81,8 @@ public struct DisplayList: Decodable, Equatable, Sendable {
         public let w: Int
         public let h: Int
         public let margin: Int
+        public let margins: Margins?
+        public struct Margins: Decodable, Equatable, Sendable { public let top, right, bottom, left: Int }
     }
 
     public struct Run: Decodable, Equatable, Sendable {
@@ -98,7 +133,15 @@ public struct DisplayList: Decodable, Equatable, Sendable {
         public let baseline: Int
         public let h: Int
         public let runs: [Run]
+        /// The line ends at a soft break (contract v1.1).
+        public let softBreakAfter: Bool?
 
+        enum CodingKeys: String, CodingKey {
+            case para, y, baseline, h, runs
+            case softBreakAfter = "soft_break_after"
+        }
+
+        var start: TextPosition { TextPosition(para: para, byte: byteStart) }
         public var byteStart: Int { runs.first?.byteStart ?? 0 }
         public var byteEnd: Int { runs.last?.byteEnd ?? 0 }
     }
@@ -115,24 +158,32 @@ public struct DisplayList: Decodable, Equatable, Sendable {
     public let page: Page
     /// Pages are stacked without gaps: page n starts at y = n × page.h.
     public let pages: Int
+    /// The lines asked for: all of them, or those in a range.
     public let lines: [Line]
+    /// Height of the whole document, whatever part of it `lines` holds (contract v1.2).
+    private let totalHeight: Int?
     private let blocks: [Block]?
     /// In document order. Like a line's, a block's `y` is measured from the top of the first page.
     public var placeholders: [Block] { blocks ?? [] }
 
     public func rect(of block: Block) -> CGRect {
         CGRect(x: CGFloat(page.margin) / 1000, y: CGFloat(block.y) / 1000,
-               width: CGFloat(page.w - 2 * page.margin) / 1000, height: CGFloat(block.h) / 1000)
+               width: CGFloat(page.w - page.margin - (page.margins?.right ?? page.margin)) / 1000, height: CGFloat(block.h) / 1000)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case v, page, pages, lines, blocks
+        case totalHeight = "total_h"
     }
 
     init(json: Data) throws {
-        self = try JSONDecoder().decode(Self.self, from: json)
+        self = try decodePayload(Self.self, from: json)
         guard v == 1 else {
-            throw NightlifeError.version("The engine sent display list version \(v); the app reads version 1.")
+            throw NightlifeError.version("The engine sent display list version \(v); the app reads version 1.").logged
         }
     }
 
-    public var sheetHeight: Int { max(1, pages) * page.h }
+    public var sheetHeight: Int { totalHeight ?? max(1, pages) * page.h }
 }
 
 /// The shared command and shortcut registry (`nl_command_list`).
@@ -150,9 +201,9 @@ public struct CommandRegistry: Sendable {
     private let byID: [String: Command]
 
     init(json: Data) throws {
-        let payload = try JSONDecoder().decode(Payload.self, from: json)
+        let payload = try decodePayload(Payload.self, from: json)
         guard payload.v == 1 else {
-            throw NightlifeError.version("The engine sent command list version \(payload.v); the app reads version 1.")
+            throw NightlifeError.version("The engine sent command list version \(payload.v); the app reads version 1.").logged
         }
         commands = payload.commands
         byID = Dictionary(commands.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

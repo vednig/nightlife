@@ -32,4 +32,15 @@ int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t byte
 #endif
 #endif
 
+/* Contract v1.2. Weak, so that a v1.1 core still links (with -U in the linker flags); only call it when
+   nl_abi_version() says 1.2 or later. */
+#ifdef __cplusplus
+extern "C" {
+#endif
+int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt,
+                            uint64_t y_from, uint64_t y_to, uint64_t *out_buf) __attribute__((weak_import));
+#ifdef __cplusplus
+}
+#endif
+
 #endif

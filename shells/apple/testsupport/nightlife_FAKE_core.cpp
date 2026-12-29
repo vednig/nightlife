@@ -5,6 +5,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
@@ -39,7 +40,17 @@ Ctx *ctx_of(uint64_t h) { auto it = contexts.find(h); return it == contexts.end(
 int32_t fail(Ctx *c, int32_t code, const char *message) { if (c) c->error = message; return code; }
 int32_t give(Ctx *c, std::string s, uint64_t *out) { *out = next_handle++; c->bufs[*out] = std::move(s); return NL_OK; }
 
-#define CTX(h) Ctx *c = ctx_of(h); if (!c) return NL_E_INVALID_HANDLE
+// Trap simulation: the Nth call from now traps, and calls after that are counted.
+int trap_in = 0, calls_after_trap = 0;
+int32_t trap_code = 0;
+bool trapped = false;
+bool trap_now() {
+    if (trapped) { calls_after_trap++; trap_code = 0; return true; }
+    if (trap_in && --trap_in == 0) { trapped = true; trap_code = 7; return true; }
+    return false;
+}
+
+#define CTX(h) if (trap_now()) return trap_code ? 0 : NL_E_INTERNAL; Ctx *c = ctx_of(h); if (!c) return NL_E_INVALID_HANDLE
 #define DOC(h) auto di = c->docs.find(h); \
     if (di == c->docs.end()) return fail(c, NL_E_INVALID_HANDLE, "No such document."); Doc &d = di->second
 
@@ -218,12 +229,17 @@ __attribute__((used)) const char nightlife_FAKE_marker[] = "NIGHTLIFE_FAKE_CORE"
 
 int32_t blood_thread_enter(void) { return 0; }
 void blood_thread_leave(void) {}
-int32_t blood_last_trap_code(void) { return 0; }
-const char *blood_last_trap_msg(void) { return ""; }
+int32_t blood_last_trap_code(void) { return trap_code; }
+void nightlife_FAKE_trap_in(int calls) { trap_in = calls; trapped = false; trap_code = 0; calls_after_trap = 0; }
+int nightlife_FAKE_calls_after_trap(void) { return trapped ? calls_after_trap : -1; }
+int nightlife_FAKE_deletes = 0;
+const char *blood_last_trap_msg(void) { return trap_code ? "simulated trap" : ""; }
 
-uint32_t nl_abi_version(void) { return 0x00010001; }
+// NL_FAKE_ABI_MINOR=1 makes the double a v1.1 core.
+static uint32_t abi_minor() { static const char *v = getenv("NL_FAKE_ABI_MINOR"); return v ? (uint32_t)atoi(v) : 2; }
+uint32_t nl_abi_version(void) { return 0x00010000 | abi_minor(); }
 int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) {
-    if (major != 1 || minor > 1) return NL_E_VERSION;
+    if (major != 1 || minor > abi_minor()) return NL_E_VERSION;
     *out = next_handle++; contexts[*out]; return NL_OK;
 }
 int32_t nl_ctx_free(uint64_t h) { return contexts.erase(h) ? NL_OK : NL_E_INVALID_HANDLE; }
@@ -309,6 +325,7 @@ int32_t nl_txn_insert_text(uint64_t h, uint64_t t, uint64_t p, uint64_t at, cons
     d.m[p].insert(d.m[p].end(), tail.begin(), tail.end()); return NL_OK;
 }
 int32_t nl_txn_delete_text(uint64_t h, uint64_t t, uint64_t p, uint64_t at, uint64_t n) {
+    nightlife_FAKE_deletes++;
     CTX(h); TXN(t); if (p >= d.m.size()) return fail(c, NL_E_RANGE, "No such paragraph.");
     long i = index_at(d.m[p], at); if (i < 0) return fail(c, NL_E_RANGE, "The offset is not a character boundary.");
     while (n) {
@@ -340,8 +357,12 @@ int32_t nl_doc_redo(uint64_t h, uint64_t doc, uint32_t *did) {
     d.undo.push_back(d.m); d.m = d.redo.back(); d.redo.pop_back(); d.dirty = true; return NL_OK;
 }
 
-int32_t nl_doc_layout(uint64_t h, uint64_t doc, uint32_t width, uint64_t *out) {
-    CTX(h); DOC(doc);
+// The whole layout is computed either way, so the double's timings say nothing about a real v1.2 core.
+static int32_t layout(uint64_t h, uint64_t doc, uint32_t width, bool ranged, uint64_t from, uint64_t to, uint64_t *out) {
+    CTX(h); DOC(doc); if (width == 0) width = 612000;
+    if (from > to) { *out = 0; return fail(c, NL_E_INVALID_ARG, "y_from is past y_to."); }
+    auto wanted = [&](int y, int h) { return !ranged || ((uint64_t)(y + h) > from && (uint64_t)y < to); };
+    uint64_t rev = width;
     const int margin = width < 500000 ? 24000 : 72000, right = (int)width - margin;
     const int page = 792000; int pages = 1;
     std::string o = "{\"v\":1,\"page\":{\"w\":" + std::to_string(width) + ",\"h\":792000,\"margin\":" + std::to_string(margin) + "},\"lines\":[";
@@ -349,7 +370,8 @@ int32_t nl_doc_layout(uint64_t h, uint64_t doc, uint32_t width, uint64_t *out) {
     auto place = [&](size_t before) {
         for (auto &[at, label] : d.tables) if (std::min(at, d.m.size()) == before) {
             if (y + 24000 > pages * page - margin) y = pages++ * page + margin;
-            blocks += (blocks.empty() ? "" : ",") + ("{\"kind\":\"table\",\"para_after\":" + std::to_string(before)) + ",\"y\":" + std::to_string(y) + ",\"h\":24000,\"label\":\"" + label + "\"}";
+            rev = rev * 1099511628211u + (uint64_t)y;
+            if (wanted(y, 24000)) blocks += (blocks.empty() ? "" : ",") + ("{\"kind\":\"table\",\"para_after\":" + std::to_string(before)) + ",\"y\":" + std::to_string(y) + ",\"h\":24000,\"label\":\"" + label + "\"}";
             y += 30000;
         }
     };
@@ -361,6 +383,8 @@ int32_t nl_doc_layout(uint64_t h, uint64_t doc, uint32_t width, uint64_t *out) {
             while (j < t.size()) { int a = advance(t[j]); if (x + a > right && j > i && t[j].s != " ") break; x += a; j++; if (t[j - 1].s == " ") brk = j; if (t[j - 1].s == "\v") { brk = j; break; } }
             if (j < t.size() && brk > i) j = brk;
             if (y + 14000 > pages * page - margin) y = pages++ * page + margin;
+            rev = rev * 1099511628211u + (uint64_t)y;
+            if (!wanted(y, 14000)) { for (size_t a = i; a < j; a++) byte += t[a].s.size(); y += 14000; i = j; continue; }
             o += std::string(first ? "" : ",") + "{\"para\":" + std::to_string(p) + ",\"y\":" + std::to_string(y) + ",\"baseline\":" + std::to_string(y + 10500) + ",\"h\":14000,\"runs\":[";
             first = false; x = margin;
             for (size_t a = i; a < j;) {
@@ -376,7 +400,11 @@ int32_t nl_doc_layout(uint64_t h, uint64_t doc, uint32_t width, uint64_t *out) {
         y += 6000;
     }
     place(d.m.size());
-    return give(c, o + "],\"blocks\":[" + blocks + "],\"pages\":" + std::to_string(pages) + "}", out);
+    return give(c, o + "],\"blocks\":[" + blocks + "],\"pages\":" + std::to_string(pages) + (ranged ? ",\"total_h\":" + std::to_string(pages * page) + ",\"rev\":" + std::to_string(rev) : "") + "}", out);
+}
+int32_t nl_doc_layout(uint64_t h, uint64_t doc, uint32_t width, uint64_t *out) { return layout(h, doc, width, false, 0, 0, out); }
+int32_t nl_doc_layout_range(uint64_t h, uint64_t doc, uint32_t width, uint64_t from, uint64_t to, uint64_t *out) {
+    return layout(h, doc, width, true, from, to, out);
 }
 
 int32_t nl_command_list(uint64_t h, uint64_t *out) {

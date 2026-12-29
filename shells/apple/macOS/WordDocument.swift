@@ -55,6 +55,11 @@ final class WordDocument: NSDocument {
     }
 
     private func present(_ error: Error) {
+        // AppKit adds the reason itself when opening or saving fails, but not to errors shown directly.
+        let error = NSError(domain: "org.nightlife.nightword", code: 0, userInfo: [
+            NSLocalizedDescriptionKey: error.localizedDescription,
+            NSLocalizedRecoverySuggestionErrorKey: (error as NSError).localizedFailureReason ?? "",
+        ])
         if let window = windowForSheet {
             presentError(error, modalFor: window, delegate: nil, didPresent: nil, contextInfo: nil)
         } else { presentError(error) }

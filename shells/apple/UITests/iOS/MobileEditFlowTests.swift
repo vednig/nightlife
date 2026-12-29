@@ -121,8 +121,12 @@ final class MobileEditFlowTests: XCTestCase {
         XCTAssertTrue(table.exists, "the table's placeholder is in the accessibility tree")
         XCTAssertGreaterThan(table.frame.width, 100)
         app.buttons["banner.details"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'w:tbl'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tables'")).firstMatch.waitForExistence(timeout: 5))
+        let element = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'w:tbl'")).firstMatch
+        XCTAssertFalse(element.exists, "element names stay behind Technical details")
         attach("05-details")
+        app.buttons["Technical details"].firstMatch.tap()
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
     }
 
     /// Only the test double reports content loss for table.docx, so a real core skips this.
@@ -144,6 +148,43 @@ final class MobileEditFlowTests: XCTestCase {
         file("menu.file.save")
         alert.buttons["Save Anyway"].tap()
         wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: edited)], timeout: 5)
+    }
+
+    func testDoubleTapSelectsTheWord() { doubleTapSky(at: 34) }
+
+    /// The nearest caret stop here is the word's end, which is also where the space begins.
+    func testDoubleTapOnTheEndOfAWord() { doubleTapSky(at: 40) }
+
+    /// "sky" runs from 26.8 to 41.0 points into the line, by the core's advances.
+    private func doubleTapSky(at x: CGFloat) {
+        focus()
+        app.typeText("Night sky evenings")
+        let width = canvas.frame.width, gutter: CGFloat = width < 500 ? 8 : 24
+        let page = min(612, width - 2 * gutter), margin = min(72, page / 8)
+        canvas.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: (width - page) / 2 + margin + x, dy: gutter + 72 + 7)).doubleTap()
+        sleep(1)
+        attach("16-double-tap-\(Int(x))")
+        app.typeText("moon")
+        XCTAssertEqual(text, "Night moon evenings")
+    }
+
+    /// Only the lines near the screen are loaded, so scrolling must bring in both text and highlight.
+    func testSelectionInALongDocumentSurvivesScrolling() {
+        file("menu.file.open")
+        pickFromFiles("long")
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text.hasPrefix("0. The") }, evaluatedWith: nil)], timeout: 15)
+        focus()
+        let spot = canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: canvas.frame.width / 2, dy: 200))
+        spot.tap()
+        sleep(1)
+        spot.tap()
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Select All'")).firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        all.tap()
+        for _ in 0..<3 { app.swipeUp(velocity: .fast) }
+        sleep(2)
+        attach("17-long-selection")
     }
 
     func testUnsavedChangesPrompt() {
@@ -179,7 +220,8 @@ final class MobileEditFlowTests: XCTestCase {
     func testCorruptFile() {
         file("menu.file.open")
         pickFromFiles("corrupt")
-        XCTAssertTrue(app.alerts["The document can’t be read."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.alerts["This document can’t be opened."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.alerts.staticTexts["The file is damaged or isn’t a DOCX document."].exists)
         attach("08-corrupt")
         app.alerts.buttons.firstMatch.tap()
         XCTAssertTrue(canvas.exists)

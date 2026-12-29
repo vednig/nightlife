@@ -98,13 +98,13 @@ final class EditFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["banner.details"].waitForExistence(timeout: 5))
         attach("5-banner")
         app.buttons["banner.details"].click()
-        XCTAssertTrue(app.staticTexts["w:tbl × 1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Tables"].waitForExistence(timeout: 5))
         attach("6-details")
     }
 
     func testCorruptFileShowsAnErrorAndKeepsRunning() throws {
         open(try fixture("corrupt.docx"))
-        XCTAssertTrue(app.dialogs.staticTexts["The document can’t be read."].waitForExistence(timeout: 5)
+        XCTAssertTrue(app.dialogs.staticTexts["This document can’t be opened."].waitForExistence(timeout: 5)
             || app.dialogs.staticTexts.containing(NSPredicate(format: "value CONTAINS 'corrupt.docx'")).firstMatch.exists)
         attach("7-corrupt")
         XCTAssertEqual(app.state, .runningForeground)

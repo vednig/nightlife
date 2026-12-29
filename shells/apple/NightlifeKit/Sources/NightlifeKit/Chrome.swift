@@ -261,28 +261,40 @@ public struct InfoView: View {
         self.done = done
     }
 
+    /// Every way the engine handles this kind of content, usually one.
+    private func handling(of name: String) -> String {
+        var seen: Set<String> = []
+        return report.unsupported.filter { $0.name == name }.map(\.handlingDescription)
+            .filter { seen.insert($0).inserted }.joined(separator: ". ")
+    }
+
     public var body: some View {
         NavigationStack {
             Form {
                 Section {
                     LabeledContent("Name", value: name)
                     LabeledContent("Format", value: report.format.uppercased())
-                    LabeledContent("Fidelity level", value: report.level)
                     LabeledContent("Saving", value: report.contentLoss ? "Removes the parts listed below" : "Keeps everything in the file")
                 }
                 Section("Not fully supported") {
                     if report.unsupported.isEmpty { Text("Nothing found").foregroundStyle(.secondary) }
-                    ForEach(Array(report.unsupported.enumerated()), id: \.offset) { _, item in
+                    ForEach(report.contentNames, id: \.self) { name in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(item.construct) × \(item.count)")
-                            Text(item.handlingDescription).font(.callout).foregroundStyle(.secondary)
-                            Text(item.location).font(.caption).foregroundStyle(.secondary)
+                            Text(name)
+                            Text(handling(of: name)).font(.callout).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
                 }
-                if !report.preservedParts.isEmpty {
-                    Section("Kept unchanged") { ForEach(report.preservedParts, id: \.self) { Text($0) } }
+                Section {
+                    DisclosureGroup("Technical details") {
+                        LabeledContent("Fidelity level", value: report.level)
+                        ForEach(Array(report.unsupported.enumerated()), id: \.offset) { _, item in
+                            Text("\(item.construct) × \(item.count), \(item.handling), \(item.location)")
+                        }
+                        ForEach(report.preservedParts, id: \.self) { Text("\($0), kept unchanged") }
+                    }
+                    .accessibilityIdentifier("info.technical")
                 }
             }
             .formStyle(.grouped)
@@ -298,8 +310,7 @@ public struct InfoView: View {
 public extension FidelityReport {
     /// Body text of the warning shown before a save that would lose content.
     var lossWarning: String {
-        let items = unsupported.map { "\($0.construct) (\($0.count))" }.joined(separator: ", ")
-        return "This version can’t write everything in the original file. These parts will be missing from the saved copy: "
-            + (items.isEmpty ? "see Info for details" : items) + "."
+        "This version can’t write everything in the original file. The saved copy may be missing: "
+            + (unsupported.isEmpty ? "some of its content" : contentNames.joined(separator: ", ")) + "."
     }
 }
