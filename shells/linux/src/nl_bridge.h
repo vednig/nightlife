@@ -14,6 +14,8 @@ GQuark nl_bridge_error_quark(void);
 
 typedef struct {
   uint64_t ctx;
+  uint32_t abi_major;
+  uint32_t abi_minor;
   bool initialized;
   bool thread_entered;
   bool trapped;
@@ -21,6 +23,8 @@ typedef struct {
 
 bool nl_bridge_init(NlBridge *b, GError **error);
 void nl_bridge_shutdown(NlBridge *b);
+bool nl_bridge_has_v11(const NlBridge *b);
+bool nl_bridge_has_v12(const NlBridge *b);
 
 /* Checked bridge call helper: wraps nightlife.h nl_check() and nl_ctx_last_error(). */
 int32_t nl_bridge_check(NlBridge *b, int32_t status, const char *op, GError **error);
@@ -36,6 +40,8 @@ bool nl_bridge_doc_is_dirty(NlBridge *b, uint64_t doc, bool *out_dirty, GError *
 
 bool nl_bridge_doc_fidelity_report(NlBridge *b, uint64_t doc, NlFidelityReport *out_rep, GError **error);
 bool nl_bridge_doc_layout(NlBridge *b, uint64_t doc, uint32_t width_milli_pt, NlDisplayList *out_dl, GError **error);
+bool nl_bridge_doc_layout_range(NlBridge *b, uint64_t doc, uint32_t width_milli_pt,
+                                uint64_t y_from, uint64_t y_to, NlDisplayList *out_dl, GError **error);
 bool nl_bridge_command_list(NlBridge *b, NlCommandList *out_cmds, GError **error);
 
 bool nl_bridge_txn_begin(NlBridge *b, uint64_t doc, uint64_t *out_txn, GError **error);

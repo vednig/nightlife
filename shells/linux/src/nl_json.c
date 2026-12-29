@@ -497,8 +497,16 @@ bool nl_parse_display_list(const char *json, size_t len, NlDisplayList *out, cha
   out->page_w = jv_int32(obj_get(page, "w"), 612000);
   out->page_h = jv_int32(obj_get(page, "h"), 792000);
   out->page_margin = jv_int32(obj_get(page, "margin"), 72000);
+  const Jv *margins = obj_get(page, "margins");
+  out->margin_top = jv_int32(obj_get(margins, "top"), out->page_margin);
+  out->margin_right = jv_int32(obj_get(margins, "right"), out->page_margin);
+  out->margin_bottom = jv_int32(obj_get(margins, "bottom"), out->page_margin);
+  out->margin_left = jv_int32(obj_get(margins, "left"), out->page_margin);
+  if (!obj_get(page, "margin") && margins) out->page_margin = out->margin_left;
   out->pages = jv_u64(obj_get(root, "pages"), 1);
   if (out->pages == 0) out->pages = 1;
+  out->total_h = jv_u64(obj_get(root, "total_h"), 0);
+  out->rev = jv_u64(obj_get(root, "rev"), 0);
 
   const Jv *lines = obj_get(root, "lines");
   if (lines && lines->type == JV_ARRAY && lines->u.arr.len > 0) {

@@ -49,7 +49,13 @@ typedef struct {
   int32_t page_w;
   int32_t page_h;
   int32_t page_margin;
+  int32_t margin_top;
+  int32_t margin_right;
+  int32_t margin_bottom;
+  int32_t margin_left;
   uint64_t pages;
+  uint64_t total_h;
+  uint64_t rev;
   NlLayoutLine *lines;
   size_t n_lines;
   NlLayoutBlock *blocks;

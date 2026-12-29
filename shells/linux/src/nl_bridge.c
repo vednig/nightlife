@@ -136,19 +136,31 @@ bool nl_bridge_init(NlBridge *b, GError **error) {
   }
   uint32_t major = ver >> 16;
   uint32_t minor = ver & 0xFFFFu;
-  if (major != NL_ABI_MAJOR || NL_ABI_MINOR > minor) {
+  if (major != NL_ABI_MAJOR || minor < 1u) {
     g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION,
-                "Incompatible bridge ABI version %u.%u (client %u.%u)",
-                major, minor, NL_ABI_MAJOR, NL_ABI_MINOR);
+                "Incompatible bridge ABI version %u.%u (client requires %u.1+)",
+                major, minor, NL_ABI_MAJOR);
     return false;
   }
+  b->abi_major = major;
+  b->abi_minor = minor;
+
+  uint32_t req_minor = MIN((uint32_t)NL_ABI_MINOR, minor);
   uint64_t ctx = 0;
-  if (nl_bridge_check(b, nl_ctx_new(NL_ABI_MAJOR, NL_ABI_MINOR, &ctx), "nl_ctx_new", error) != NL_OK) {
+  if (nl_bridge_check(b, nl_ctx_new(NL_ABI_MAJOR, req_minor, &ctx), "nl_ctx_new", error) != NL_OK) {
     return false;
   }
   b->ctx = ctx;
   b->initialized = true;
   return true;
+}
+
+bool nl_bridge_has_v11(const NlBridge *b) {
+  return b && b->initialized && b->abi_minor >= 1;
+}
+
+bool nl_bridge_has_v12(const NlBridge *b) {
+  return b && b->initialized && b->abi_minor >= 2;
 }
 
 void nl_bridge_shutdown(NlBridge *b) {
@@ -243,6 +255,36 @@ bool nl_bridge_doc_layout(NlBridge *b, uint64_t doc, uint32_t width_milli_pt, Nl
   return ok;
 }
 
+bool nl_bridge_doc_layout_range(NlBridge *b, uint64_t doc, uint32_t width_milli_pt,
+                                uint64_t y_from, uint64_t y_to, NlDisplayList *out_dl, GError **error) {
+#if defined(NL_ABI_MINOR) && NL_ABI_MINOR >= 2
+  if (nl_bridge_has_v12(b)) {
+    uint64_t buf = 0;
+    if (nl_bridge_check(
+            b, nl_doc_layout_range(b->ctx, doc, width_milli_pt, y_from, y_to, &buf),
+            "nl_doc_layout_range", error) != NL_OK) {
+      return false;
+    }
+    char *json = NULL;
+    size_t len = 0;
+    if (!take_buf_utf8(b, buf, &json, &len, error)) return false;
+    char *jerr = NULL;
+    bool ok = nl_parse_display_list(json, len, out_dl, &jerr);
+    g_free(json);
+    if (!ok) {
+      g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL,
+                  "Invalid layout_range JSON: %s", jerr ? jerr : "parse error");
+      free(jerr);
+    }
+    return ok;
+  }
+#else
+  (void)y_from;
+  (void)y_to;
+#endif
+  return nl_bridge_doc_layout(b, doc, width_milli_pt, out_dl, error);
+}
+
 bool nl_bridge_command_list(NlBridge *b, NlCommandList *out_cmds, GError **error) {
   uint64_t buf = 0;
   if (nl_bridge_check(b, nl_command_list(b->ctx, &buf), "nl_command_list", error) != NL_OK) {
@@ -298,14 +340,11 @@ bool nl_bridge_doc_mark_saved(NlBridge *b, uint64_t doc, GError **error) {
     g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "Core context trapped");
     return false;
   }
-#if defined(NL_ABI_MINOR) && NL_ABI_MINOR >= 1
+  if (!nl_bridge_has_v11(b)) {
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "Core ABI v1.1 required for nl_doc_mark_saved");
+    return false;
+  }
   return nl_bridge_check(b, nl_doc_mark_saved(b->ctx, doc), "nl_doc_mark_saved", error) == NL_OK;
-#else
-  /* v1.0 core clears dirty in nl_doc_save_docx; v1.1 core requires nl_doc_mark_saved. */
-  (void)doc;
-  (void)error;
-  return true;
-#endif
 }
 
 bool nl_bridge_doc_boundary(NlBridge *b, uint64_t doc, uint64_t para, uint64_t byte_offset,
@@ -315,67 +354,13 @@ bool nl_bridge_doc_boundary(NlBridge *b, uint64_t doc, uint64_t para, uint64_t b
     g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "Core context trapped");
     return false;
   }
-#if defined(NL_ABI_MINOR) && NL_ABI_MINOR >= 1
+  if (!nl_bridge_has_v11(b)) {
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "Core ABI v1.1 required for nl_doc_boundary");
+    return false;
+  }
   return nl_bridge_check(
              b, nl_doc_boundary(b->ctx, doc, para, byte_offset, kind, dir, out_byte_offset),
              "nl_doc_boundary", error) == NL_OK;
-#else
-  /*
-   * TODO(BRIDGE v1.1): Remove this fallback once core exports nl_doc_boundary()
-   * (UAX #29 grapheme/word boundaries). Until then, ALL boundary stepping stays
-   * isolated behind this single function with zero segmentation logic in nl_canvas.c.
-   */
-  char *text = NULL;
-  if (!nl_bridge_doc_paragraph_text(b, doc, para, &text, error)) return false;
-  size_t len = strlen(text);
-  size_t off = (size_t)MIN(byte_offset, (uint64_t)len);
-  while (off > 0 && off < len && (((uint8_t)text[off]) & 0xC0u) == 0x80u) off--;
-
-  if (kind == NL_BOUNDARY_WORD) {
-    if (dir == NL_DIR_PREV) {
-      while (off > 0) {
-        const char *prev = g_utf8_find_prev_char(text, text + off);
-        gunichar ch = prev ? g_utf8_get_char(prev) : 0;
-        if (prev && !g_unichar_isspace(ch)) break;
-        off = prev ? (size_t)(prev - text) : 0;
-      }
-      while (off > 0) {
-        const char *prev = g_utf8_find_prev_char(text, text + off);
-        gunichar ch = prev ? g_utf8_get_char(prev) : 0;
-        if (!prev || g_unichar_isspace(ch)) break;
-        off = (size_t)(prev - text);
-      }
-    } else {
-      while (off < len) {
-        const char *next = g_utf8_find_next_char(text + off, text + len);
-        gunichar ch = g_utf8_get_char(text + off);
-        off = next ? (size_t)(next - text) : len;
-        if (g_unichar_isspace(ch)) break;
-      }
-      while (off < len) {
-        gunichar ch = g_utf8_get_char(text + off);
-        if (!g_unichar_isspace(ch)) break;
-        const char *next = g_utf8_find_next_char(text + off, text + len);
-        off = next ? (size_t)(next - text) : len;
-      }
-    }
-  } else {
-    if (dir == NL_DIR_PREV) {
-      if (off > 0) {
-        const char *prev = g_utf8_find_prev_char(text, text + off);
-        off = prev ? (size_t)(prev - text) : 0;
-      }
-    } else {
-      if (off < len) {
-        const char *next = g_utf8_find_next_char(text + off, text + len);
-        off = next ? (size_t)(next - text) : len;
-      }
-    }
-  }
-  *out_byte_offset = (uint64_t)off;
-  g_free(text);
-  return true;
-#endif
 }
 
 bool nl_bridge_doc_undo(NlBridge *b, uint64_t doc, bool *out_did, GError **error) {

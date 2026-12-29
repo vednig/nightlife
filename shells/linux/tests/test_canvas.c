@@ -81,7 +81,13 @@ static void test_pl003_pl011_a11y(NlBridge *bridge) {
 
   unsigned int ws = 0, we = 0;
   GBytes *w0 = at_iface->get_contents_at(at, 7, GTK_ACCESSIBLE_TEXT_GRANULARITY_WORD, &ws, &we);
-  assert_nul_bytes_eq(w0, "line ");
+  assert_nul_bytes_eq(w0, "line");
+  NL_TEST_ASSERT(ws == 6 && we == 10);
+
+  /* Also at word start boundary (offset 6 = 'l' of "line") */
+  GBytes *w1 = at_iface->get_contents_at(at, 6, GTK_ACCESSIBLE_TEXT_GRANULARITY_WORD, &ws, &we);
+  assert_nul_bytes_eq(w1, "line");
+  NL_TEST_ASSERT(ws == 6 && we == 10);
 
   nl_bridge_doc_close(bridge, doc, NULL);
   g_object_unref(w);
@@ -209,14 +215,20 @@ static void test_pl005_atomic_save(void) {
 
 static void test_pl008_json_v11_blocks_and_banner(void) {
   const char *dl_json =
-      "{\"v\":1,\"page\":{\"w\":612000,\"h\":792000,\"margin\":72000},\"pages\":1,"
-      "\"lines\":[{\"para\":0,\"y\":72000,\"baseline\":85000,\"h\":16500,\"soft_break_after\":false,"
-      "\"runs\":[{\"x\":72000,\"w\":30000,\"text\":\"Hi\",\"byte_start\":0,\"font\":\"Carlito\",\"size\":11000,\"b\":0,\"i\":0,\"u\":0,\"advances\":[8000,3000]}]}],"
+      "{\"v\":1,\"page\":{\"w\":595000,\"h\":842000,\"margin\":90000,"
+      "\"margins\":{\"top\":36000,\"right\":54000,\"bottom\":72000,\"left\":90000}},"
+      "\"pages\":2,\"total_h\":1684000,\"rev\":7,"
+      "\"lines\":[{\"para\":0,\"y\":36000,\"baseline\":48500,\"h\":16500,\"soft_break_after\":false,"
+      "\"runs\":[{\"x\":90000,\"w\":30000,\"text\":\"Hi\",\"byte_start\":0,\"font\":\"Carlito\",\"size\":11000,\"b\":0,\"i\":0,\"u\":0,\"advances\":[8000,3000]}]}],"
       "\"blocks\":[{\"kind\":\"table\",\"para_after\":0,\"y\":100000,\"h\":24000,\"label\":\"Table (2x2) — not editable in G1\"}],"
       "\"caret_stops\":\"advances\"}";
   NlDisplayList dl = {0};
   char *jerr = NULL;
   NL_TEST_ASSERT(nl_parse_display_list(dl_json, strlen(dl_json), &dl, &jerr));
+  NL_TEST_ASSERT(dl.page_w == 595000 && dl.page_h == 842000);
+  NL_TEST_ASSERT(dl.margin_top == 36000 && dl.margin_right == 54000 &&
+                 dl.margin_bottom == 72000 && dl.margin_left == 90000);
+  NL_TEST_ASSERT(dl.total_h == 1684000 && dl.rev == 7);
   NL_TEST_ASSERT(dl.n_blocks == 1);
   NL_TEST_ASSERT(strcmp(dl.blocks[0].kind, "table") == 0);
   NL_TEST_ASSERT(strcmp(dl.blocks[0].label, "Table (2x2) — not editable in G1") == 0);
@@ -299,6 +311,16 @@ static void test_pl001_pl002_pl009_pl010_pl012_window(NlBridge *bridge) {
   GtkAdjustment *vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw));
   NL_TEST_ASSERT(gtk_adjustment_get_upper(vadj) > gtk_adjustment_get_page_size(vadj));
 
+  uint64_t calls_before = night_word_canvas_get_layout_range_calls(canvas);
+  uint64_t rev_before = 0;
+  if (nl_bridge_has_v12(bridge)) {
+    const NlDisplayList *dl_range = night_word_canvas_get_display_list(canvas);
+    NL_TEST_ASSERT(dl_range != NULL);
+    NL_TEST_ASSERT(dl_range->total_h > (uint64_t)dl_range->page_h);
+    NL_TEST_ASSERT(dl_range->n_lines > 0 && dl_range->n_lines < 120);
+    rev_before = dl_range->rev;
+  }
+
   night_word_canvas_move_to_document_end(canvas, false);
   pump_main_loop(20);
   graphene_rect_t cr;
@@ -306,6 +328,13 @@ static void test_pl001_pl002_pl009_pl010_pl012_window(NlBridge *bridge) {
   double val = gtk_adjustment_get_value(vadj);
   double psize = gtk_adjustment_get_page_size(vadj);
   NL_TEST_ASSERT(cr.origin.y >= val && cr.origin.y + cr.size.height <= val + psize + 1.0);
+
+  if (nl_bridge_has_v12(bridge)) {
+    NL_TEST_ASSERT(night_word_canvas_get_layout_range_calls(canvas) > calls_before);
+    NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(canvas, "!", &err));
+    const NlDisplayList *dl_after_edit = night_word_canvas_get_display_list(canvas);
+    NL_TEST_ASSERT(dl_after_edit != NULL && dl_after_edit->rev > rev_before);
+  }
 
   gtk_window_destroy(GTK_WINDOW(win));
   pump_main_loop(10);
@@ -350,10 +379,47 @@ int main(int argc, char **argv) {
   night_word_canvas_select_range(canvas, 0, 6, 0, 15);
   NL_TEST_ASSERT(night_word_canvas_toggle_format(canvas, NL_FORMAT_BOLD, &err));
 
-  /* PL-013: boundary wrapper */
+  /* v1.1: boundary wrapper (grapheme, mid-cluster scalar offset, word punctuation/spaces) */
   uint64_t bprev = 99;
   NL_TEST_ASSERT(nl_bridge_doc_boundary(&bridge, doc, 0, 15, NL_BOUNDARY_GRAPHEME, NL_DIR_PREV, &bprev, &err));
   NL_TEST_ASSERT(bprev == 14);
+
+  /* Insert decomposed e + combining acute (3 bytes) + "a, b" to test mid-cluster & punctuation boundaries */
+  uint64_t bdoc = 0;
+  NL_TEST_ASSERT(nl_bridge_doc_new(&bridge, &bdoc, &err));
+  uint64_t btxn = 0;
+  NL_TEST_ASSERT(nl_bridge_txn_begin(&bridge, bdoc, &btxn, &err));
+  NL_TEST_ASSERT(nl_bridge_txn_insert_text(&bridge, btxn, 0, 0, "e\xCC\x81 a, b", 8, &err));
+  NL_TEST_ASSERT(nl_bridge_txn_commit(&bridge, btxn, &err));
+
+  uint64_t mprev = 99, mnext = 99;
+  NL_TEST_ASSERT(nl_bridge_doc_boundary(&bridge, bdoc, 0, 1, NL_BOUNDARY_GRAPHEME, NL_DIR_PREV, &mprev, &err));
+  NL_TEST_ASSERT(nl_bridge_doc_boundary(&bridge, bdoc, 0, 1, NL_BOUNDARY_GRAPHEME, NL_DIR_NEXT, &mnext, &err));
+  NL_TEST_ASSERT(mprev == 0 && mnext == 3);
+
+  uint64_t w_after_a = 99;
+  NL_TEST_ASSERT(nl_bridge_doc_boundary(&bridge, bdoc, 0, 4, NL_BOUNDARY_WORD, NL_DIR_NEXT, &w_after_a, &err));
+  NL_TEST_ASSERT(w_after_a == 5); /* stops before ',' */
+  uint64_t w_after_comma = 99;
+  NL_TEST_ASSERT(nl_bridge_doc_boundary(&bridge, bdoc, 0, 5, NL_BOUNDARY_WORD, NL_DIR_NEXT, &w_after_comma, &err));
+  NL_TEST_ASSERT(w_after_comma == 6); /* stops on other side of ',' */
+
+  /* v1.1 mark_saved semantics: NL_E_INVALID_ARG before save; stays dirty after save_docx; clean after mark_saved */
+  GError *ms_err = NULL;
+  NL_TEST_ASSERT(!nl_bridge_doc_mark_saved(&bridge, bdoc, &ms_err));
+  NL_TEST_ASSERT(g_error_matches(ms_err, NL_BRIDGE_ERROR, NL_E_INVALID_ARG));
+  g_clear_error(&ms_err);
+
+  GBytes *tmp_docx = NULL;
+  NL_TEST_ASSERT(nl_bridge_doc_save_docx(&bridge, bdoc, &tmp_docx, &err));
+  g_bytes_unref(tmp_docx);
+  bool still_dirty = false;
+  NL_TEST_ASSERT(nl_bridge_doc_is_dirty(&bridge, bdoc, &still_dirty, &err));
+  NL_TEST_ASSERT(still_dirty);
+  NL_TEST_ASSERT(nl_bridge_doc_mark_saved(&bridge, bdoc, &err));
+  NL_TEST_ASSERT(nl_bridge_doc_is_dirty(&bridge, bdoc, &still_dirty, &err));
+  NL_TEST_ASSERT(!still_dirty);
+  nl_bridge_doc_close(&bridge, bdoc, NULL);
 
   /* U+000B soft break */
   night_word_canvas_select_range(canvas, 1, strlen("Second line"), 1, strlen("Second line"));

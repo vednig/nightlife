@@ -52,6 +52,10 @@ typedef struct {
   FakeSnapshot redo_stack[NL_FAKE_MAX_UNDO];
   size_t n_redo;
   bool dirty;
+  bool has_saved_once;
+  uint64_t edit_gen;
+  uint64_t saved_gen;
+  uint64_t layout_rev;
   bool in_txn;
   uint64_t active_txn_id;
   FakeSnapshot txn_pre_snapshot;
@@ -993,8 +997,25 @@ int32_t nl_doc_save_docx(uint64_t ctx_id, uint64_t doc_id, uint64_t *out_buf) {
 
   int32_t rc = alloc_buf(ctx, zip_bytes, zip_len, out_buf);
   free(zip_bytes);
-  if (rc == NL_OK) doc->dirty = false;
+  if (rc == NL_OK) {
+    doc->has_saved_once = true;
+    doc->saved_gen = doc->edit_gen;
+  }
+  /* v1.1/v1.2: nl_doc_save_docx does NOT clear dirty; caller calls nl_doc_mark_saved after durable write. */
   return rc;
+}
+
+int32_t nl_doc_mark_saved(uint64_t ctx_id, uint64_t doc_id) {
+  FakeCtx *ctx = find_ctx(ctx_id);
+  if (!ctx) return NL_E_INVALID_HANDLE;
+  FakeDoc *doc = find_doc(ctx, doc_id);
+  if (!doc) return NL_E_INVALID_HANDLE;
+  if (doc->in_txn) return NL_E_TXN_STATE;
+  if (!doc->has_saved_once) return NL_E_INVALID_ARG;
+  if (doc->saved_gen == doc->edit_gen) {
+    doc->dirty = false;
+  }
+  return NL_OK;
 }
 
 int32_t nl_doc_close(uint64_t ctx_id, uint64_t doc_id) {
@@ -1305,6 +1326,8 @@ int32_t nl_txn_commit(uint64_t ctx_id, uint64_t txn_id) {
   doc->n_redo = 0;
 
   doc->dirty = true;
+  doc->edit_gen++;
+  doc->layout_rev++;
   doc->in_txn = false;
   doc->active_txn_id = 0;
   remove_txn_slot(ctx, txn_id);
@@ -1343,6 +1366,8 @@ int32_t nl_doc_undo(uint64_t ctx_id, uint64_t doc_id, uint32_t *out_did) {
   }
   doc->cur = doc->undo_stack[--doc->n_undo];
   doc->dirty = true;
+  doc->edit_gen++;
+  doc->layout_rev++;
   *out_did = 1;
   return NL_OK;
 }
@@ -1364,6 +1389,8 @@ int32_t nl_doc_redo(uint64_t ctx_id, uint64_t doc_id, uint32_t *out_did) {
   }
   doc->cur = doc->redo_stack[--doc->n_redo];
   doc->dirty = true;
+  doc->edit_gen++;
+  doc->layout_rev++;
   *out_did = 1;
   return NL_OK;
 }
@@ -1411,51 +1438,191 @@ static size_t utf8_decode_one(const char *s, size_t rem, uint32_t *out_cp) {
   return 1;
 }
 
-int32_t nl_doc_layout(uint64_t ctx_id, uint64_t doc_id, uint32_t width_milli_pt, uint64_t *out_buf) {
+static bool is_combining_or_extend(uint32_t cp) {
+  return (cp >= 0x0300 && cp <= 0x036F) ||
+         (cp >= 0x1AB0 && cp <= 0x1AFF) ||
+         (cp >= 0x1DC0 && cp <= 0x1DFF) ||
+         (cp >= 0x20D0 && cp <= 0x20FF) ||
+         (cp >= 0xFE00 && cp <= 0xFE0F) ||
+         (cp >= 0xFE20 && cp <= 0xFE2F) ||
+         cp == 0x200D; /* ZWJ */
+}
+
+static size_t prev_scalar_off(const char *s, size_t off) {
+  if (off == 0) return 0;
+  size_t p = off - 1;
+  while (p > 0 && (((uint8_t)s[p]) & 0xC0u) == 0x80u) p--;
+  return p;
+}
+
+static void find_cluster_bounds(const char *s, size_t len, size_t off, size_t *out_start, size_t *out_end) {
+  if (len == 0) { *out_start = 0; *out_end = 0; return; }
+  /* Walk backward to start of cluster containing/preceding off */
+  size_t cur = off;
+  if (cur > len) cur = len;
+  /* Compute all cluster boundaries left-to-right for exact consistency on mid-cluster offsets */
+  size_t c_start = 0;
+  size_t pos = 0;
+  while (pos < len) {
+    uint32_t cp = 0;
+    size_t clen = utf8_decode_one(s + pos, len - pos, &cp);
+    size_t c_end = pos + clen;
+    while (c_end < len) {
+      uint32_t ncp = 0;
+      size_t nlen = utf8_decode_one(s + c_end, len - c_end, &ncp);
+      if (ncp == 0x200D) {
+        c_end += nlen;
+        if (c_end < len) {
+          uint32_t joined = 0;
+          c_end += utf8_decode_one(s + c_end, len - c_end, &joined);
+        }
+        continue;
+      }
+      if (is_combining_or_extend(ncp)) {
+        c_end += nlen;
+        continue;
+      }
+      break;
+    }
+    if (off >= c_start && off < c_end) {
+      *out_start = c_start;
+      *out_end = c_end;
+      return;
+    }
+    c_start = c_end;
+    pos = c_end;
+  }
+  *out_start = len;
+  *out_end = len;
+}
+
+static int fake_word_class(uint32_t cp) {
+  if (cp == ' ' || cp == '\t' || cp == '\x0b' || cp == 0xA0u) return 0; /* whitespace */
+  if ((cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') ||
+      (cp >= '0' && cp <= '9') || cp == '_' || cp >= 0xC0u) {
+    return 1; /* word */
+  }
+  return 2; /* punctuation / symbol */
+}
+
+int32_t nl_doc_boundary(uint64_t ctx_id, uint64_t doc_id, uint64_t para_idx, uint64_t byte_offset,
+                        uint32_t kind, uint32_t dir, uint64_t *out_byte_offset) {
   FakeCtx *ctx = find_ctx(ctx_id);
   if (!ctx) return NL_E_INVALID_HANDLE;
   FakeDoc *doc = find_doc(ctx, doc_id);
   if (!doc) return NL_E_INVALID_HANDLE;
-  if (!out_buf) return NL_E_INVALID_ARG;
+  if (!out_byte_offset) return NL_E_INVALID_ARG;
+  if (para_idx >= doc->cur.n_paras) return NL_E_RANGE;
+  const FakePara *p = &doc->cur.paras[para_idx];
+  if (!is_utf8_boundary(p->text, p->len, (size_t)byte_offset)) return NL_E_RANGE;
+  if (kind != NL_BOUNDARY_GRAPHEME && kind != NL_BOUNDARY_WORD) return NL_E_INVALID_ARG;
+  if (dir != NL_DIR_PREV && dir != NL_DIR_NEXT) return NL_E_INVALID_ARG;
 
-  const int32_t page_w = (width_milli_pt >= 200000) ? (int32_t)width_milli_pt : 612000;
+  size_t off = (size_t)byte_offset;
+  if (kind == NL_BOUNDARY_GRAPHEME) {
+    if (dir == NL_DIR_PREV) {
+      if (off == 0) { *out_byte_offset = 0; return NL_OK; }
+      size_t cs = 0, ce = 0;
+      find_cluster_bounds(p->text, p->len, off, &cs, &ce);
+      if (off > cs && off < ce) {
+        /* Mid-cluster scalar boundary: PREV returns cluster start */
+        *out_byte_offset = (uint64_t)cs;
+      } else {
+        size_t prev = prev_scalar_off(p->text, off);
+        find_cluster_bounds(p->text, p->len, prev, &cs, &ce);
+        *out_byte_offset = (uint64_t)cs;
+      }
+    } else {
+      if (off >= p->len) { *out_byte_offset = (uint64_t)p->len; return NL_OK; }
+      size_t cs = 0, ce = 0;
+      find_cluster_bounds(p->text, p->len, off, &cs, &ce);
+      *out_byte_offset = (uint64_t)ce;
+    }
+    return NL_OK;
+  }
+
+  /* NL_BOUNDARY_WORD: stops at both sides of spaces and punctuation */
+  if (dir == NL_DIR_PREV) {
+    if (off == 0) { *out_byte_offset = 0; return NL_OK; }
+    size_t prev = prev_scalar_off(p->text, off);
+    uint32_t cp0 = 0;
+    utf8_decode_one(p->text + prev, off - prev, &cp0);
+    int cls = fake_word_class(cp0);
+    size_t i = prev;
+    while (i > 0) {
+      size_t pp = prev_scalar_off(p->text, i);
+      uint32_t cp = 0;
+      utf8_decode_one(p->text + pp, i - pp, &cp);
+      if (fake_word_class(cp) != cls) break;
+      i = pp;
+    }
+    *out_byte_offset = (uint64_t)i;
+  } else {
+    if (off >= p->len) { *out_byte_offset = (uint64_t)p->len; return NL_OK; }
+    uint32_t cp0 = 0;
+    size_t step0 = utf8_decode_one(p->text + off, p->len - off, &cp0);
+    int cls = fake_word_class(cp0);
+    size_t i = off + step0;
+    while (i < p->len) {
+      uint32_t cp = 0;
+      size_t step = utf8_decode_one(p->text + i, p->len - i, &cp);
+      if (fake_word_class(cp) != cls) break;
+      i += step;
+    }
+    *out_byte_offset = (uint64_t)i;
+  }
+  return NL_OK;
+}
+
+static int32_t fake_layout_impl(FakeCtx *ctx, FakeDoc *doc, uint32_t width_milli_pt,
+                                bool use_range, uint64_t y_from, uint64_t y_to,
+                                uint64_t *out_buf) {
+  if (use_range && y_from > y_to) return NL_E_INVALID_ARG;
+
+  const int32_t page_w = (width_milli_pt >= 36000) ? (int32_t)width_milli_pt : 612000;
   const int32_t page_h = 792000;
-  const int32_t margin = 72000;
+  const int32_t margin = (page_w / 8 < 72000) ? (page_w / 8) : 72000;
   const int32_t content_w = page_w - 2 * margin;
   const int32_t line_h = 16500;
   const int32_t baseline_off = 12500;
 
-  StrBuf sb = {0};
+  StrBuf lines_sb = {0};
+  StrBuf blocks_sb = {0};
   char num[512];
-  snprintf(num, sizeof(num), "{\"v\":1,\"page\":{\"w\":%d,\"h\":%d,\"margin\":%d},\"lines\":[",
-           page_w, page_h, margin);
-  sb_append(&sb, num);
-
   int32_t y = margin;
   bool first_line = true;
+  bool first_block = true;
 
   for (size_t pi = 0; pi < doc->cur.n_paras; pi++) {
     const FakePara *p = &doc->cur.paras[pi];
     if (p->len == 0) {
-      if (!first_line) sb_append(&sb, ",");
-      first_line = false;
-      snprintf(num, sizeof(num),
-               "{\"para\":%zu,\"y\":%d,\"baseline\":%d,\"h\":%d,\"runs\":[{\"x\":%d,\"w\":0,\"text\":\"\",\"byte_start\":0,\"font\":\"Carlito\",\"size\":11000,\"b\":0,\"i\":0,\"u\":0,\"advances\":[]}]}",
-               pi, y, y + baseline_off, line_h, margin);
-      sb_append(&sb, num);
-      y += line_h;
+      bool vis = !use_range || ((uint64_t)(y + line_h) > y_from && (uint64_t)y < y_to);
+      if (vis) {
+        if (!first_line) sb_append(&lines_sb, ",");
+        first_line = false;
+        snprintf(num, sizeof(num),
+                 "{\"para\":%zu,\"y\":%d,\"baseline\":%d,\"h\":%d,\"soft_break_after\":false,\"runs\":[{\"x\":%d,\"w\":0,\"text\":\"\",\"byte_start\":0,\"font\":\"Carlito\",\"size\":11000,\"b\":0,\"i\":0,\"u\":0,\"advances\":[]}]}",
+                 pi, y, y + baseline_off, line_h, margin);
+        sb_append(&lines_sb, num);
+      }
+      y += line_h + 4000;
       continue;
     }
 
     size_t line_start = 0;
     while (line_start < p->len) {
-      /* Greedy wrap on content_w */
       int32_t cur_w = 0;
       size_t pos = line_start;
       size_t last_space_end = 0;
+      bool soft_break = false;
       while (pos < p->len) {
         uint32_t cp = 0;
         size_t clen = utf8_decode_one(p->text + pos, p->len - pos, &cp);
+        if (cp == 0x0B) {
+          pos += clen;
+          soft_break = true;
+          break;
+        }
         int32_t cadv = fake_carlito_char_advance_mpt(cp, (p->fmt[pos] & NL_FORMAT_BOLD) != 0);
         if (pos > line_start && cur_w + cadv > content_w) {
           if (last_space_end > line_start) pos = last_space_end;
@@ -1471,70 +1638,127 @@ int32_t nl_doc_layout(uint64_t ctx_id, uint64_t doc_id, uint32_t width_milli_pt,
       }
       size_t line_end = pos;
 
-      if (!first_line) sb_append(&sb, ",");
-      first_line = false;
-      snprintf(num, sizeof(num), "{\"para\":%zu,\"y\":%d,\"baseline\":%d,\"h\":%d,\"runs\":[",
-               pi, y, y + baseline_off, line_h);
-      sb_append(&sb, num);
-
-      int32_t run_x = margin;
-      size_t ri = line_start;
-      bool first_run = true;
-      while (ri < line_end) {
-        uint8_t fmt = p->fmt[ri];
-        size_t rj = ri + 1;
-        while (rj < line_end && p->fmt[rj] == fmt) rj++;
-
-        /* Ensure UTF-8 boundary for rj */
-        while (rj < line_end && !is_utf8_boundary(p->text, p->len, rj)) rj++;
-
-        if (!first_run) sb_append(&sb, ",");
-        first_run = false;
-
-        int32_t run_w = 0;
-        StrBuf adv_sb = {0};
-        sb_append(&adv_sb, "[");
-        bool first_adv = true;
-        size_t cp_pos = ri;
-        while (cp_pos < rj) {
-          uint32_t cp = 0;
-          size_t clen = utf8_decode_one(p->text + cp_pos, rj - cp_pos, &cp);
-          int32_t cadv = fake_carlito_char_advance_mpt(cp, (fmt & NL_FORMAT_BOLD) != 0);
-          run_w += cadv;
-          if (!first_adv) sb_append(&adv_sb, ",");
-          first_adv = false;
-          snprintf(num, sizeof(num), "%d", cadv);
-          sb_append(&adv_sb, num);
-          cp_pos += clen;
-        }
-        sb_append(&adv_sb, "]");
-
-        snprintf(num, sizeof(num), "{\"x\":%d,\"w\":%d,\"text\":", run_x, run_w);
-        sb_append(&sb, num);
-        sb_append_json_str(&sb, p->text + ri, rj - ri);
+      bool vis = !use_range || ((uint64_t)(y + line_h) > y_from && (uint64_t)y < y_to);
+      if (vis) {
+        if (!first_line) sb_append(&lines_sb, ",");
+        first_line = false;
         snprintf(num, sizeof(num),
-                 ",\"byte_start\":%zu,\"font\":\"Carlito\",\"size\":11000,\"b\":%d,\"i\":%d,\"u\":%d,\"advances\":",
-                 ri, (fmt & NL_FORMAT_BOLD) ? 1 : 0, (fmt & NL_FORMAT_ITALIC) ? 1 : 0,
-                 (fmt & NL_FORMAT_UNDERLINE) ? 1 : 0);
-        sb_append(&sb, num);
-        sb_append(&sb, adv_sb.data);
-        sb_append(&sb, "}");
-        free(adv_sb.data);
+                 "{\"para\":%zu,\"y\":%d,\"baseline\":%d,\"h\":%d,\"soft_break_after\":%s,\"runs\":[",
+                 pi, y, y + baseline_off, line_h, soft_break ? "true" : "false");
+        sb_append(&lines_sb, num);
 
-        run_x += run_w;
-        ri = rj;
+        int32_t run_x = margin;
+        size_t ri = line_start;
+        bool first_run = true;
+        while (ri < line_end) {
+          uint8_t fmt = p->fmt[ri];
+          size_t rj = ri + 1;
+          while (rj < line_end && p->fmt[rj] == fmt) rj++;
+          while (rj < line_end && !is_utf8_boundary(p->text, p->len, rj)) rj++;
+
+          if (!first_run) sb_append(&lines_sb, ",");
+          first_run = false;
+
+          int32_t run_w = 0;
+          StrBuf adv_sb = {0};
+          sb_append(&adv_sb, "[");
+          bool first_adv = true;
+          size_t cp_pos = ri;
+          while (cp_pos < rj) {
+            uint32_t cp = 0;
+            size_t clen = utf8_decode_one(p->text + cp_pos, rj - cp_pos, &cp);
+            int32_t cadv = (cp < 0x20) ? 0 : fake_carlito_char_advance_mpt(cp, (fmt & NL_FORMAT_BOLD) != 0);
+            run_w += cadv;
+            if (!first_adv) sb_append(&adv_sb, ",");
+            first_adv = false;
+            snprintf(num, sizeof(num), "%d", cadv);
+            sb_append(&adv_sb, num);
+            cp_pos += clen;
+          }
+          sb_append(&adv_sb, "]");
+
+          snprintf(num, sizeof(num), "{\"x\":%d,\"w\":%d,\"text\":", run_x, run_w);
+          sb_append(&lines_sb, num);
+          sb_append_json_str(&lines_sb, p->text + ri, rj - ri);
+          snprintf(num, sizeof(num),
+                   ",\"byte_start\":%zu,\"font\":\"Carlito\",\"size\":11000,\"b\":%d,\"i\":%d,\"u\":%d,\"advances\":",
+                   ri, (fmt & NL_FORMAT_BOLD) ? 1 : 0, (fmt & NL_FORMAT_ITALIC) ? 1 : 0,
+                   (fmt & NL_FORMAT_UNDERLINE) ? 1 : 0);
+          sb_append(&lines_sb, num);
+          sb_append(&lines_sb, adv_sb.data);
+          sb_append(&lines_sb, "}");
+          free(adv_sb.data);
+
+          run_x += run_w;
+          ri = rj;
+        }
+        sb_append(&lines_sb, "]}");
       }
-      sb_append(&sb, "]}");
       y += line_h;
       line_start = line_end;
     }
-    y += 4000; /* paragraph spacing */
+    y += 4000;
   }
 
-  sb_append(&sb, "]}");
-  int32_t rc = alloc_str_buf(ctx, sb.data, out_buf);
-  free(sb.data);
+  /* Emit flat placeholder blocks for any unsupported w:tbl constructs */
+  for (size_t ui = 0; ui < doc->n_unsupported; ui++) {
+    if (strcmp(doc->unsupported[ui].construct, "w:tbl") == 0) {
+      int32_t bh = 24000;
+      bool bvis = !use_range || ((uint64_t)(y + bh) > y_from && (uint64_t)y < y_to);
+      if (bvis) {
+        if (!first_block) sb_append(&blocks_sb, ",");
+        first_block = false;
+        snprintf(num, sizeof(num),
+                 "{\"kind\":\"table\",\"para_after\":%zu,\"y\":%d,\"h\":%d,\"label\":\"Table (not editable in this version)\"}",
+                 doc->cur.n_paras > 0 ? doc->cur.n_paras - 1 : 0, y, bh);
+        sb_append(&blocks_sb, num);
+      }
+      y += bh + 4000;
+    }
+  }
+
+  uint64_t total_h = (uint64_t)(y + margin);
+  if (total_h < (uint64_t)page_h) total_h = (uint64_t)page_h;
+  uint64_t pages = (total_h + (uint64_t)page_h - 1) / (uint64_t)page_h;
+
+  StrBuf out = {0};
+  snprintf(num, sizeof(num),
+           "{\"v\":1,\"page\":{\"w\":%d,\"h\":%d,\"margin\":%d,\"margins\":{\"top\":%d,\"right\":%d,\"bottom\":%d,\"left\":%d}},\"pages\":%llu,\"total_h\":%llu,\"rev\":%llu,\"lines\":[",
+           page_w, page_h, margin, margin, margin, margin, margin,
+           (unsigned long long)pages,
+           (unsigned long long)total_h,
+           (unsigned long long)doc->layout_rev);
+  sb_append(&out, num);
+  if (lines_sb.data) sb_append(&out, lines_sb.data);
+  sb_append(&out, "],\"blocks\":[");
+  if (blocks_sb.data) sb_append(&out, blocks_sb.data);
+  sb_append(&out, "],\"caret_stops\":\"advances\"}");
+
+  free(lines_sb.data);
+  free(blocks_sb.data);
+
+  int32_t rc = alloc_str_buf(ctx, out.data, out_buf);
+  free(out.data);
   return rc;
+}
+
+int32_t nl_doc_layout(uint64_t ctx_id, uint64_t doc_id, uint32_t width_milli_pt, uint64_t *out_buf) {
+  FakeCtx *ctx = find_ctx(ctx_id);
+  if (!ctx) return NL_E_INVALID_HANDLE;
+  FakeDoc *doc = find_doc(ctx, doc_id);
+  if (!doc) return NL_E_INVALID_HANDLE;
+  if (!out_buf) return NL_E_INVALID_ARG;
+  return fake_layout_impl(ctx, doc, width_milli_pt, false, 0, 0, out_buf);
+}
+
+int32_t nl_doc_layout_range(uint64_t ctx_id, uint64_t doc_id, uint32_t width_milli_pt,
+                            uint64_t y_from, uint64_t y_to, uint64_t *out_buf) {
+  FakeCtx *ctx = find_ctx(ctx_id);
+  if (!ctx) return NL_E_INVALID_HANDLE;
+  FakeDoc *doc = find_doc(ctx, doc_id);
+  if (!doc) return NL_E_INVALID_HANDLE;
+  if (!out_buf) return NL_E_INVALID_ARG;
+  return fake_layout_impl(ctx, doc, width_milli_pt, true, y_from, y_to, out_buf);
 }
 
 int32_t nl_command_list(uint64_t ctx_id, uint64_t *out_buf) {

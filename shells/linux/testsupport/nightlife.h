@@ -15,7 +15,7 @@ extern "C" {
  */
 
 #define NL_ABI_MAJOR 1u
-#define NL_ABI_MINOR 0u
+#define NL_ABI_MINOR 2u
 #define NL_ABI_VERSION ((NL_ABI_MAJOR << 16) | NL_ABI_MINOR)
 
 enum {
@@ -80,7 +80,17 @@ int32_t nl_txn_abort(uint64_t ctx, uint64_t txn);
 int32_t nl_doc_undo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
 int32_t nl_doc_redo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
 
+#define NL_BOUNDARY_GRAPHEME 1u
+#define NL_BOUNDARY_WORD 2u
+#define NL_DIR_PREV 0u
+#define NL_DIR_NEXT 1u
+
+int32_t nl_doc_mark_saved(uint64_t ctx, uint64_t doc);
+int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t byte_offset,
+                        uint32_t kind, uint32_t dir, uint64_t *out_byte_offset);
 int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t *out_buf);
+int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt,
+                            uint64_t y_from, uint64_t y_to, uint64_t *out_buf);
 int32_t nl_command_list(uint64_t ctx, uint64_t *out_buf);
 
 #ifdef __cplusplus

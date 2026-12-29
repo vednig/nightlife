@@ -54,6 +54,14 @@ struct _NightWordCanvas {
   /* Child accessible placeholder widgets for v1.1 display-list blocks[] */
   GPtrArray *block_widgets;
 
+  /* v1.2 viewport layout-range tracking & scrolled-window binding */
+  uint64_t dl_y_from;
+  uint64_t dl_y_to;
+  uint64_t layout_range_calls;
+  GtkAdjustment *attached_vadj;
+  gulong vadj_handler_id;
+  bool fetching_range;
+
   /* Theme-resolved CSS probe widgets (avoids hard-coded colors and deprecated GtkStyleContext) */
   GtkWidget *probe_paper_bg;
   GtkWidget *probe_paper_fg;
@@ -398,14 +406,14 @@ static bool find_caret_geometry_mpt(NightWordCanvas *self, uint64_t para, uint64
       const NlLayoutRun *last = &best_line->runs[best_line->n_runs - 1];
       *out_x = last->x + last->w;
     } else {
-      *out_x = self->dl.page_margin;
+      *out_x = self->dl.margin_left;
     }
     *out_y = best_line->y;
     *out_h = best_line->h;
     return true;
   }
-  *out_x = self->dl.page_margin;
-  *out_y = self->dl.page_margin;
+  *out_x = self->dl.margin_left;
+  *out_y = self->dl.margin_top;
   *out_h = 16500;
   return false;
 }
@@ -583,7 +591,121 @@ void night_word_canvas_get_active_format(NightWordCanvas *self, bool *out_b, boo
   if (out_u) *out_u = u;
 }
 
+static void rebuild_block_widgets(NightWordCanvas *self);
+static bool fetch_layout_range(NightWordCanvas *self, uint64_t y_from, uint64_t y_to, bool allow_resize);
+static void compute_viewport_range_mpt(NightWordCanvas *self, uint64_t *out_y_from, uint64_t *out_y_to);
+
+static void on_vadj_value_changed(GtkAdjustment *vadj, gpointer user_data) {
+  (void)vadj;
+  NightWordCanvas *self = NIGHT_WORD_CANVAS(user_data);
+  if (self->fetching_range || !self->bridge || !self->bridge->initialized ||
+      self->bridge->trapped || self->doc == 0 || !nl_bridge_has_v12(self->bridge)) {
+    return;
+  }
+  uint64_t y_from = 0, y_to = 0;
+  compute_viewport_range_mpt(self, &y_from, &y_to);
+  self->fetching_range = true;
+  fetch_layout_range(self, y_from, y_to, false);
+  self->fetching_range = false;
+  gtk_widget_queue_draw(GTK_WIDGET(self));
+}
+
+static void attach_vadjustment(NightWordCanvas *self) {
+  GtkWidget *sw = gtk_widget_get_ancestor(GTK_WIDGET(self), GTK_TYPE_SCROLLED_WINDOW);
+  GtkAdjustment *vadj = sw ? gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw)) : NULL;
+  if (vadj == self->attached_vadj) return;
+  if (self->attached_vadj && self->vadj_handler_id > 0) {
+    g_signal_handler_disconnect(self->attached_vadj, self->vadj_handler_id);
+    self->vadj_handler_id = 0;
+  }
+  self->attached_vadj = vadj;
+  if (vadj) {
+    self->vadj_handler_id =
+        g_signal_connect(vadj, "value-changed", G_CALLBACK(on_vadj_value_changed), self);
+  }
+}
+
+static void compute_viewport_range_mpt(NightWordCanvas *self, uint64_t *out_y_from, uint64_t *out_y_to) {
+  attach_vadjustment(self);
+  double s = night_word_canvas_get_mpt_to_px(self);
+  double vis_top_mpt = 0.0;
+  double vis_h_mpt = 792000.0;
+  if (self->attached_vadj) {
+    double page = gtk_adjustment_get_page_size(self->attached_vadj);
+    double val = gtk_adjustment_get_value(self->attached_vadj);
+    if (page > 0.0 && s > 0.0) {
+      vis_top_mpt = MAX(0.0, (val - 24.0) / s);
+      vis_h_mpt = MAX(72000.0, page / s);
+    }
+  }
+  /* Contract v1.2: viewport plus at most one viewport of overscan (0.5 before + 0.5 after). */
+  double y0 = MAX(0.0, vis_top_mpt - 0.5 * vis_h_mpt);
+  double y1 = vis_top_mpt + vis_h_mpt + 0.5 * vis_h_mpt;
+  *out_y_from = (uint64_t)floor(y0);
+  *out_y_to = (uint64_t)ceil(y1);
+  if (*out_y_to <= *out_y_from) *out_y_to = *out_y_from + 792000u;
+}
+
+static bool caret_para_in_dl(NightWordCanvas *self) {
+  if (!self->has_dl) return false;
+  for (size_t li = 0; li < self->dl.n_lines; li++) {
+    if (self->dl.lines[li].para == self->caret_para) return true;
+  }
+  return false;
+}
+
+static bool fetch_layout_range(NightWordCanvas *self, uint64_t y_from, uint64_t y_to, bool allow_resize) {
+  NlDisplayList next_dl = {0};
+  GError *err = NULL;
+  /* width_milli_pt=0 uses the document's own page width & page.h / margins. */
+  if (!nl_bridge_doc_layout_range(self->bridge, self->doc, 0u, y_from, y_to, &next_dl, &err)) {
+    emit_bridge_error(self, err);
+    g_clear_error(&err);
+    return false;
+  }
+  uint64_t prev_total = self->has_dl ? self->dl.total_h : 0;
+  nl_display_list_free(&self->dl);
+  self->dl = next_dl;
+  self->has_dl = true;
+  self->dl_y_from = y_from;
+  self->dl_y_to = y_to;
+  if (nl_bridge_has_v12(self->bridge)) {
+    self->layout_range_calls++;
+  }
+  rebuild_block_widgets(self);
+  if (allow_resize && (!self->has_dl || self->dl.total_h != prev_total || !nl_bridge_has_v12(self->bridge))) {
+    gtk_widget_queue_resize(GTK_WIDGET(self));
+  }
+  return true;
+}
+
+static void ensure_caret_in_dl(NightWordCanvas *self) {
+  if (!self->bridge || !nl_bridge_has_v12(self->bridge) || !self->has_dl || self->n_paras == 0) {
+    return;
+  }
+  if (caret_para_in_dl(self)) return;
+
+  uint64_t single_h = (self->dl.page_h > 0) ? (uint64_t)self->dl.page_h : 792000u;
+  uint64_t total_h = (self->dl.total_h > 0)
+                         ? self->dl.total_h
+                         : ((self->dl.pages > 0 ? self->dl.pages : 1u) * single_h);
+  uint64_t cur_span = (self->dl_y_to > self->dl_y_from) ? (self->dl_y_to - self->dl_y_from) : single_h;
+  uint64_t approx_y = 0;
+  if (self->caret_para + 1 >= self->n_paras) {
+    approx_y = total_h;
+  } else {
+    double frac = (double)self->caret_para / (double)self->n_paras;
+    approx_y = (uint64_t)llround(frac * (double)total_h);
+  }
+  uint64_t y_from = (approx_y > cur_span / 2) ? (approx_y - cur_span / 2) : 0;
+  uint64_t y_to = y_from + cur_span;
+  self->fetching_range = true;
+  fetch_layout_range(self, y_from, y_to, false);
+  self->fetching_range = false;
+}
+
 static void notify_caret_and_format(NightWordCanvas *self) {
+  ensure_caret_in_dl(self);
   self->pending_scroll_to_caret = true;
   night_word_canvas_scroll_to_caret(self);
   update_im_cursor_location(self);
@@ -619,22 +741,14 @@ static void rebuild_block_widgets(NightWordCanvas *self) {
 void night_word_canvas_refresh(NightWordCanvas *self) {
   if (!self->bridge || !self->bridge->initialized || self->bridge->trapped || self->doc == 0) return;
 
-  /* PL-009: Lay out strictly at fixed page width independent of zoom and viewport width */
-  NlDisplayList next_dl = {0};
-  GError *err = NULL;
-  if (!nl_bridge_doc_layout(self->bridge, self->doc, NL_PAGE_WIDTH_MPT, &next_dl, &err)) {
-    emit_bridge_error(self, err);
-    g_clear_error(&err);
-    return;
-  }
-  nl_display_list_free(&self->dl);
-  self->dl = next_dl;
-  self->has_dl = true;
+  uint64_t y_from = 0, y_to = 0;
+  compute_viewport_range_mpt(self, &y_from, &y_to);
+  if (!fetch_layout_range(self, y_from, y_to, true)) return;
 
   reload_cached_paras(self);
   clamp_pos(self, &self->caret_para, &self->caret_byte);
   clamp_pos(self, &self->anchor_para, &self->anchor_byte);
-  rebuild_block_widgets(self);
+  ensure_caret_in_dl(self);
 
   self->pending_scroll_to_caret = true;
   gtk_widget_queue_resize(GTK_WIDGET(self));
@@ -1115,6 +1229,10 @@ void night_word_canvas_get_caret_line_col(NightWordCanvas *self, uint64_t *out_l
   if (out_col) *out_col = col;
 }
 
+uint64_t night_word_canvas_get_layout_range_calls(NightWordCanvas *self) {
+  return self->layout_range_calls;
+}
+
 const NlDisplayList *night_word_canvas_get_display_list(NightWordCanvas *self) {
   return self->has_dl ? &self->dl : NULL;
 }
@@ -1427,14 +1545,19 @@ static void on_click_pressed(GtkGestureClick *gesture, int n_press, double x, do
 
   if (n_press == 2 && self->n_paras > 0 && np < self->n_paras) {
     /* PL-013: Double-click word selection via core nl_bridge_doc_boundary */
+    uint64_t plen = self->paras[np].byte_len;
     uint64_t ws = nb, we = nb;
     GError *err = NULL;
-    if (!nl_bridge_doc_boundary(self->bridge, self->doc, np, nb,
-                                NL_BOUNDARY_WORD, NL_DIR_PREV, &ws, &err)) {
-      g_clear_error(&err);
+    if (nb < plen) {
+      if (!nl_bridge_doc_boundary(self->bridge, self->doc, np, nb,
+                                  NL_BOUNDARY_WORD, NL_DIR_NEXT, &we, &err)) {
+        g_clear_error(&err);
+      }
+    } else {
+      we = plen;
     }
-    if (!nl_bridge_doc_boundary(self->bridge, self->doc, np, ws,
-                                NL_BOUNDARY_WORD, NL_DIR_NEXT, &we, &err)) {
+    if (!nl_bridge_doc_boundary(self->bridge, self->doc, np, we,
+                                NL_BOUNDARY_WORD, NL_DIR_PREV, &ws, &err)) {
       g_clear_error(&err);
     }
     self->anchor_para = np;
@@ -1516,22 +1639,24 @@ static void night_word_canvas_measure(GtkWidget *widget, GtkOrientation orientat
     *minimum = MAX(nat_w, 320);
     *natural = MAX(nat_w, 320);
   } else {
-    int32_t single_h = (self->has_dl ? self->dl.page_h : 792000);
+    int32_t single_h = (self->has_dl && self->dl.page_h > 0) ? self->dl.page_h : 792000;
     uint64_t pages = (self->has_dl && self->dl.pages > 0) ? self->dl.pages : 1;
-    int64_t content_h = (int64_t)pages * single_h;
-    if (self->has_dl && self->dl.n_lines > 0) {
-      const NlLayoutLine *last = &self->dl.lines[self->dl.n_lines - 1];
-      int64_t needed = (int64_t)last->y + last->h + self->dl.page_margin;
-      if (needed > content_h) content_h = needed;
-    }
-    if (self->has_dl) {
+    int64_t content_h = (self->has_dl && self->dl.total_h > 0)
+                            ? (int64_t)self->dl.total_h
+                            : (int64_t)pages * single_h;
+    if (self->has_dl && self->dl.total_h == 0) {
+      if (self->dl.n_lines > 0) {
+        const NlLayoutLine *last = &self->dl.lines[self->dl.n_lines - 1];
+        int64_t needed = (int64_t)last->y + last->h + self->dl.margin_bottom;
+        if (needed > content_h) content_h = needed;
+      }
       for (size_t bi = 0; bi < self->dl.n_blocks; bi++) {
-        int64_t needed = (int64_t)self->dl.blocks[bi].y + self->dl.blocks[bi].h + self->dl.page_margin;
+        int64_t needed = (int64_t)self->dl.blocks[bi].y + self->dl.blocks[bi].h + self->dl.margin_bottom;
         if (needed > content_h) content_h = needed;
       }
     }
     int nat_h = (int)ceil((double)content_h * s + 48.0);
-    /* PL-002: report full content height as minimum so GtkViewport scrolls multi-page docs */
+    /* PL-002 / v1.2: report full total_h as minimum so GtkViewport scrolls multi-page docs */
     *minimum = MAX(nat_h, 240);
     *natural = MAX(nat_h, 240);
   }
@@ -1541,6 +1666,7 @@ static void night_word_canvas_measure(GtkWidget *widget, GtkOrientation orientat
 
 static void night_word_canvas_size_allocate(GtkWidget *widget, int width, int height, int baseline) {
   NightWordCanvas *self = NIGHT_WORD_CANVAS(widget);
+  attach_vadjustment(self);
   GTK_WIDGET_CLASS(night_word_canvas_parent_class)->size_allocate(widget, width, height, baseline);
 
   GtkWidget *probes[] = {
@@ -1556,8 +1682,8 @@ static void night_word_canvas_size_allocate(GtkWidget *widget, int width, int he
     double s = night_word_canvas_get_mpt_to_px(self);
     double ox = 0, oy = 0;
     page_origin_px(self, &ox, &oy);
-    int bx = (int)floor(ox + self->dl.page_margin * s);
-    int bw_px = MAX(1, (int)ceil((self->dl.page_w - 2 * self->dl.page_margin) * s));
+    int bx = (int)floor(ox + self->dl.margin_left * s);
+    int bw_px = MAX(1, (int)ceil((self->dl.page_w - self->dl.margin_left - self->dl.margin_right) * s));
     for (size_t bi = 0; bi < self->dl.n_blocks; bi++) {
       GtkWidget *bw = g_ptr_array_index(self->block_widgets, (guint)bi);
       GtkAllocation balloc = {
@@ -1595,12 +1721,14 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
   page_origin_px(self, &ox, &oy);
 
   int32_t page_w_mpt = self->has_dl ? self->dl.page_w : (int32_t)NL_PAGE_WIDTH_MPT;
-  int32_t single_page_h_mpt = self->has_dl ? self->dl.page_h : 792000;
+  int32_t single_page_h_mpt = (self->has_dl && self->dl.page_h > 0) ? self->dl.page_h : 792000;
   uint64_t pages = (self->has_dl && self->dl.pages > 0) ? self->dl.pages : 1;
-  int64_t page_h_mpt = (int64_t)pages * single_page_h_mpt;
-  if (self->has_dl && self->dl.n_lines > 0) {
+  int64_t page_h_mpt = (self->has_dl && self->dl.total_h > 0)
+                           ? (int64_t)self->dl.total_h
+                           : (int64_t)pages * single_page_h_mpt;
+  if (self->has_dl && self->dl.total_h == 0 && self->dl.n_lines > 0) {
     const NlLayoutLine *last = &self->dl.lines[self->dl.n_lines - 1];
-    int64_t needed = (int64_t)last->y + last->h + self->dl.page_margin;
+    int64_t needed = (int64_t)last->y + last->h + self->dl.margin_bottom;
     if (needed > page_h_mpt) page_h_mpt = needed;
   }
 
@@ -1621,8 +1749,8 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
   /* PL-008: Draw v1.1 non-editable placeholder blocks */
   if (self->has_dl && self->dl.n_blocks > 0) {
     PangoContext *pctx = gtk_widget_get_pango_context(widget);
-    float bx = (float)(ox + self->dl.page_margin * s);
-    float bw = (float)((page_w_mpt - 2 * self->dl.page_margin) * s);
+    float bx = (float)(ox + self->dl.margin_left * s);
+    float bw = (float)((page_w_mpt - self->dl.margin_left - self->dl.margin_right) * s);
     for (size_t bi = 0; bi < self->dl.n_blocks; bi++) {
       const NlLayoutBlock *blk = &self->dl.blocks[bi];
       float by = (float)(oy + blk->y * s);
@@ -1848,12 +1976,17 @@ static GBytes *a11y_get_contents_at(GtkAccessibleText *text, unsigned int offset
     case GTK_ACCESSIBLE_TEXT_GRANULARITY_WORD: {
       uint64_t p = 0, b = 0;
       doc_char_to_para_byte(self, off, &p, &b);
+      uint64_t plen = (p < self->n_paras) ? self->paras[p].byte_len : 0;
       uint64_t ws = b, we = b;
       GError *err = NULL;
-      if (!nl_bridge_doc_boundary(self->bridge, self->doc, p, b, NL_BOUNDARY_WORD, NL_DIR_PREV, &ws, &err)) {
-        g_clear_error(&err);
+      if (b < plen) {
+        if (!nl_bridge_doc_boundary(self->bridge, self->doc, p, b, NL_BOUNDARY_WORD, NL_DIR_NEXT, &we, &err)) {
+          g_clear_error(&err);
+        }
+      } else {
+        we = plen;
       }
-      if (!nl_bridge_doc_boundary(self->bridge, self->doc, p, ws, NL_BOUNDARY_WORD, NL_DIR_NEXT, &we, &err)) {
+      if (!nl_bridge_doc_boundary(self->bridge, self->doc, p, we, NL_BOUNDARY_WORD, NL_DIR_PREV, &ws, &err)) {
         g_clear_error(&err);
       }
       s = (unsigned int)para_byte_to_doc_char(self, p, ws);
@@ -2156,6 +2289,11 @@ static void night_word_canvas_init(NightWordCanvas *self) {
 
 static void night_word_canvas_dispose(GObject *obj) {
   NightWordCanvas *self = NIGHT_WORD_CANVAS(obj);
+  if (self->attached_vadj && self->vadj_handler_id > 0) {
+    g_signal_handler_disconnect(self->attached_vadj, self->vadj_handler_id);
+    self->vadj_handler_id = 0;
+  }
+  self->attached_vadj = NULL;
   if (self->xft_dpi_handler_id > 0) {
     GtkSettings *settings = gtk_settings_get_default();
     if (settings) g_signal_handler_disconnect(settings, self->xft_dpi_handler_id);

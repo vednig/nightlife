@@ -48,6 +48,7 @@ void night_word_canvas_get_caret_line_col(NightWordCanvas *self, uint64_t *out_l
 void night_word_canvas_get_active_format(NightWordCanvas *self, bool *out_b, bool *out_i, bool *out_u);
 const NlDisplayList *night_word_canvas_get_display_list(NightWordCanvas *self);
 double night_word_canvas_get_mpt_to_px(NightWordCanvas *self);
+uint64_t night_word_canvas_get_layout_range_calls(NightWordCanvas *self);
 
 /* Programmatic key helper for testing navigation / drag / editing */
 void night_word_canvas_drag_select_points(NightWordCanvas *self, double x0, double y0, double x1, double y1);
