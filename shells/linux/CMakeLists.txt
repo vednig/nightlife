@@ -169,3 +169,8 @@ add_executable(test_nightword_canvas tests/test_canvas.c)
 target_compile_options(test_nightword_canvas PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(test_nightword_canvas PRIVATE nightword_shell_lib ${NL_CORE_TARGET})
 add_test(NAME nightword_canvas_headless COMMAND test_nightword_canvas)
+
+add_executable(test_bridge_traps tests/test_bridge_traps.c)
+target_compile_options(test_bridge_traps PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(test_bridge_traps PRIVATE nightword_shell_lib)
+add_test(NAME nightword_bridge_stub_tests COMMAND test_bridge_traps)
