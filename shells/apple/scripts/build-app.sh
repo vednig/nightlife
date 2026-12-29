@@ -1,0 +1,17 @@
+#!/bin/sh
+# build-app.sh macos|ios-sim|ios Debug|Release|Debug-FAKE [xcodebuild action, default build]
+set -eu
+cd "$(dirname "$0")/.."
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+platform=${1:?} config=${2:?} action=${3:-build}
+case $platform in
+    macos) scheme=NightWord destination="platform=macOS,arch=arm64" ;;
+    ios-sim) scheme=NightWordMobile destination="generic/platform=iOS Simulator" ;;
+    ios) scheme=NightWordMobile destination="generic/platform=iOS" ;;
+    *) echo "unknown platform $platform" >&2; exit 64 ;;
+esac
+xcodegen generate --quiet
+exec xcodebuild -project NightWord.xcodeproj -scheme "$scheme" -configuration "$config" \
+    -destination "$destination" -derivedDataPath build/xcode \
+    MODULE_CACHE_DIR="$HOME/Library/Developer/Xcode/DerivedData/ModuleCache.noindex" \
+    COMPILER_INDEX_STORE_ENABLE=NO "$action"

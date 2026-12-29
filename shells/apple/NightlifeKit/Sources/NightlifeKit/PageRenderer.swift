@@ -142,32 +142,40 @@ public struct PageRenderer {
         ]))
     }
 
-    /// Minimal inline composition: the marked text is drawn over the page at the caret, underlined.
-    /// It does not push later text aside until it is committed. Returns the area it covers.
-    @discardableResult
-    public func drawMarked(_ marked: EditorController.Marked, at caret: CGRect, in context: CGContext?) -> CGRect {
+    /// Where a composition is drawn, and where its own caret or selection sits.
+    public struct MarkedLayout {
+        let line: CTLine
+        let ascent: CGFloat
+        public let box: CGRect
+        public let selection: CGRect
+    }
+
+    public func layoutMarked(_ marked: EditorController.Marked, at caret: CGRect) -> MarkedLayout {
         let font = CTFontCreateWithName("Carlito-Regular" as CFString, max(11, caret.height * 0.8), nil)
         let line = Self.line(marked.text, font: font, color: theme.text)
         var ascent: CGFloat = 0, descent: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
         let start = min(caret.minX, max(0, sheetSize.width - width - 4))
         let box = CGRect(x: start, y: caret.minY, width: width + 2, height: max(caret.height, ascent + descent) + 2)
-        guard let context else { return box }
-        context.saveGState()
-        context.setFillColor(theme.sheet)
-        context.fill(box)
         let from = CTLineGetOffsetForStringIndex(line, marked.selection.location, nil)
         let to = CTLineGetOffsetForStringIndex(line, NSMaxRange(marked.selection), nil)
-        if to > from {
-            context.setFillColor(theme.selection)
-            context.fill(CGRect(x: start + from, y: box.minY, width: to - from, height: box.height))
-        }
+        return MarkedLayout(line: line, ascent: ascent, box: box,
+                            selection: CGRect(x: start + from, y: box.minY, width: to - from, height: box.height))
+    }
+
+    /// Minimal inline composition: the marked text is drawn over the page at the caret, underlined.
+    /// It does not push later text aside until it is committed.
+    public func drawMarked(_ layout: MarkedLayout, in context: CGContext) {
+        context.saveGState()
+        context.setFillColor(theme.sheet)
+        context.fill(layout.box)
+        context.setFillColor(theme.selection)
+        context.fill(layout.selection)
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        context.textPosition = CGPoint(x: start, y: caret.minY + ascent)
-        CTLineDraw(line, context)
+        context.textPosition = CGPoint(x: layout.box.minX, y: layout.box.minY + layout.ascent)
+        CTLineDraw(layout.line, context)
         context.setFillColor(theme.accent)
-        context.fill(CGRect(x: start, y: box.maxY - 1.5, width: width, height: 1.5))
+        context.fill(CGRect(x: layout.box.minX, y: layout.box.maxY - 1.5, width: layout.box.width - 2, height: 1.5))
         context.restoreGState()
-        return box
     }
 }

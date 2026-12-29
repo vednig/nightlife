@@ -1,0 +1,110 @@
+name: NightWord
+options:
+  bundleIdPrefix: org.nightlife
+  createIntermediateGroups: true
+  deploymentTarget: { macOS: "15.0", iOS: "17.4" }
+configs:
+  Debug: debug
+  Release: release
+  # The only configuration that links the test double.
+  Debug-FAKE: debug
+packages:
+  NightlifeKit: { path: NightlifeKit }
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    ARCHS: arm64
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/core/$(PLATFORM_NAME)
+    NL_CORE_LDFLAGS: -lnightlife_core
+  configs:
+    Debug-FAKE:
+      LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/fake/$(PLATFORM_NAME)
+      NL_CORE_LDFLAGS: -lnightlife_core_FAKE -lz -lc++
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG NL_FAKE_CORE
+targets:
+  NightWord:
+    type: application
+    platform: macOS
+    sources: [macOS]
+    dependencies: [{ package: NightlifeKit }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.nightlife.nightword
+        OTHER_LDFLAGS: $(NL_CORE_LDFLAGS)
+        ENABLE_HARDENED_RUNTIME: YES
+    entitlements:
+      path: generated/NightWord.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-write: true
+    info:
+      path: generated/NightWord-Info.plist
+      properties: &info
+        CFBundleDisplayName: NightWord
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.productivity
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: DOCX document
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.openxmlformats.wordprocessingml.document]
+            NSDocumentClass: WordDocument
+  NightWordMobile:
+    type: application
+    platform: iOS
+    sources: [iOS]
+    dependencies: [{ package: NightlifeKit }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.nightlife.nightword.mobile
+        PRODUCT_NAME: NightWord
+        PRODUCT_MODULE_NAME: NightWordMobile
+        OTHER_LDFLAGS: $(NL_CORE_LDFLAGS)
+        TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: generated/NightWordMobile-Info.plist
+      properties:
+        CFBundleDisplayName: NightWord
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: DOCX document
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.openxmlformats.wordprocessingml.document]
+  NightWordUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [UITests/macOS]
+    dependencies: [{ target: NightWord }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, TEST_TARGET_NAME: NightWord } }
+  NightWordMobileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests/iOS]
+    dependencies: [{ target: NightWordMobile }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, TEST_TARGET_NAME: NightWordMobile } }
+schemes:
+  NightWord:
+    build: { targets: { NightWord: all, NightWordUITests: [test] } }
+    run: { config: Debug }
+    test: { config: Debug, targets: [NightWordUITests] }
+    archive: { config: Release }
+  NightWordMobile:
+    build: { targets: { NightWordMobile: all, NightWordMobileUITests: [test] } }
+    run: { config: Debug }
+    test: { config: Debug, targets: [NightWordMobileUITests] }
+    archive: { config: Release }

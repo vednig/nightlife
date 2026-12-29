@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Original NightWord mark: monogram N, drawn for this project. scripts/make-icons.swift draws the same geometry. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#3F3AA8"/>
+  <path d="M340 712V312H434L590 560V312H684V712H590L434 464V712Z" fill="#FFFFFF"/>
+</svg>
