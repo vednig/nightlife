@@ -1,0 +1,361 @@
+/// Round-trip, edit and rejection tests over the committed corpus (run from `core/`).
+namespace nightlife.docx
+
+const CORPUS: str = "../tests/corpus/docx"
+const GOOD: [str; 12] = [
+    "01-plain-text.docx", "02-formatted-runs.docx", "03-table.docx", "04-footnotes.docx", "05-hyperlink-field.docx",
+    "06-tracked-changes.docx", "07-image.docx", "08-unicode.docx", "09-empty.docx", "10-macros.docm", "11-structure.docx",
+    "12-default-namespace.docx",
+]
+
+@derive(std.Json)
+struct Golden { paragraphs: Vec<str>, constructs: Vec<str> }
+
+priv fn load(name: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read("$CORPUS/$name")?
+}
+
+priv fn texts(d: Docx) -> Vec<str> fails { nightlife.model.EditError } {
+    let out: Vec<str> = []
+    for i in 0..d.doc.paragraph_count() { out.push(d.doc.paragraph(i)?.text()) }
+    out
+}
+
+priv fn xml_of(d: Docx) -> str fails { DocxError } { std.text.from_utf8_lossy(d.main_xml()?) }
+
+/// Every part except the main one is byte-identical and in the same order.
+priv fn same_other_parts(a: [u8], b: [u8], main: str) -> bool fails { zip.Error } {
+    let x = zip.Archive.from_bytes(a)?
+    let y = zip.Archive.from_bytes(b)?
+    if x.entries().len() != y.entries().len() { return false }
+    for i in 0..x.entries().len() {
+        let p = x.entries()[i].path
+        if y.entries()[i].path != p { return false }
+        if p != main && x.bytes(p, zip.Options.default())? != y.bytes(p, zip.Options.default())? { return false }
+    }
+    true
+}
+
+test "corpus: paragraph text matches the hand-written goldens and constructs are reported" {
+    provide { std.sys.Host } {
+        for name in GOOD {
+            let d = Docx.open(load(name)?)?
+            let want = std.json.decode<Golden>(std.sys.Fs.read_text("../tests/golden/docx/$name.json")?)?
+            assert texts(d)? == want.paragraphs
+            let report = d.report()
+            for c in want.constructs { assert report.contains("\"construct\":\"$c\"") }
+            assert report.ends_with("\"content_loss\":false}")
+        }
+    }
+}
+
+test "corpus: unedited open-save-reopen keeps every part byte for byte, and saving twice is identical" {
+    provide { std.sys.Host } {
+        for name in GOOD {
+            let bytes = load(name)?
+            let d = Docx.open(bytes)?
+            let saved = d.save()?
+            assert saved == d.save()?
+            let fresh = Docx.open(bytes)?
+            assert saved == fresh.save()?
+            assert same_other_parts(bytes, saved, "")?
+            let again = Docx.open(saved)?
+            assert texts(again)? == texts(d)?
+            assert again.report() == d.report()
+        }
+    }
+}
+
+test "corpus: editing any paragraph keeps the other parts, every anchor and every other block" {
+    provide { std.sys.Host } {
+        for name in GOOD {
+            let bytes = load(name)?
+            let count = Docx.open(bytes)?.doc.paragraph_count()
+            for p in 0..count {
+                let d = Docx.open(bytes)?
+                let before = d.doc.paragraph(p)?.to_owned()
+                let end = before.len()
+                d.doc.begin()?
+                d.doc.insert_text(p, end, " tail")?
+                d.doc.insert_text(p, 0, "head & <")?
+                d.doc.commit()?
+                let xml_now = xml_of(d)?
+                for it in before.inlines {
+                    match it {
+                        .Opaque { raw } => assert xml_now.contains(raw),
+                        .Open { raw, .. } => assert xml_now.contains(raw),
+                        .Close { .. } | .Text { .. } => (),
+                    }
+                }
+                let saved = d.save()?
+                assert same_other_parts(bytes, saved, d.main)?
+                let again = Docx.open(saved)?
+                assert texts(again)? == texts(d)?
+                assert again.report().ends_with("\"content_loss\":false}")
+                assert again.doc.blocks().len() == d.doc.blocks().len()
+                // Undo gives back the original file content exactly.
+                assert d.doc.undo()?
+                assert d.main_xml()? == d.src
+            }
+        }
+    }
+}
+
+test "table survives an edit next to it, in place" {
+    provide { std.sys.Host } {
+        let d = Docx.open(load("03-table.docx")?)?
+        let table = xml_of(d)?
+        table = table[table.find("<w:tbl>")?..table.find("</w:tbl>")? + 8].clone()
+        d.doc.begin()?
+        d.doc.insert_text(0, 6, " and above")?
+        d.doc.commit()?
+        let s = xml_of(Docx.open(d.save()?)?)?
+        assert s.contains("Before and above the table.</w:t></w:r></w:p>$table<w:p>")
+    }
+}
+
+test "formatting edits rewrite only bold, italic and underline" {
+    provide { std.sys.Host } {
+        let d = Docx.open(load("02-formatted-runs.docx")?)?
+        let at = d.doc.paragraph(0)?.text().find("all three")?
+        d.doc.begin()?
+        d.doc.set_format(0, at, 3, 1, 0)?
+        d.doc.set_format(0, 0, 6, 7, 7)?
+        d.doc.commit()?
+        let s = xml_of(d)?
+        assert s.contains(r#"<w:rPr><w:b w:val="0"/><w:bCs w:val="0"/><w:i/><w:color w:val="C00000"/><w:u w:val="double"/></w:rPr><w:t>all</w:t>"#)
+        assert s.contains(r#"<w:rPr><w:b/><w:i/><w:color w:val="C00000"/><w:u w:val="double"/></w:rPr><w:t xml:space="preserve"> three</w:t>"#)
+        assert s.contains(r#"<w:rPr><w:b/><w:bCs/><w:i/><w:iCs/><w:u w:val="single"/></w:rPr><w:t>Normal</w:t>"#)
+        let again = Docx.open(d.save()?)?
+        assert again.doc.paragraph(0)?.inlines.len() == d.doc.paragraph(0)?.inlines.len()
+    }
+}
+
+test "tabs and soft breaks are written back as markup" {
+    provide { std.sys.Host } {
+        let d = Docx.open(load("02-formatted-runs.docx")?)?
+        d.doc.begin()?
+        d.doc.insert_text(1, 0, "\t")?
+        d.doc.commit()?
+        assert xml_of(d)?.contains("<w:r><w:tab/><w:t>after a tab</w:t><w:br/><w:t>after a break</w:t></w:r>")
+        assert Docx.open(d.save()?)?.doc.paragraph(1)?.text() == d.doc.paragraph(1)?.text()
+    }
+}
+
+test "typing at the end of a field or link stays outside it; splitting a link closes and reopens it" {
+    provide { std.sys.Host } {
+        let d = Docx.open(load("05-hyperlink-field.docx")?)?
+        d.doc.begin()?
+        d.doc.insert_text(0, 9, "\n")?
+        d.doc.insert_text(2, 6, "X")?
+        d.doc.commit()?
+        let s = xml_of(d)?
+        assert s.contains(r#"<w:t>the</w:t></w:r></w:hyperlink></w:p><w:p><w:hyperlink r:id="rId1" w:history="1">"#)
+        assert s.contains(r#"<w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>X of the draft.</w:t>"#)
+        let _ = Tree.parse(d.main_xml()?)?
+    }
+}
+
+test "section break: split keeps it last, joining two sections reports the loss, undo clears it" {
+    provide { std.sys.Host } {
+        let d = Docx.open(load("11-structure.docx")?)?
+        d.doc.begin()?
+        d.doc.insert_text(0, 7, "\n")?
+        d.doc.commit()?
+        let s = xml_of(d)?
+        let cut = s.find("</w:p>")?
+        assert !s[..cut].contains("w:sectPr") && s[cut..].contains("<w:headerReference")
+        assert d.doc.undo()?
+        let src = Vec.new<u8>()
+        src.push_str("<w:document xmlns:w=\"$NS_TRANSITIONAL\"><w:body><w:p><w:pPr><w:sectPr/></w:pPr></w:p><w:p><w:pPr><w:sectPr><w:cols/></w:sectPr></w:pPr></w:p></w:body></w:document>")
+        let two = with_main(src)?
+        two.doc.begin()?
+        two.doc.delete_text(0, 0, 1)?
+        two.doc.commit()?
+        assert two.report().contains(r#"{"construct":"w:sectPr","count":1,"handling":"dropped-on-edit","location":"word/document.xml"}"#)
+        assert two.report().ends_with("\"content_loss\":true}")
+        assert two.doc.undo()?
+        assert two.report().ends_with("\"content_loss\":false}")
+    }
+}
+
+/// The blank package with another main part.
+priv fn with_main(main: [u8]) -> Docx fails { DocxError, zip.Error } {
+    let a = zip.Archive.from_bytes(new_package()?)?
+    a.put("word/document.xml", main, .Deflated)?
+    Docx.open(a.to_bytes())?
+}
+
+priv fn body(inner: str) -> Vec<u8> {
+    let v = Vec.new<u8>()
+    v.push_str("<w:document xmlns:w=\"$NS_TRANSITIONAL\"><w:body>$inner</w:body></w:document>")
+    v
+}
+
+test "new document: valid minimal package, nothing to report, deterministic, reopens" {
+    let d = Docx.new_blank()?
+    assert d.doc.paragraph_count() == 1
+    assert d.report() == r#"{"format":"docx","level":"F1","preserved_parts":["[Content_Types].xml","_rels/.rels","word/_rels/document.xml.rels","word/styles.xml"],"unsupported":[],"content_loss":false}"#
+    let twin = Docx.new_blank()?
+    assert d.save()? == twin.save()?
+    d.doc.begin()?
+    d.doc.insert_text(0, 0, "Hello\nworld")?
+    d.doc.commit()?
+    let again = Docx.open(d.save()?)?
+    assert texts(again)? == ["Hello", "world"]
+    assert again.save()? == d.save()?
+}
+
+test "a body without paragraphs is editable and unchanged until edited" {
+    let d = with_main(body("<w:tbl/>${default_section()}"))?
+    assert d.doc.paragraph_count() == 1
+    assert d.main_xml()? == d.src
+    d.doc.begin()?
+    d.doc.insert_text(0, 0, "x")?
+    d.doc.commit()?
+    assert xml_of(d)?.contains("<w:tbl/><w:p><w:r><w:t>x</w:t></w:r></w:p><w:sectPr>")
+    let e = with_main("<w:document xmlns:w=\"$NS_TRANSITIONAL\"><w:body/></w:document>")?
+    e.doc.begin()?
+    e.doc.insert_text(0, 0, "x")?
+    e.doc.commit()?
+    assert texts(Docx.open(e.save()?)?)? == ["x"]
+}
+
+test "an empty paragraph types with its paragraph-mark formatting" {
+    let d = with_main(body(r#"<w:p><w:pPr><w:rPr><w:b/><w:sz w:val="40"/></w:rPr></w:pPr></w:p>"#))?
+    d.doc.begin()?
+    d.doc.insert_text(0, 0, "x")?
+    d.doc.commit()?
+    assert xml_of(d)?.contains(r#"<w:r><w:rPr><w:b/><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r>"#)
+}
+
+test "namespace declarations on a paragraph follow its anchors to another paragraph" {
+    let d = with_main(body(r#"<w:p><w:r><w:t>a</w:t></w:r></w:p><w:p xmlns:z="urn:z"><w:r><w:t>b</w:t></w:r><z:thing z:k="1"/></w:p>"#))?
+    d.doc.begin()?
+    d.doc.delete_text(0, 1, 1)?
+    d.doc.commit()?
+    assert xml_of(d)?.contains(r#"<z:thing xmlns:z="urn:z" z:k="1"/>"#)
+    // A paragraph that rebinds the main prefix cannot be read by prefix: kept opaque, reported.
+    let odd = with_main(body(r#"<w:p/><w:p xmlns:w="urn:other"><w:r/></w:p>"#))?
+    assert odd.doc.paragraph_count() == 1
+    assert odd.report().contains("\"construct\":\"w:p\"")
+}
+
+test "archive comment and untouched compressed payloads survive" {
+    provide { std.sys.Host } {
+        let bytes = load("07-image.docx")?
+        let n = bytes.len()
+        bytes.put_u16_le(n - 2, 5)
+        bytes.push_str("hello")
+        let d = Docx.open(bytes)?
+        d.doc.begin()?
+        d.doc.insert_text(0, 0, "x")?
+        d.doc.commit()?
+        let saved = d.save()?
+        assert std.bytes.ends_with(saved, "\x05\x00hello")
+        let a = zip.Archive.from_bytes(bytes)?
+        let b = zip.Archive.from_bytes(saved)?
+        for i in 0..a.entries().len() {
+            if a.entries()[i].path != "word/document.xml" { assert a.entries()[i].raw_compressed == b.entries()[i].raw_compressed }
+        }
+    }
+}
+
+test "signed packages report the broken signature only after an edit" {
+    let a = zip.Archive.from_bytes(new_package()?)?
+    a.put("_xmlsignatures/sig1.xml", "<Signature/>", .Deflated)?
+    let d = Docx.open(a.to_bytes())?
+    assert d.report().ends_with("\"content_loss\":false}")
+    d.doc.begin()?
+    d.doc.insert_text(0, 0, "x")?
+    d.doc.commit()?
+    assert d.report().contains(r#""construct":"digital-signature","count":1,"handling":"dropped-on-edit""#)
+    assert d.report().ends_with("\"content_loss\":true}")
+}
+
+priv fn verdict(bytes: [u8]) -> str {
+    match try Docx.open(bytes) {
+        .Ok(_) => "ok",
+        .Err(e) => match e { .Bad { .. } => "bad", .Refused { .. } => "refused" },
+    }
+}
+
+test "unreadable input is classified, never a trap" {
+    provide { std.sys.Host } {
+        assert verdict(load("90-corrupt.docx")?) == "bad"
+        assert verdict(load("91-truncated.docx")?) == "bad"
+        assert verdict(load("92-encrypted.docx")?) == "refused"
+        assert verdict(load("93-legacy.doc")?) == "refused"
+        assert verdict(load("94-not-a-zip.docx")?) == "bad"
+        assert verdict("") == "bad"
+        assert verdict("PK") == "bad"
+    }
+}
+
+priv fn main_verdict(main: str) -> str {
+    try { let _ = with_main(main)?; "ok" } catch {
+        DocxError.Bad { .. } => "bad",
+        DocxError.Refused { .. } => "refused",
+        _ => "zip",
+    }
+}
+
+test "malformed main parts" {
+    let w = "xmlns:w=\"$NS_TRANSITIONAL\""
+    assert main_verdict("<w:document $w><w:body><w:p></w:body></w:document>") == "bad"
+    assert main_verdict("<w:document $w><w:body>") == "bad"
+    assert main_verdict("<w:document $w/>") == "bad"
+    assert main_verdict("<!DOCTYPE x [<!ENTITY a \"b\">]><w:document $w><w:body/></w:document>") == "bad"
+    assert main_verdict("<x/>") == "refused"
+    assert main_verdict("<?xml version=\"1.0\" encoding=\"windows-1252\"?><w:document $w><w:body/></w:document>") == "refused"
+    assert main_verdict("") == "bad"
+}
+
+test "every truncation and many byte flips of a real file are survivable" {
+    provide { std.sys.Host } {
+        let bytes = load("11-structure.docx")?
+        for n in 0..bytes.len() { assert verdict(bytes.view_of()[..n]) != "ok" }
+        let rng: u64 = 12345
+        for _ in 0..1500 {
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+            let at = (rng >> 33) % bytes.len()
+            let old = bytes[at]
+            bytes[at] = old ^ ((rng >> 24).to_u8() | 1)
+            let _ = verdict(bytes)
+            bytes[at] = old
+        }
+    }
+}
+
+const PIECES: [str; 7] = ["a", "é ", "漢字", "🙂", "\t", "x\ny", " & <b> "]
+
+test "random edits of corpus files always save, reopen and keep their text and parts" (seed: u64) {
+    provide { std.sys.Host } {
+        let name = GOOD[(seed * 5 + 2) % 12]
+        let bytes = load(name)?
+        verify.property(seed: seed + 77, trials: 25) { mut tape =>
+            try {
+                let d = Docx.open(bytes)?
+                for _ in 0..tape.pick(8) + 1 {
+                    let p = tape.pick(d.doc.paragraph_count())
+                    let text = d.doc.paragraph(p)?.text()
+                    let a = text.floor_char_boundary(tape.pick(text.len() + 1))
+                    let b = text.floor_char_boundary(a + tape.pick(text.len() - a + 1))
+                    d.doc.begin()?
+                    match tape.pick(4) {
+                        0 => d.doc.insert_text(p, a, PIECES[tape.pick(7)])?,
+                        1 => d.doc.delete_text(p, a, b - a)?,
+                        2 => d.doc.set_format(p, a, b - a, tape.pick(8).to_u32(), tape.pick(8).to_u32())?,
+                        _ => if p + 1 < d.doc.paragraph_count() { d.doc.delete_text(p, text.len(), 1)? },
+                    }
+                    d.doc.commit()?
+                }
+                let saved = d.save()?
+                let again = Docx.open(saved)?
+                let same = texts(again)? == texts(d)? && same_other_parts(bytes, saved, d.main)? && again.save()? == saved
+                while d.doc.undo()? {}
+                same && d.main_xml()? == d.src
+            } catch { _ => false }
+        }
+    }
+}
