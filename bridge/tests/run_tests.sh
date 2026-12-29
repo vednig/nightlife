@@ -32,6 +32,9 @@ contract() {
         xcrun clang $warn bridge/tests/contract_test.c "$t/libcore.a" -o "$t/contract_test" &&
         "$t/contract_test" "$corpus" || return 1
     # shellcheck disable=SC2086
+    xcrun clang $warn bridge/tests/roundtrip.c "$t/libcore.a" -o "$t/roundtrip" &&
+        python3 -I bridge/tests/roundtrip.py "$t/roundtrip" "$corpus" "$t" || return 1
+    # shellcheck disable=SC2086
     xcrun clang $warn -O1 -g0 bridge/tests/fuzz_api.c "$t/libcore.a" -o "$t/fuzz_plain" &&
         "$t/fuzz_plain" "$corpus" $((ops * 5)) 5
 }
