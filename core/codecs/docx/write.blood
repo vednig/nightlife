@@ -9,11 +9,14 @@ pub fn write_body(src: [u8], n: Names, scopes: Scopes, head: str, tail: str, blo
     for b in blocks {
         match b {
             .Opaque { span, .. } => out.push_bytes(src[span.start..span.end]),
-            .Para { p } => if p.origin is .Some(span) {
-                out.push_bytes(src[span.start..span.end])
-                for it in p.inlines { if it is .Open { raw, splits, .. } && splits { ids.remember(raw) } }
-            } else {
-                write_paragraph(mut out, src, n, scopes, p, mut ids)?
+            .Para { p: boxed } => {
+                let p = boxed.view()
+                if p.origin is .Some(span) {
+                    out.push_bytes(src[span.start..span.end])
+                    for it in p.inlines { if it is .Open { raw, splits, .. } && splits { ids.remember(raw) } }
+                } else {
+                    write_paragraph(mut out, src, n, scopes, p, mut ids)?
+                }
             },
         }
     }

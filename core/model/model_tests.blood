@@ -9,7 +9,7 @@ priv fn doc_of(move paras: Vec<Vec<Inline>>) -> Document {
     let blocks: Vec<Block> = []
     let i: u64 = 0
     for items in move paras {
-        blocks.push(.Para { p: Paragraph { inlines: move items, attrs: " id=\"$i\"", origin: .Some(Span { start: i, end: i + 1 }) } })
+        blocks.push(Block.of(Paragraph { inlines: move items, attrs: " id=\"$i\"", origin: .Some(Span { start: i, end: i + 1 }) }))
         i += 1
     }
     Document.new(move blocks)
@@ -93,9 +93,9 @@ test "text typed after a trailing link leaves the link" {
 
 test "opaque blocks survive a join across them" {
     let blocks: Vec<Block> = [
-        .Para { p: Paragraph { inlines: [t("a", 0)] } },
+        Block.of(Paragraph { inlines: [t("a", 0)] }),
         .Opaque { span: Span { start: 5, end: 9 }, kind: "table", label: "T" },
-        .Para { p: Paragraph { inlines: [t("b", 0)] } },
+        Block.of(Paragraph { inlines: [t("b", 0)] }),
     ]
     let d = Document.new(move blocks)
     d.begin()?
@@ -108,8 +108,8 @@ test "opaque blocks survive a join across them" {
 
 test "section breaks: kept on split, second one counted on join" {
     let d = Document.new([
-        .Para { p: Paragraph { inlines: [t("ab", 0)], section: "<s1>" } },
-        .Para { p: Paragraph { inlines: [t("c", 0)], section: "<s2>" } },
+        Block.of(Paragraph { inlines: [t("ab", 0)], section: "<s1>" }),
+        Block.of(Paragraph { inlines: [t("c", 0)], section: "<s2>" }),
     ])
     d.begin()?
     d.insert_text(0, 1, "\n")?
@@ -118,9 +118,11 @@ test "section breaks: kept on split, second one counted on join" {
     assert d.paragraph(0)?.section == "<s1>" && d.paragraph(0)?.lost_sections == 0
     d.delete_text(0, 2, 1)?
     assert d.paragraph(0)?.section == "<s2>" && d.paragraph(0)?.lost_sections == 1
+    assert d.first_section() == .Some("<s2>") && d.sections == 1
     d.commit()?
     assert d.undo()?
     assert d.paragraph(0)?.lost_sections == 0
+    assert d.first_section() == .Some("<s1>") && d.sections == 2
 }
 
 priv fn code_of(r: Result<(), EditError>) -> str {
@@ -187,7 +189,7 @@ priv fn styled(text: str, props: str, n: str) -> Paragraph {
 
 test "CM-01: removing a whole line leaves the next paragraph its own properties" {
     for first in ["Title", ""] {
-        let d = Document.new([.Para { p: styled(first, "<Heading>", " a") }, .Para { p: styled("text", "", " b") }])
+        let d = Document.new([Block.of(styled(first, "<Heading>", " a")), Block.of(styled("text", "", " b"))])
         let before = d.blocks.clone()
         d.begin()?
         d.delete_text(0, 0, first.len() + 1)?
@@ -197,7 +199,7 @@ test "CM-01: removing a whole line leaves the next paragraph its own properties"
         assert d.undo()?
         assert d.blocks == before
     }
-    let d = Document.new([.Para { p: styled("Title", "<Heading>", " a") }, .Para { p: styled("text", "", " b") }])
+    let d = Document.new([Block.of(styled("Title", "<Heading>", " a")), Block.of(styled("text", "", " b"))])
     d.begin()?
     d.delete_text(0, 2, 5)?
     assert d.paragraph(0)?.text() == "Tiext" && d.paragraph(0)?.props == "<Heading>" && d.paragraph(0)?.attrs == " a"
@@ -247,7 +249,7 @@ priv fn scoped(text: str, scope: u32) -> Paragraph {
 priv fn scopes_of(p: Paragraph) -> Vec<u32> { [it.scope() for it in p.inlines] }
 
 test "FF-007: text and paragraph attributes keep their scope through joins and splits" {
-    let paras: Vec<Block> = [.Para { p: scoped("ab", 1) }, .Para { p: scoped("cd", 2) }, .Para { p: scoped("ef", 2) }]
+    let paras: Vec<Block> = [Block.of(scoped("ab", 1)), Block.of(scoped("cd", 2)), Block.of(scoped("ef", 2))]
     let d = Document.new(paras.clone())
     d.begin()?
     d.delete_text(0, 2, 1)?
@@ -279,7 +281,7 @@ test "CM-03: only a confirmed write clears dirty, and only up to what was writte
 }
 
 test "growth limits refuse an insertion and change nothing" {
-    let d = Document.within([.Para { p: Paragraph.empty() }], Weight {}, Limits { document: 2_000_000, paragraph: 100_000, history: 50_000 }, Costs {})
+    let d = Document.within([Block.of(Paragraph.empty())], Weight {}, Limits { document: 2_000_000, paragraph: 100_000, history: 50_000 }, Costs {})
     d.begin()?
     d.insert_text(0, 0, "a")?
     let before = d.weight()
@@ -313,7 +315,7 @@ priv fn anchors(d: Document) -> u64 {
     for b in d.blocks() {
         match b {
             .Opaque { .. } => { n += 1 },
-            .Para { p } => { n += p.inlines.count({ it => it is .Opaque { .. } }) },
+            .Para { p } => { n += p.view().inlines.count({ it => it is .Opaque { .. } }) },
         }
     }
     n
@@ -321,7 +323,8 @@ priv fn anchors(d: Document) -> u64 {
 
 priv fn balanced(d: Document) -> bool {
     for b in d.blocks() {
-        if b is .Para { p } {
+        if b is .Para { p: boxed } {
+            let p = boxed.view()
             let depth: u64 = 0
             for it in p.inlines {
                 if it is .Open { .. } { depth += 1 }
@@ -339,10 +342,10 @@ priv fn balanced(d: Document) -> bool {
 test "random edits match a string oracle, and undo-all restores the original exactly" (seed: u64) {
     verify.property(seed: seed + 1, trials: 60) { mut tape =>
         let d = Document.new([
-            .Para { p: Paragraph { inlines: [t("alpha ", 0), mark("<m1>"), link_open(), t("bétа", 4), link_close(), t(" tail", 1)], origin: .Some(Span { start: 0, end: 9 }) } },
+            Block.of(Paragraph { inlines: [t("alpha ", 0), mark("<m1>"), link_open(), t("bétа", 4), link_close(), t(" tail", 1)], origin: .Some(Span { start: 0, end: 9 }) }),
             .Opaque { span: Span { start: 9, end: 20 }, kind: "", label: "" },
-            .Para { p: Paragraph { inlines: [mark("<m2>")], origin: .Some(Span { start: 20, end: 29 }) } },
-            .Para { p: Paragraph { inlines: [t("漢字🙂", 2)], section: "<s>", origin: .Some(Span { start: 29, end: 40 }) } },
+            Block.of(Paragraph { inlines: [mark("<m2>")], origin: .Some(Span { start: 20, end: 29 }) }),
+            Block.of(Paragraph { inlines: [t("漢字🙂", 2)], section: "<s>", origin: .Some(Span { start: 29, end: 40 }) }),
         ])
         let original = d.blocks.clone()
         let want = flat(d)
@@ -381,7 +384,7 @@ test "random edits match a string oracle, and undo-all restores the original exa
                 }
                 true
             } catch { _ => false }
-            good = good && ok && flat(d) == want && balanced(d) && anchors(d) == 3
+            good = good && ok && flat(d) == want && balanced(d) && anchors(d) == 3 && d.sections == sections_in(d.blocks)
             if tape.pick(3) == 0 {
                 good = good && (try d.abort()).is_ok() && d.blocks == before
                 want = move before_text
@@ -400,7 +403,7 @@ test "random edits match a string oracle, and undo-all restores the original exa
 }
 
 test "undoing several edits of one place puts blocks between paragraphs back in place" {
-    let d = Document.new([.Para { p: Paragraph.empty() }, .Opaque { span: Span { start: 0, end: 9 }, kind: "table", label: "" }, .Para { p: Paragraph.empty() }])
+    let d = Document.new([Block.of(Paragraph.empty()), .Opaque { span: Span { start: 0, end: 9 }, kind: "table", label: "" }, Block.of(Paragraph.empty())])
     let before = d.blocks.clone()
     d.begin()?
     // Joining moves the table behind the paragraph; then there are as many blocks as before.
@@ -412,7 +415,7 @@ test "undoing several edits of one place puts blocks between paragraphs back in 
 
 test "SEC-15: joining many empty paragraphs keeps one formatted empty text" {
     let blocks: Vec<Block> = []
-    for i in 0..20_000 { blocks.push(.Para { p: Paragraph { inlines: [t("", if i == 0 { 1 } else { 0 })] } }) }
+    for i in 0..20_000 { blocks.push(Block.of(Paragraph { inlines: [t("", if i == 0 { 1 } else { 0 })] })) }
     let d = Document.new(move blocks)
     d.begin()?
     d.delete_text(0, 0, 19_000)?
@@ -423,7 +426,7 @@ test "SEC-15: joining many empty paragraphs keeps one formatted empty text" {
 }
 
 test "SEC-16: the history keeps a bounded amount, and at least the last step" {
-    let d = Document.within([.Para { p: Paragraph.empty() }], Weight {}, Limits { history: 100_000 }, Costs {})
+    let d = Document.within([Block.of(Paragraph.empty())], Weight {}, Limits { history: 100_000 }, Costs {})
     for _ in 0..20 {
         d.begin()?
         // Many small edits of one place count once.

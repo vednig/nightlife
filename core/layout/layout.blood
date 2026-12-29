@@ -51,6 +51,8 @@ priv struct Entry {
     key: u64
     /// `View.extras` has something under `key`.
     extra: bool
+    /// Starts a new page. Kept here so that a walk over all blocks need not look at the paragraphs.
+    turns: bool
 }
 
 priv struct Extra {
@@ -77,7 +79,7 @@ pub fn View.new() -> View {
     View { entries: [], extras: Map.new(), next_key: 1, setup: PageSetup.letter(), ascii: Ascii.new(), rev: 0, lost: false }
 }
 
-const BLANK: Entry = Entry { count: 0, key: 0, extra: false }
+const BLANK: Entry = Entry { count: 0, key: 0, extra: false, turns: false }
 
 /// A paragraph with more lines than this keeps where they start.
 const FEW: u64 = 8
@@ -125,10 +127,9 @@ priv fn View.splice(mut v: View, c: nightlife.model.Change) {
     v.entries = move next
 }
 
-/// Break paragraph `p`, block `i`, unless that is known. Returns its lines if they are at hand.
+/// Break paragraph `p`, block `i`. Returns its lines if they are at hand.
 priv fn View.know(mut v: View, i: u64, p: nightlife.model.Paragraph) -> Option<Lines> {
     let e = v.entries[i]
-    if e.count > 0 { return .None }
     let old: Option<Earlier> = .None
     if e.extra && v.extras.remove(e.key) is .Some(x) {
         let Extra { lines, len, same, tail } = move x
@@ -138,10 +139,10 @@ priv fn View.know(mut v: View, i: u64, p: nightlife.model.Paragraph) -> Option<L
     let made = lines_of(p, v.setup, v.ascii, move old)
     let count = made.starts.len()
     if count <= FEW && made.turns.len() == 0 && made.marks.len() == 0 {
-        v.entries[i] = Entry { count, key: 0, extra: false }
+        v.entries[i] = Entry { count, key: 0, extra: false, turns: p.page_before }
         return .Some(made)
     }
-    v.entries[i] = Entry { count, key: v.next_key, extra: true }
+    v.entries[i] = Entry { count, key: v.next_key, extra: true, turns: p.page_before }
     let len = p.len()
     v.extras.insert(v.next_key, Extra { lines: move made, len, same: len, tail: len })
     v.next_key += 1
@@ -226,10 +227,11 @@ priv fn View.draw(mut v: View, doc: nightlife.model.Document, window: Window, pa
     let blocks = doc.blocks()
     for i in 0..blocks.len() {
         match blocks[i] {
-            .Para { p } => {
-                if p.page_before && canvas.used { canvas.turn = true }
-                let few = v.know(i, p)
+            .Para { p: boxed } => {
+                let few: Option<Lines> = .None
+                if v.entries[i].count == 0 { few = v.know(i, boxed.view()) }
                 let e = v.entries[i]
+                if e.turns && canvas.used { canvas.turn = true }
                 let kept: Option<Extra> = if e.extra { v.extras.remove(e.key) } else { .None }
                 let turns: [u64] = if kept is .Some(x) { x.lines.turns.view_of() } else { [] }
                 let walk: Option<Walk> = .None
@@ -241,7 +243,7 @@ priv fn View.draw(mut v: View, doc: nightlife.model.Document, window: Window, pa
                     let y = canvas.place(height)
                     let stop = if t < turns.len() { turns[t] } else { e.count }
                     let floor = canvas.pages * canvas.h - canvas.bottom
-                    let more = std.num.min((floor - std.num.min(canvas.y, floor)) / height, stop - k - 1)
+                    let more = if stop - k == 1 { 0 } else { std.num.min((floor - std.num.min(canvas.y, floor)) / height, stop - k - 1) }
                     canvas.y += more * height
                     if window.shows(y, (more + 1) * height) {
                         // Those of them in sight.
@@ -249,6 +251,7 @@ priv fn View.draw(mut v: View, doc: nightlife.model.Document, window: Window, pa
                         let b = std.num.min(more + 1, (window.to - y - 1) / height + 1)
                         if out.len() > HEAD { out.push_byte(',') }
                         let row = Row { para: count, from: k + a, to: k + b, y: y + a * height, left, room: s.w.to_u64() - left - right, right }
+                        let p = boxed.view()
                         let w = (move walk) ?? Walk.new(p)
                         if kept is .Some(x) { draw(mut out, mut w, p, x.lines.starts, x.lines.stops, row, v.ascii) } else {
                             if few.is_none() { few = .Some(lines_of(p, s, v.ascii, .None)) }

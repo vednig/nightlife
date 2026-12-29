@@ -204,7 +204,7 @@ pub fn Docx.open_within(bytes: [u8], within: nightlife.model.Limits) -> Docx fai
         let .Some(b) = from.next(t)? else { break }
         blocks.push(move b)
     }
-    if from.missing() is .Some(at) { let _ = try blocks.insert(at, .Para { p: unwritten_paragraph() }) }
+    if from.missing() is .Some(at) { let _ = try blocks.insert(at, nightlife.model.Block.of(unwritten_paragraph())) }
     let body = from.finish(t)?
     let part_facts = Facts.new()
     let signed = note_parts(archive, types, main, mut part_facts)?
@@ -332,7 +332,7 @@ pub fn Docx.read_back(d: Docx, move xml_out: Vec<u8>) -> Vec<u8> fails { DocxErr
         // One block at a time: a second copy of the whole document would double the memory.
         let next = from.next(t) catch { e => fail broken(e) }
         if next is .Some(b) {
-            if b is .Para { p } { d.same_paragraph(t, at, p)?; at += 1 }
+            if b is .Para { p } { d.same_paragraph(t, at, p.view())?; at += 1 }
         } else { break }
     }
     if from.missing().is_some() { d.same_paragraph(t, at, unwritten_paragraph())?; at += 1 }
@@ -396,7 +396,8 @@ priv fn power(times: u64) -> u64 {
 priv fn insertion_texts(n: Names, blocks: [nightlife.model.Block]) -> Map<u64, u64> {
     let out: Map<u64, u64> = Map.new()
     for b in blocks {
-        let .Para { p } = b else { continue }
+        let .Para { p: boxed } = b else { continue }
+        let p = boxed.view()
         let sum: u64 = 0
         let len: u64 = 0
         // For each open container: its key, or 0 when it is no insertion, and `sum` and `len` at its start.
@@ -439,7 +440,7 @@ priv fn Docx.edited_insertions(d: Docx) -> u64 {
 pub fn Docx.report(d: Docx) -> str {
     let dropped: u64 = 0
     for b in d.doc.blocks() {
-        if b is .Para { p } { dropped += p.lost_sections }
+        if b is .Para { p } { dropped += p.view().lost_sections }
     }
     let edited = !d.doc.is_pristine()
     let fresh: Option<Facts> = if edited { d.count_again() ?? .None } else { .None }
@@ -482,10 +483,7 @@ priv fn Docx.count_again(d: Docx) -> Option<Facts> fails { DocxError } {
 
 /// Page size and margins of the first section.
 pub fn Docx.page_setup(d: Docx) -> nightlife.layout.PageSetup {
-    for b in d.doc.blocks() {
-        if b is .Para { p } && p.section != "" { return read_page_setup(d.names, p.section) }
-    }
-    read_page_setup(d.names, d.section)
+    if d.doc.first_section() is .Some(raw) { read_page_setup(d.names, raw) } else { read_page_setup(d.names, d.section) }
 }
 
 priv fn push_fact(mut out: std.bytes.Bytes, mut first: bool, construct: str, count: u64, handling: Handling, location: str) {

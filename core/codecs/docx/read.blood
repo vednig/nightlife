@@ -157,7 +157,7 @@ pub fn BodyReader.next(mut b: BodyReader, t: Tree) -> Option<nightlife.model.Blo
         b.base.out -= p.weight.out
         b.base.nodes -= p.weight.nodes
         b.r.charge(p.weight.held)
-        .Para { p: move p }
+        nightlife.model.Block.of(move p)
     } else if b.r.n.is(t, c, "sectPr") {
         b.last_section = .Some(b.count)
         b.section = t.raw(c)

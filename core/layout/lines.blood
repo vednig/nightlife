@@ -481,7 +481,8 @@ pub struct TextNotes {
 pub fn text_notes(doc: nightlife.model.Document) -> TextNotes {
     let out = TextNotes { complex: 0, estimated: 0 }
     for b in doc.blocks() {
-        let .Para { p } = b else { continue }
+        let .Para { p: boxed } = b else { continue }
+        let p = boxed.view()
         for it in p.inlines {
             let .Text { text, .. } = it else { continue }
             let i: u64 = 0

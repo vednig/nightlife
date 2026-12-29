@@ -43,6 +43,8 @@ pub struct Document {
     priv changes: Changes
     /// Of all blocks and what the codec keeps around them.
     priv total: Weight
+    /// Paragraphs that carry a section break.
+    priv sections: u64
     priv limits: Limits
     priv costs: Costs
 }
@@ -51,7 +53,11 @@ pub fn Document.new(move blocks: Vec<Block>) -> Document {
     let given: Vec<Block> = []
     for b in move blocks {
         match move b {
-            .Para { p } => { p.weight = weigh(p, Costs {}); given.push(.Para { p: move p }) },
+            .Para { p: boxed } => {
+                let p = boxed.take()
+                p.weight = weigh(p, Costs {})
+                given.push(Block.of(move p))
+            },
             other => given.push(move other),
         }
     }
@@ -62,13 +68,21 @@ pub fn Document.new(move blocks: Vec<Block>) -> Document {
 /// not paragraphs included.
 pub fn Document.within(move blocks: Vec<Block>, base: Weight, limits: Limits, move costs: Costs) -> Document {
     let total = base
-    for b in blocks { if b is .Para { p } { total = total.plus(p.weight) } }
+    for b in blocks { if b is .Para { p } { total = total.plus(p.view().weight) } }
     let d = Document {
         blocks: move blocks, para_at: [], undo: [], redo: [], open: .None, state: 0, saved: 0, written: .None,
-        next_state: 1, changes: Changes { all: true, list: [] }, total, limits, costs: move costs,
+        next_state: 1, changes: Changes { all: true, list: [] }, total, sections: 0, limits, costs: move costs,
     }
+    d.sections = sections_in(d.blocks)
     d.reindex()
     d
+}
+
+/// The raw text of the first section break that a paragraph carries.
+pub fn Document.first_section(d: Document) -> Option<str> {
+    if d.sections == 0 { return .None }
+    for b in d.blocks { if b is .Para { p } && p.view().section != "" { return .Some(p.view().section.clone()) } }
+    .None
 }
 
 pub fn Document.weight(d: Document) -> Weight { d.total }
@@ -104,7 +118,9 @@ pub fn Document.mark_saved(mut d: Document) -> bool {
     true
 }
 
-pub fn Document.paragraph(d: Document, para: u64) -> view Paragraph fails { EditError } {
+pub fn Document.paragraph(d: Document, para: u64) -> view Paragraph fails { EditError } { d.boxed(para)?.view() }
+
+priv fn Document.boxed(d: Document, para: u64) -> view Box<Paragraph> fails { EditError } {
     if para >= d.para_at.len() { fail .NoParagraph }
     match d.blocks[d.para_at[para]] {
         .Para { p } => p,
@@ -117,10 +133,13 @@ priv fn Document.apply(mut d: Document, move delta: Delta) -> Delta {
     let Delta { at, new_len, old } = move delta
     let put = old.len()
     d.total = d.total.plus(weight_of(old))
+    d.sections += sections_in(old)
     if d.changes.list.len() >= MAX_CHANGES { d.changes = Changes { all: true, list: [] } }
     if !d.changes.all {
         let change = Change { at, removed: new_len, added: put }
-        if put == 1 && new_len == 1 && old[0] is .Para { p } && d.blocks[at] is .Para { p: q } {
+        if put == 1 && new_len == 1 && old[0] is .Para { p: new } && d.blocks[at] is .Para { p: was } {
+            let p = new.view()
+            let q = was.view()
             change.same = common(q, p, false, std.num.min(p.len(), q.len()))
             change.tail = common(q, p, true, std.num.min(p.len(), q.len()) - change.same)
         }
@@ -151,12 +170,15 @@ priv fn Document.apply(mut d: Document, move delta: Delta) -> Delta {
         d.reindex()
     }
     d.total = d.total.minus(weight_of(taken))
+    d.sections -= sections_in(taken)
     Delta { at, new_len: put, old: move taken }
 }
 
+priv fn sections_in(blocks: Vec<Block>) -> u64 { blocks.count({ b => b is .Para { p } && p.view().section != "" }) }
+
 priv fn weight_of(blocks: Vec<Block>) -> Weight {
     let w = Weight {}
-    for b in blocks { if b is .Para { p } { w = w.plus(p.weight) } }
+    for b in blocks { if b is .Para { p } { w = w.plus(p.view().weight) } }
     w
 }
 
@@ -178,7 +200,7 @@ priv fn Document.unwind(mut d: Document, move deltas: Vec<Delta>) -> Vec<Delta> 
 priv fn Document.weighed(d: Document, move p: Paragraph) -> Block fails { EditError } {
     if p.held() > d.limits.paragraph { fail .TooLarge }
     p.weight = weigh(p, d.costs)
-    .Para { p: move p }
+    Block.of(move p)
 }
 
 /// Replace `count` blocks by `with`, whose paragraphs are weighed, unless the document would become too
@@ -187,7 +209,7 @@ priv fn Document.replace(mut d: Document, at: u64, count: u64, move with: Vec<Bl
     let taken = std.mem.replace(mut d.open, .None)
     let .Some(step) = move taken else { fail .NoOpenTxn }
     let gone = Weight {}
-    for i in at..at + count { if d.blocks[i] is .Para { p } { gone = gone.plus(p.weight) } }
+    for i in at..at + count { if d.blocks[i] is .Para { p } { gone = gone.plus(p.view().weight) } }
     let next = d.total.plus(weight_of(with)).minus(gone)
     // What the step replaced before and replaces again now is not needed to undo it.
     let inside = if step.deltas.len() > 0 {
@@ -328,7 +350,7 @@ pub fn Document.insert_text(mut d: Document, para: u64, off: u64, s: str) fails 
         let sum = d.total.total()
         for i in 1..last {
             let b = d.weighed(middle.with_line(lines[i]))?
-            if b is .Para { p } { sum += p.weight.total() }
+            if b is .Para { p } { sum += p.view().weight.total() }
             if sum > d.limits.document + d.paragraph(para)?.weight.total() { fail .TooLarge }
             fresh.push(move b)
         }

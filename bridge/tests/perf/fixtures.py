@@ -1,4 +1,5 @@
-"""Seeded DOCX files of about 11, 101 and 202 core pages for the timing harness.
+"""Seeded DOCX files of about 11, 101 and 202 core pages for the timing harness, and two extreme ones: a
+paragraph of 1 MB, and 100,000 paragraphs of one letter.
 
 usage: python3 -I fixtures.py DIR
 Text with revision ids, proofing marks and language tags as Word writes them, a tenth of the runs bold
@@ -51,6 +52,10 @@ def document(paragraphs, seed):
         if i % 40 == 39:
             row = "<w:tr>" + "".join(f"<w:tc><w:p><w:r><w:t>{rng.choice(WORDS)}</w:t></w:r></w:p></w:tc>" for _ in range(6)) + "</w:tr>"
             body.append(f"<w:tbl>{row * 4}</w:tbl>")
+    return package("".join(body), pictures)
+
+
+def package(body, pictures=()):
     rel = f'<Relationship Id="rId1" Type="{R}/styles" Target="styles.xml"/>' + "".join(
         f'<Relationship Id="rId{i + 2}" Type="{R}/image" Target="media/image{i}.png"/>' for i in range(len(pictures)))
     relationships = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -61,7 +66,7 @@ def document(paragraphs, seed):
          f'<Override PartName="/word/document.xml" ContentType="{WML}document.main+xml"/>'
          f'<Override PartName="/word/styles.xml" ContentType="{WML}styles+xml"/></Types>'),
         ("_rels/.rels", f'{relationships}<Relationship Id="rId1" Type="{R}/officeDocument" Target="word/document.xml"/></Relationships>'),
-        ("word/document.xml", f'<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>{"".join(body)}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>'
+        ("word/document.xml", f'<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>{body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>'
          '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>'),
         ("word/_rels/document.xml.rels", f"{relationships}{rel}</Relationships>"),
         ("word/styles.xml", f'<w:styles xmlns:w="{W}"/>'),
@@ -80,3 +85,7 @@ if __name__ == "__main__":
     to.mkdir(parents=True, exist_ok=True)
     for pages, paragraphs in ((11, 98), (101, 912), (202, 1826)):
         (to / f"perf-{pages:03}p.docx").write_bytes(document(paragraphs, 20260101 + pages))
+    rng = random.Random(7)
+    words = " ".join(rng.choice(WORDS) for _ in range(160_000))[:1_024_000]
+    (to / "perf-long.docx").write_bytes(package(f'<w:p><w:r><w:t xml:space="preserve">{words}</w:t></w:r></w:p>'))
+    (to / "perf-many.docx").write_bytes(package("<w:p><w:r><w:t>a</w:t></w:r></w:p>" * 100_000))

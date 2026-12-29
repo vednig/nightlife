@@ -66,11 +66,14 @@ pub struct Paragraph {
 
 @derive(Eq)
 pub enum Block {
-    Para { p: Paragraph }
+    /// Boxed: splitting a paragraph moves every block after it.
+    Para { p: Box<Paragraph> }
     /// Not modelled: written back verbatim from the source range. Drawn as a placeholder with this
     /// label unless `kind` is empty.
     Opaque { span: Span, kind: str, label: str }
 }
+
+pub fn Block.of(move p: Paragraph) -> Block { .Para { p: Box.new(move p) } }
 
 @derive(Copy, Eq, Show)
 pub enum EditError {

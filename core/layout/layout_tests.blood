@@ -8,7 +8,7 @@ namespace nightlife.layout
 @derive(std.Json) struct TList { v: u64, page: TPage, pages: u64, lines: Vec<TLine>, blocks: Vec<TBlock>, caret_stops: str }
 
 priv fn doc_with(text: str) -> nightlife.model.Document fails { nightlife.model.EditError } {
-    let d = nightlife.model.Document.new([.Para { p: nightlife.model.Paragraph.empty() }])
+    let d = nightlife.model.Document.new([nightlife.model.Block.of(nightlife.model.Paragraph.empty())])
     d.begin()?
     d.insert_text(0, 0, text)?
     d.commit()?
