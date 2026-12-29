@@ -11,7 +11,7 @@ priv fn edit_fault(e: nightlife.model.EditError) -> Fault {
         .BadFormatBits => bad(E_INVALID_ARG, "format bits other than bold (1), italic (2) and underline (4)"),
         .BadChar { at } => bad(E_INVALID_ARG, "the text has a control character at byte $at that a document cannot store"),
         .TooLarge => bad(E_UNSUPPORTED, "The document would become too large to be saved and opened again. Nothing was changed."),
-        .TooLong => bad(E_UNSUPPORTED, "A paragraph this long cannot be typed in or formatted. Split it or delete part of it first. Nothing was changed."),
+        .TooLong => bad(E_UNSUPPORTED, "The paragraph is too long for that: typing and formatting work up to 3 MiB. Split it or delete part of it. Nothing was changed."),
         .NoRoom => bad(E_UNSUPPORTED, "This change is too large to be undone later. Make it in smaller steps. Nothing was changed."),
         .Tangled => bad(E_UNSUPPORTED, "These paragraphs define too many XML names to be joined. Nothing was changed."),
     }

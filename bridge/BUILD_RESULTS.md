@@ -242,7 +242,12 @@ breaks all its lines again and takes about 6 ms, more than the 4 ms the other ed
 
 ## Known gaps
 
-- One memory budget bounds a document (`docs/BRIDGE.md`, "Limits"). An edit that would go over it is refused. So is one that would leave a paragraph of more than 3 MiB.
+- One memory budget bounds a document (`docs/BRIDGE.md`, "Limits"). An edit that would go over it is refused. Typing into or formatting a
+  paragraph of more than 3 MiB is refused too; splitting it and deleting from it work.
+- An edited paragraph is written anew, and content that shared one run in the file then gets a run each. In a file built for that (34 KB, whose
+  paragraph would be written as 245 MB) every edit is refused, deleting and splitting included: the result could not be opened again.
+- Closing a document gives its memory back, but the system may count the freed pages as resident until it needs them. Closing and opening a file
+  that fills the budget, in one process, showed up to 579 MB resident that way. `limits.py` therefore reopens in a new process.
 - Text in tables, content controls between paragraphs, headers, footers and notes is kept, but cannot be edited and is not laid out.
 - Formatting that comes from styles is not resolved; layout draws direct bold, italic and underline in Carlito 11 pt only.
 - Characters Carlito lacks (CJK, emoji, Arabic) get estimated widths. There is no shaping and no bidirectional layout; the fidelity report says so.

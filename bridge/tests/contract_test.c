@@ -664,7 +664,7 @@ static void one_edit(uint64_t ctx, uint64_t doc, int what, uint64_t para, uint64
     if (what == TYPE) EXPECT(nl_txn_insert_text(ctx, txn, para, at, (const uint8_t *)text, strlen(text)), want);
     if (what == ERASE) EXPECT(nl_txn_delete_text(ctx, txn, para, at, len), want);
     if (what == BOLD) EXPECT(nl_txn_set_format(ctx, txn, para, at, len, NL_FORMAT_BOLD, NL_FORMAT_BOLD), want);
-    if (want) TRUE(last_error_has(ctx, "too large"));
+    if (want) TRUE(last_error_has(ctx, "too long"));
     EXPECT(nl_txn_commit(ctx, txn), NL_OK);
     EXPECT(nl_doc_paragraph_count(ctx, doc, &now), NL_OK);
     TRUE(now == (want ? before : count));
@@ -679,51 +679,70 @@ static void one_edit(uint64_t ctx, uint64_t doc, int what, uint64_t para, uint64
     TRUE(length_of(ctx, doc, para) == long_before);
 }
 
-/* Every paragraph that an edit leaves behind must be small enough, whatever was there before. */
+/* SEC-24. Only a paragraph that gets text or is formatted must be short enough afterwards; splitting and deleting
+ * always work. docs/BRIDGE.md has this table. */
 static void test_long_paragraphs(uint64_t ctx) {
     const int32_t no = NL_E_UNSUPPORTED;
-    const uint64_t most = 3145192; /* bytes of plain text in a paragraph of 3 MiB */
+    const uint64_t most = 3145720; /* bytes of plain text in one run: 3 MiB less 8 */
     const size_t one[] = {4000000}, two[] = {2000000, 2000000}, giant[] = {7000000};
     uint64_t doc = open_long(ctx, one, 1);
-    /* Typing, formatting and small deletions leave one paragraph that is still too large. */
+    /* Typing and formatting leave it too long. */
     one_edit(ctx, doc, TYPE, 0, 2000000, "x", 0, no, 0);
     one_edit(ctx, doc, BOLD, 0, 100, NULL, 5, no, 0);
-    one_edit(ctx, doc, ERASE, 0, 100, NULL, 1, no, 0);
-    /* Enter: both halves count. */
-    one_edit(ctx, doc, TYPE, 0, 100, "\n", 0, no, 0);
-    one_edit(ctx, doc, TYPE, 0, 3999900, "\n", 0, no, 0);
+    /* Backspace and Enter work anywhere. */
+    one_edit(ctx, doc, ERASE, 0, 100, NULL, 1, NL_OK, 1);
+    one_edit(ctx, doc, ERASE, 0, 0, NULL, 4000000, NL_OK, 1);
+    one_edit(ctx, doc, TYPE, 0, 100, "\n", 0, NL_OK, 2);
+    one_edit(ctx, doc, TYPE, 0, 3999900, "\n", 0, NL_OK, 2);
     one_edit(ctx, doc, TYPE, 0, 2000000, "\n", 0, NL_OK, 2);
+    one_edit(ctx, doc, TYPE, 0, 100, "\n\n\n", 0, NL_OK, 4);
+    /* Lines with text: each part that gets some must be short enough, the others need not. */
     one_edit(ctx, doc, TYPE, 0, 2000000, "x\ny\nz", 0, NL_OK, 3);
-    one_edit(ctx, doc, TYPE, 0, 4000000 - most, "\n", 0, NL_OK, 2);
-    one_edit(ctx, doc, TYPE, 0, 4000000 - most - 1, "\n", 0, no, 0);
-    one_edit(ctx, doc, TYPE, 0, most, "\n", 0, NL_OK, 2);
-    one_edit(ctx, doc, TYPE, 0, most + 1, "\n", 0, no, 0);
-    /* A deletion that leaves little enough. */
-    one_edit(ctx, doc, ERASE, 0, 100, NULL, 900000, NL_OK, 1);
-    one_edit(ctx, doc, ERASE, 0, 100, NULL, 4000000 - most, NL_OK, 1);
-    one_edit(ctx, doc, ERASE, 0, 100, NULL, 4000000 - most - 1, no, 0);
-    /* Every call counts by itself: what a transaction does later does not help. */
+    one_edit(ctx, doc, TYPE, 0, 100, "x\n", 0, NL_OK, 2);
+    one_edit(ctx, doc, TYPE, 0, 100, "\nx", 0, no, 0);
+    one_edit(ctx, doc, TYPE, 0, 3999900, "\nx", 0, NL_OK, 2);
+    one_edit(ctx, doc, TYPE, 0, 3999900, "x\n", 0, no, 0);
+    /* To the byte: the first part gets the x. */
+    one_edit(ctx, doc, TYPE, 0, most - 1, "x\n", 0, NL_OK, 2);
+    one_edit(ctx, doc, TYPE, 0, most, "x\n", 0, no, 0);
+    /* After one split in the same transaction both halves are ordinary. */
     uint64_t txn = 0;
     EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
-    EXPECT(nl_txn_delete_text(ctx, txn, 0, 0, 500000), no);
-    EXPECT(nl_txn_delete_text(ctx, txn, 0, 0, 0), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 7, (const uint8_t *)"x", 1), no);
     EXPECT(nl_txn_insert_text(ctx, txn, 0, 2000000, (const uint8_t *)"\n", 1), NL_OK);
-    EXPECT(nl_txn_insert_text(ctx, txn, 0, 7, (const uint8_t *)"x", 1), NL_OK); /* both halves are ordinary now */
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 7, (const uint8_t *)"x", 1), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 1, 7, (const uint8_t *)"x", 1), NL_OK);
     EXPECT(nl_txn_abort(ctx, txn), NL_OK);
     TRUE(length_of(ctx, doc, 0) == 4000000);
     EXPECT(nl_doc_close(ctx, doc), NL_OK);
 
-    /* Two ordinary paragraphs that would be too large as one. */
+    /* Joining may make a long one. */
     doc = open_long(ctx, two, 2);
     one_edit(ctx, doc, TYPE, 0, 100, "x", 0, NL_OK, 2);
-    one_edit(ctx, doc, ERASE, 0, 2000000, NULL, 1, no, 0);
-    one_edit(ctx, doc, ERASE, 0, 1000000, NULL, 1000001, NL_OK, 1);
+    one_edit(ctx, doc, ERASE, 0, 2000000, NULL, 1, NL_OK, 1);
+    one_edit(ctx, doc, ERASE, 0, 0, NULL, 4000001, NL_OK, 1);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_delete_text(ctx, txn, 0, 2000000, 1), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 7, (const uint8_t *)"x", 1), no);
+    EXPECT(nl_txn_abort(ctx, txn), NL_OK);
     EXPECT(nl_doc_close(ctx, doc), NL_OK);
 
-    /* Over twice the limit no single split leaves two paragraphs that are small enough. */
+    /* Split in halves until every part can be typed in. */
     doc = open_long(ctx, giant, 1);
-    one_edit(ctx, doc, TYPE, 0, 3500000, "\n", 0, no, 0);
-    one_edit(ctx, doc, ERASE, 0, 1000000, NULL, 4000000, NL_OK, 1);
+    uint64_t count = 1, total = 0;
+    for (uint64_t i = 0; i < count && count < 100;) {
+        EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+        int32_t st = nl_check(nl_txn_insert_text(ctx, txn, i, 0, (const uint8_t *)"x", 1));
+        if (st) {
+            TRUE(st == no);
+            EXPECT(nl_txn_insert_text(ctx, txn, i, length_of(ctx, doc, i) / 2, (const uint8_t *)"\n", 1), NL_OK);
+        } else i++;
+        EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+        EXPECT(nl_doc_paragraph_count(ctx, doc, &count), NL_OK);
+    }
+    TRUE(count == 4);
+    for (uint64_t i = 0; i < count; i++) total += length_of(ctx, doc, i);
+    TRUE(total == 7000004);
     EXPECT(nl_doc_close(ctx, doc), NL_OK);
 
     /* An insertion into an ordinary paragraph, to the byte. */
