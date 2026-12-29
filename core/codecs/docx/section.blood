@@ -51,9 +51,12 @@ priv fn length(v: Option<str>) -> Option<u32> {
     if milli > 10_000_000 { .None } else { .Some(milli.to_u32()) }
 }
 
+/// Longest section properties that layout looks into, for every screen it draws.
+const MAX_SECTION: u64 = 65_536
+
 priv fn read_page_setup(n: Names, raw: str) -> nightlife.layout.PageSetup {
     let out = nightlife.layout.PageSetup.letter()
-    if raw == "" { return out }
+    if raw == "" || raw.len() > MAX_SECTION { return out }
     let parsed = try Tree.parse(std.bytes.of_str(raw))
     let .Ok(t) = move parsed else { return out }
     let c = t.first(t.root())

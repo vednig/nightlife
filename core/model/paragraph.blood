@@ -8,11 +8,14 @@ priv fn text_like(it: Inline, move text: str) -> Inline {
     }
 }
 
+/// Lists this short get no more room than they need: most paragraphs have one item, and there are many.
+pub const SHORT: u64 = 4
+
 /// Merge equal neighbours and drop empty text, keeping one empty text item when no other text is
 /// left so the formatting survives for the next insertion.
 priv fn tidy(move items: Vec<Inline>) -> Vec<Inline> {
     let has_text = items.any({ it => if it is .Text { text, .. } { text.len() > 0 } else { false } })
-    let out: Vec<Inline> = []
+    let out: Vec<Inline> = Vec.with_capacity(std.num.min(items.len(), SHORT))
     let kept_empty = false
     for it in move items {
         if it is .Text { text, props, attrs, fmt, scope } {
@@ -124,6 +127,37 @@ priv fn find_slot(p: Paragraph, off: u64) -> Slot {
 
 priv fn text_len(it: Inline) -> u64 {
     if it is .Text { text, .. } { text.len() } else { 0 }
+}
+
+/// Bytes compared at once.
+const BLOCK: u64 = 4096
+
+/// How many bytes `a` and `b` have in common at the start, or with `back` at the end; `most` at most.
+priv fn common_bytes(a: [u8], b: [u8], back: bool, most: u64) -> u64 {
+    let n: u64 = 0
+    while n + BLOCK <= most && (if back { std.bytes.eq(a[a.len() - n - BLOCK..a.len() - n], b[b.len() - n - BLOCK..b.len() - n]) } else { std.bytes.eq(a[n..n + BLOCK], b[n..n + BLOCK]) }) { n += BLOCK }
+    while n < most && (if back { a[a.len() - n - 1] == b[b.len() - n - 1] } else { a[n] == b[n] }) { n += 1 }
+    n
+}
+
+/// How many bytes of text the paragraphs have in common at the start, or with `back` at the end, with the
+/// same formats and the same anchors before them; `most` at most.
+priv fn common(p: Paragraph, q: Paragraph, back: bool, most: u64) -> u64 {
+    let n: u64 = 0
+    let (k, m) = (p.inlines.len(), q.inlines.len())
+    for i in 0..std.num.min(k, m) {
+        let a = p.inlines[if back { k - 1 - i } else { i }]
+        let b = q.inlines[if back { m - 1 - i } else { i }]
+        if a is .Text { text: s, fmt: f, .. } && b is .Text { text: t, fmt: g, .. } {
+            if f != g { return n }
+            let both = common_bytes(s, t, back, std.num.min(most - n, std.num.min(s.len(), t.len())))
+            n += both
+            if both < s.len() || both < t.len() { return n }
+        } else if a is .Opaque { look: x, .. } && b is .Opaque { look: y, .. } {
+            if x != y { return n }
+        } else if a is .Text { .. } | .Opaque { .. } || b is .Text { .. } | .Opaque { .. } { return n }
+    }
+    n
 }
 
 pub fn Paragraph.inserted(p: Paragraph, off: u64, s: str) -> Paragraph {
@@ -308,6 +342,7 @@ pub fn merged(move parts: Vec<Paragraph>, keep_last: bool) -> Paragraph {
         page_before: keeper.page_before,
     }
     let items: Vec<Inline> = []
+    let typed = false
     let i: u64 = 0
     for q in move parts {
         let Paragraph { inlines, section, lost_sections, .. } = move q
@@ -318,8 +353,9 @@ pub fn merged(move parts: Vec<Paragraph>, keep_last: bool) -> Paragraph {
         }
         if i > 0 { close_gap(mut items, mut inlines) }
         for it in move inlines {
-            // An emptied paragraph leaves its typing format only when its properties win.
-            if keep_last && i < last && is_empty_text(it) { continue }
+            // An emptied paragraph leaves its typing format only when its properties win, and one is enough.
+            if is_empty_text(it) && ((keep_last && i < last) || typed) { continue }
+            typed = typed || it is .Text { .. }
             items.push(move it)
         }
         i += 1

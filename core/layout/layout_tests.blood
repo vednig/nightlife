@@ -31,8 +31,8 @@ test "damaged fonts are refused" {
 }
 
 /// Every byte of the document is covered once, in order, and the numbers add up.
-priv fn consistent(d: nightlife.model.Document, width: u32) -> bool fails { std.json.Bad, nightlife.model.EditError } {
-    let list = std.json.decode<TList>(display_list(d, PageSetup.letter(), width))?
+priv fn consistent(d: nightlife.model.Document, width: u32) -> bool fails { TooLong, std.json.Bad, nightlife.model.EditError } {
+    let list = std.json.decode<TList>(display_list(d, PageSetup.letter(), width)?)?
     let right = width.to_u64() - list.page.margin
     let para: u64 = 0
     let at: u64 = 0
@@ -74,7 +74,7 @@ priv fn consistent(d: nightlife.model.Document, width: u32) -> bool fails { std.
 }
 
 test "a short line has the positions the font gives" {
-    let list = std.json.decode<TList>(display_list(doc_with("Hello")?, PageSetup.letter(), 612_000))?
+    let list = std.json.decode<TList>(display_list(doc_with("Hello")?, PageSetup.letter(), 612_000)?)?
     assert list.v == 1 && list.pages == 1 && list.lines.len() == 1
     let r = list.lines[0].runs[0]
     assert r.x == 72_000 && r.text == "Hello" && r.font == "Carlito" && r.size == 11_000
@@ -84,7 +84,7 @@ test "a short line has the positions the font gives" {
 }
 
 test "breaks at spaces, soft breaks, tabs and long words" {
-    let list = std.json.decode<TList>(display_list(doc_with("aaaa bbbb cccc\u{b}d\te\nWWWWWWWWWWWWWWWWWWWW")?, PageSetup.letter(), 72_000))?
+    let list = std.json.decode<TList>(display_list(doc_with("aaaa bbbb cccc\u{b}d\te\nWWWWWWWWWWWWWWWWWWWW")?, PageSetup.letter(), 72_000)?)?
     let rows: Vec<str> = []
     for l in list.lines {
         let s = "${l.para}:"
@@ -96,7 +96,7 @@ test "breaks at spaces, soft breaks, tabs and long words" {
 }
 
 test "empty paragraphs keep a caret position" {
-    let list = std.json.decode<TList>(display_list(doc_with("\n\u{b}")?, PageSetup.letter(), 612_000))?
+    let list = std.json.decode<TList>(display_list(doc_with("\n\u{b}")?, PageSetup.letter(), 612_000)?)?
     assert list.lines.len() == 3
     assert list.lines[2].runs[0].byte_start == 1 && list.lines[2].runs[0].text == "" && list.lines[2].runs[0].x == 72_000
 }
@@ -105,7 +105,7 @@ test "long documents paginate inside the margins" {
     let s = ""
     for _ in 0..120 { s.push("line\n") }
     let d = doc_with(s)?
-    let list = std.json.decode<TList>(display_list(d, PageSetup.letter(), 612_000))?
+    let list = std.json.decode<TList>(display_list(d, PageSetup.letter(), 612_000)?)?
     assert list.pages == 3 && list.lines.len() == 121
     assert list.lines[48].y == 792_000 + 72_000
     assert consistent(d, 612_000)?
@@ -116,8 +116,8 @@ test "corpus layouts match the goldens and do not vary" {
         for name in ["01-plain-text.docx", "02-formatted-runs.docx", "08-unicode.docx"] {
             let d = nightlife.docx.Docx.open(std.sys.Fs.read("../tests/corpus/docx/$name")?)?
             for width in [612_000u32, 240_000] {
-                let got = display_list(d.doc, d.page_setup(), width)
-                assert got == display_list(d.doc, d.page_setup(), width)
+                let got = display_list(d.doc, d.page_setup(), width)?
+                assert got == display_list(d.doc, d.page_setup(), width)?
                 assert consistent(d.doc, width)?
                 assert "$got\n" == std.sys.Fs.read_text("../tests/golden/layout/$name.$width.json")?
             }
@@ -125,9 +125,9 @@ test "corpus layouts match the goldens and do not vary" {
     }
 }
 
-priv fn rows(text: str, width: u32) -> Vec<str> fails { std.json.Bad, nightlife.model.EditError } {
+priv fn rows(text: str, width: u32) -> Vec<str> fails { TooLong, std.json.Bad, nightlife.model.EditError } {
     let out: Vec<str> = []
-    for l in std.json.decode<TList>(display_list(doc_with(text)?, PageSetup.letter(), width))?.lines {
+    for l in std.json.decode<TList>(display_list(doc_with(text)?, PageSetup.letter(), width)?)?.lines {
         let s = ""
         for r in l.runs { s.push(r.text) }
         out.push(move s)
@@ -139,8 +139,8 @@ test "LR-001, LR-005: marks and default-ignorable characters take no room" {
     for c in ["\u{ad}", "\u{34f}", "\u{61c}", "\u{115f}", "\u{17b4}", "\u{180b}", "\u{180e}", "\u{200b}", "\u{200c}", "\u{200d}", "\u{200e}", "\u{200f}",
         "\u{202a}", "\u{202e}", "\u{2060}", "\u{2064}", "\u{2066}", "\u{206f}", "\u{3164}", "\u{fe00}", "\u{fe0f}", "\u{feff}", "\u{ffa0}", "\u{1d173}", "\u{e0001}", "\u{e0100}",
         "\u{300}", "\u{301}", "\u{323}", "\u{489}", "\u{5b0}", "\u{64b}", "\u{20d0}", "\u{fe20}"] {
-        let list = std.json.decode<TList>(display_list(doc_with("ab${c}cd")?, PageSetup.letter(), 0))?
-        let plain = std.json.decode<TList>(display_list(doc_with("abcd")?, PageSetup.letter(), 0))?
+        let list = std.json.decode<TList>(display_list(doc_with("ab${c}cd")?, PageSetup.letter(), 0)?)?
+        let plain = std.json.decode<TList>(display_list(doc_with("abcd")?, PageSetup.letter(), 0)?)?
         assert list.lines[0].runs[0].w == plain.lines[0].runs[0].w
         assert list.lines[0].runs[0].advances.len() == 5
     }
@@ -151,19 +151,19 @@ test "LR-001, LR-005: marks and default-ignorable characters take no room" {
     }
 }
 
-priv fn advances_of(text: str, fmt: u32) -> u64 fails { std.json.Bad, nightlife.model.EditError } {
+priv fn advances_of(text: str, fmt: u32) -> u64 fails { TooLong, std.json.Bad, nightlife.model.EditError } {
     let d = doc_with(text)?
     d.begin()?
     d.set_format(0, 0, text.len(), 7, fmt)?
     d.commit()?
-    std.json.decode<TList>(display_list(d, PageSetup.letter(), 0))?.lines[0].runs[0].w
+    std.json.decode<TList>(display_list(d, PageSetup.letter(), 0)?)?.lines[0].runs[0].w
 }
 
 test "BA-01, LR-002: a line wider than u32 can count" {
     let s = "a"
     s.push(" ".repeat(2_000_000))
     let d = doc_with(s)?
-    for width in [MIN_WIDTH, 612_000, MAX_WIDTH] { assert display_list(d, PageSetup.letter(), width).len() > 2_000_000 }
+    for width in [MIN_WIDTH, 612_000, MAX_WIDTH] { assert display_list(d, PageSetup.letter(), width)?.len() > 2_000_000 }
 }
 
 test "LR-003: lines end after spaces, hyphens and dashes, not before them" {
@@ -192,7 +192,7 @@ test "LR-009: nothing reaches past the page" {
     let s = "a"
     s.push(" ".repeat(500))
     for text in [s, "\u{93e}".repeat(80)] {
-        for l in std.json.decode<TList>(display_list(doc_with(text)?, PageSetup.letter(), 72_000))?.lines {
+        for l in std.json.decode<TList>(display_list(doc_with(text)?, PageSetup.letter(), 72_000)?)?.lines {
             for r in l.runs { assert r.x + r.w <= 72_000 }
         }
     }
@@ -201,13 +201,13 @@ test "LR-009: nothing reaches past the page" {
 test "LR-004, LR-007: page breaks, page size and margins come from the document" {
     provide { std.sys.Host } {
         let d = nightlife.docx.Docx.open(std.sys.Fs.read("../tests/corpus/docx/16-page-breaks.docx")?)?
-        let list = std.json.decode<TList>(display_list(d.doc, d.page_setup(), 0))?
+        let list = std.json.decode<TList>(display_list(d.doc, d.page_setup(), 0)?)?
         assert list.page.w == 841_900 && list.page.h == 595_300 && list.page.margins.left == 36_000 && list.page.margins.top == 36_000
         assert list.pages == 3 && list.lines.len() == 3
         for i in 0..3u64 { assert list.lines[i].y == i * 595_300 + 36_000 && list.lines[i].runs[0].text == ["one", "two", "three"][i] }
         // Boxes for what is not laid out, in canvas order with the text around them.
         let t = nightlife.docx.Docx.open(std.sys.Fs.read("../tests/corpus/docx/03-table.docx")?)?
-        let two = std.json.decode<TList>(display_list(t.doc, t.page_setup(), 0))?
+        let two = std.json.decode<TList>(display_list(t.doc, t.page_setup(), 0)?)?
         assert two.blocks.len() == 1 && two.blocks[0].kind == "table" && two.blocks[0].para_after == 0
         assert two.blocks[0].y == two.lines[0].y + two.lines[0].h && two.lines[1].y == two.blocks[0].y + two.blocks[0].h
         assert two.blocks[0].label.starts_with("Table (") && two.blocks[0].label.ends_with("not editable in this version")
@@ -219,7 +219,7 @@ test "CM-04: an empty line has the format that typing there gives" {
     d.begin()?
     d.set_format(0, 0, 2, 7, 3)?
     d.commit()?
-    let list = std.json.decode<TList>(display_list(d, PageSetup.letter(), 0))?
+    let list = std.json.decode<TList>(display_list(d, PageSetup.letter(), 0)?)?
     assert list.lines[0].soft_break_after && !list.lines[1].soft_break_after
     assert list.lines[1].runs[0].text == "" && list.lines[1].runs[0].b == 1 && list.lines[1].runs[0].i == 1
 }
@@ -229,9 +229,9 @@ test "CM-04: an empty line has the format that typing there gives" {
 priv fn ranged(json: [u8]) -> TRange fails { std.json.Bad } { std.json.decode<TRange>(std.text.from_utf8_lossy(json))? }
 
 /// What a kept view says about `[from, to)` is what a fresh full layout says, cut to the range.
-priv fn agrees(mut v: View, mut d: nightlife.model.Document, setup: PageSetup, width: u32, from: u64, to: u64) -> bool fails { std.json.Bad } {
-    let part = ranged(v.range(d, d.take_changes(), setup, width, from, to))?
-    let all = std.json.decode<TList>(display_list(d, setup, width))?
+priv fn agrees(mut v: View, mut d: nightlife.model.Document, setup: PageSetup, width: u32, from: u64, to: u64) -> bool fails { TooLong, std.json.Bad } {
+    let part = ranged(v.range(d, d.take_changes(), setup, width, from, to)?)?
+    let all = std.json.decode<TList>(display_list(d, setup, width)?)?
     let lines = [std.json.encode(l) for l in all.lines if from < to && l.y < to && l.y + l.h > from]
     let boxes = [std.json.encode(b) for b in all.blocks if from < to && b.y < to && b.y + b.h > from]
     part.pages == all.pages && part.total_h == all.pages * all.page.h
@@ -258,7 +258,7 @@ test "PERF-001: a kept view follows random edits exactly" (seed: u64) {
                         2 => {
                             file.doc.begin()?
                             file.doc.insert_text(p, at, "gone\n")?
-                            if tape.pick(2) == 0 { let _ = v.range(file.doc, file.doc.take_changes(), file.page_setup(), 0, 0, 100_000) }
+                            if tape.pick(2) == 0 { let _ = v.range(file.doc, file.doc.take_changes(), file.page_setup(), 0, 0, 100_000)? }
                             file.doc.abort()?
                         },
                         k => {
@@ -280,19 +280,59 @@ test "PERF-001: a kept view follows random edits exactly" (seed: u64) {
     }
 }
 
+test "PERF-007: lines broken again after an edit are those of a new layout" (seed: u64) {
+    verify.property(seed: seed + 21, trials: 30) { mut tape =>
+        try {
+            let s = ""
+            for _ in 0..tape.pick(500) { s.push(MIXED[tape.pick(16)]) }
+            let d = doc_with(s)?
+            let v = View.new()
+            let ok = true
+            for _ in 0..10 {
+                for _ in 0..tape.pick(3) + 1 {
+                    let text = d.paragraph(0)?.text()
+                    let a = text.floor_char_boundary(tape.pick(text.len() + 1))
+                    let b = text.floor_char_boundary(std.num.min(a + tape.pick(40), text.len()))
+                    d.begin()?
+                    match tape.pick(4) {
+                        0 => d.set_format(0, a, b - a, 7, tape.pick(8).to_u32())?,
+                        1 => d.delete_text(0, a, b - a)?,
+                        _ => d.insert_text(0, a, MIXED[tape.pick(16)])?,
+                    }
+                    d.commit()?
+                    if tape.pick(5) == 0 { let _ = d.undo()? }
+                }
+                let from = tape.uint_span(0, 2_000_000)
+                ok = ok && agrees(mut v, mut d, PageSetup.letter(), 144_000, from, from + 700_000)?
+            }
+            ok
+        } catch { _ => false }
+    }
+}
+
+const MIXED: [str; 16] = ["a", "word ", "漢字かな", "🙂👩‍👩‍👧", "\t", "\u{b}", "e\u{301}", "Unbreakable", " ", "-", "---", "🇫🇷", "\u{301}", "two words ", "-5 ", "\u{200b}"]
+
+test "a whole layout too long for one list is refused, and ranges still work" {
+    let d = doc_with("${"ab\u{b}".repeat(999)}ab\n".repeat(400))?
+    let v = View.new()
+    assert (try v.whole(d, d.take_changes(), PageSetup.letter(), 0)).is_err()
+    let part = ranged(v.range(d, d.take_changes(), PageSetup.letter(), 0, 0, 1_000_000)?)?
+    assert part.lines[0].runs[0].text == "ab" && part.lines.len() > 40 && part.rev > 0
+}
+
 test "layout ranges: past the end, empty, and the revision" {
     let d = doc_with("a\nb")?
     let v = View.new()
-    let a = ranged(v.range(d, d.take_changes(), PageSetup.letter(), 0, 5_000_000, 6_000_000))?
+    let a = ranged(v.range(d, d.take_changes(), PageSetup.letter(), 0, 5_000_000, 6_000_000)?)?
     assert a.lines.len() == 0 && a.blocks.len() == 0 && a.pages == 1 && a.total_h == 792_000
-    let b = ranged(v.range(d, d.take_changes(), PageSetup.letter(), 0, 72_001, 72_001))?
+    let b = ranged(v.range(d, d.take_changes(), PageSetup.letter(), 0, 72_001, 72_001)?)?
     assert b.lines.len() == 0 && b.rev == a.rev
-    let c = ranged(v.range(d, d.take_changes(), PageSetup.letter(), 0, 72_001, 72_002))?
+    let c = ranged(v.range(d, d.take_changes(), PageSetup.letter(), 0, 72_001, 72_002)?)?
     assert c.lines.len() == 1 && c.rev == a.rev
     d.begin()?
     d.insert_text(0, 0, "\n")?
     d.commit()?
-    let e = ranged(v.range(d, d.take_changes(), PageSetup.letter(), 0, 0, std.u64.MAX))?
+    let e = ranged(v.range(d, d.take_changes(), PageSetup.letter(), 0, 0, std.u64.MAX)?)?
     assert e.lines.len() == 3 && e.rev != a.rev
 }
 

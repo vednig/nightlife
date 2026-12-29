@@ -4,17 +4,21 @@
 namespace nightlife.docx
 
 pub struct Ids {
-    /// Start markup already written that carries an id.
-    priv seen: Set<str>
-    priv used: Option<Set<u64>>
+    /// Hash of the start markup of the containers already written.
+    priv seen: Set<u64>
+    priv used: Option<Vec<u64>>
     priv next: u64
 }
 
 pub fn Ids.new() -> Ids { Ids { seen: Set.new(), used: .None, next: 1 } }
 
-/// Every number in an attribute whose name ends in `id`, `val` included since `w:id` elements use it.
-priv fn used_ids(src: [u8]) -> Set<u64> {
-    let out: Set<u64> = Set.new()
+/// New ids tried beyond one for each byte of the file.
+const SPARE_IDS: u64 = 1_048_576
+
+/// Every number in an attribute whose name ends in `id`, `val` included since `w:id` elements use it, as
+/// one bit each. The file cannot hold more numbers than it has bytes, so a free one is always within.
+priv fn used_ids(src: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = Vec.filled((src.len() + SPARE_IDS) / 64 + 1, 0)
     let at: u64 = 0
     while at < src.len() {
         let hit = std.bytes.find(src, at, src.len(), "id")
@@ -27,7 +31,7 @@ priv fn used_ids(src: [u8]) -> Set<u64> {
         let digits: u64 = 0
         i += 1
         while i < src.len() && digits < 12 && src[i] >= '0' && src[i] <= '9' { v = v * 10 + (src[i] - '0').to_u64(); i += 1; digits += 1 }
-        if digits > 0 { out.insert(v) }
+        if digits > 0 && v / 64 < out.len() { out[v / 64] = out[v / 64] | (1 << (v % 64)) }
     }
     out
 }
@@ -57,7 +61,7 @@ priv fn id_holder(n: Names, t: Tree) -> Option<(u64, str)> {
 
 /// `raw`, the start of a container, as it should be written: with a fresh id if it was seen before.
 pub fn Ids.unique(mut ids: Ids, src: [u8], n: Names, raw: str, close: str) -> str fails { DocxError } {
-    if !ids.seen.contains(raw) { ids.seen.insert(raw.clone()); return raw.clone() }
+    if ids.seen.insert(std.hash.wyhash(raw, 0)) { return raw.clone() }
     let whole = raw.clone()
     whole.push(close)
     let t = Tree.parse(std.bytes.of_str(whole))?
@@ -68,7 +72,7 @@ pub fn Ids.unique(mut ids: Ids, src: [u8], n: Names, raw: str, close: str) -> st
         let name = b[s.name..s.name_end]
         if !std.bytes.ends_with(name, ":${at.1}") && !std.bytes.eq(name, at.1) { continue }
         if ids.used.is_none() { ids.used = .Some(used_ids(src)) }
-        if ids.used is .Some(used) { while used.contains(ids.next) { ids.next += 1 } }
+        if ids.used is .Some(used) { while ids.next / 64 < used.len() && (used[ids.next / 64] >> (ids.next % 64)) & 1 == 1 { ids.next += 1 } }
         let out = raw[..s.value].clone()
         out.push("${ids.next}")
         out.push(raw[s.value_end..])
@@ -78,4 +82,4 @@ pub fn Ids.unique(mut ids: Ids, src: [u8], n: Names, raw: str, close: str) -> st
     raw.clone()
 }
 
-pub fn Ids.remember(mut ids: Ids, raw: str) { let _ = ids.seen.insert(raw.clone()) }
+pub fn Ids.remember(mut ids: Ids, raw: str) { let _ = ids.seen.insert(std.hash.wyhash(raw, 0)) }

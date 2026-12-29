@@ -14,28 +14,28 @@ priv enum Role { Plain, FieldBegin, FieldEnd }
 priv struct Items {
     list: Vec<nightlife.model.Inline>
     roles: Vec<Role>
+    /// Memory that the paragraph's items may still take, and whether they needed more.
+    room: u64
+    full: bool
 }
 
 /// Equal neighbouring runs become one here: files can hold hundreds of thousands of them.
 priv fn Items.add(mut s: Items, move it: nightlife.model.Inline, role: Role) {
+    if s.full { return }
     if it is .Text { text, props, attrs, fmt, scope } && s.list.len() > 0 {
         let same = if s.list[s.list.len() - 1] is .Text { props: p, attrs: a, fmt: f, scope: x, .. } { f == fmt && p == props && a == attrs && x == scope } else { false }
-        if same { nightlife.model.extend_last(mut s.list, text); return }
+        if same {
+            if text.len() > s.room { s.full = true; return }
+            s.room -= text.len()
+            nightlife.model.extend_last(mut s.list, text)
+            return
+        }
     }
+    let held = it.held()
+    if held > s.room { s.full = true; return }
+    s.room -= held
     s.list.push(move it)
     s.roles.push(role)
-}
-
-pub struct Body {
-    pub blocks: Vec<nightlife.model.Block>
-    pub names: Names
-    pub scopes: Scopes
-    /// Everything before the first block and after the last one, verbatim.
-    pub head: str
-    pub tail: str
-    /// Raw final section properties, or empty.
-    pub section: str
-    pub facts: Facts
 }
 
 /// What reading carries along.
@@ -44,9 +44,9 @@ priv struct Reader {
     scopes: Scopes
     location: str
     facts: Facts
-    /// Bytes that may still be spent on repeating a run's properties for each of its anchors.
-    spare: u64
-    text: u64
+    /// Memory the model may still take, and whether it needed more.
+    room: u64
+    full: bool
 }
 
 priv fn Reader.note(mut r: Reader, construct: str, handling: Handling) { r.facts.note(construct, handling, r.location) }
@@ -64,87 +64,151 @@ priv fn Reader.note_seen(mut r: Reader, t: Tree, i: u64, look: nightlife.model.L
     r.facts.note_opaque(r.n, t, i, how, r.location)
 }
 
-/// Files may be twice as large as the editor lets a document grow.
-const MAX_TEXT: u64 = 16_777_216
-const MAX_PARAGRAPHS: u64 = 500_000
+/// Reads the body block by block, so that a caller who only looks at each needs no memory for all.
+pub struct BodyReader {
+    r: Reader
+    body: u64
+    /// Next child of the body.
+    at: u64
+    paras: u64
+    /// Blocks so far, and how many came before the final section properties.
+    count: u64
+    last_section: Option<u64>
+    /// Raw final section properties, or empty.
+    section: str
+    sections: u64
+    /// What the source, its nodes and the blocks that are not paragraphs take.
+    base: nightlife.model.Weight
+}
 
-pub fn read_body(t: Tree, location: str) -> Body fails { DocxError } {
+/// What is left when all blocks are read.
+pub struct Body {
+    pub names: Names
+    pub scopes: Scopes
+    /// Everything before the first block and after the last one, verbatim.
+    pub head: str
+    pub tail: str
+    pub section: str
+    pub facts: Facts
+    /// Weight of all that is not in a paragraph.
+    pub base: nightlife.model.Weight
+}
+
+pub fn BodyReader.new(t: Tree, location: str, limits: nightlife.model.Limits) -> BodyReader fails { DocxError } {
     let root = t.root()
     let .Some(n) = Names.of_root(t, root) else {
         fail .Refused { why: NOT_DOCX }
     }
     if !n.is(t, root, "document") { fail .Refused { why: NOT_DOCX } }
-    let r = Reader { n: move n, scopes: Scopes.new(t, root, root), location: location.clone(), facts: Facts.new(), spare: 2 * t.src.len() + 16_777_216, text: 0 }
+    if n.w.len() > MAX_PREFIX { fail .Refused { why: ODD_NAMES } }
+    let base = nightlife.model.Weight { held: BASE, out: t.src.len(), nodes: t.nodes.len() }
+    if base.total() > limits.document { fail .Refused { why: TOO_LARGE } }
+    let facts = Facts.new()
     let body: u64 = 0
     let c = t.first(root)
     while c < t.end(root) {
-        if r.n.is(t, c, "body") {
+        if n.is(t, c, "body") {
             if body != 0 { fail .Bad { why: "more than one w:body" } }
             body = c
         } else if t.is_element(c) {
-            r.facts.note_opaque(r.n, t, c, .Preserved, location)
+            facts.note_opaque(n, t, c, .Preserved, location)
         }
         c = t.next(c)
     }
     if body == 0 { fail .Bad { why: "no w:body" } }
     for a in t.attributes(body) {
-        if a.1 != r.n.uri && (a.0 == declaration_of(r.n.w) || (r.n.attr != "" && a.0 == declaration_of(r.n.attr))) { fail .Refused { why: ODD_NAMES } }
+        if a.1 != n.uri && (a.0 == declaration_of(n.w) || (n.attr != "" && a.0 == declaration_of(n.attr))) { fail .Refused { why: ODD_NAMES } }
     }
-    r.scopes = Scopes.new(t, root, body)
-    let blocks: Vec<nightlife.model.Block> = []
-    let paras: u64 = 0
-    // Where a paragraph goes if the body has none: before the final section properties.
-    let last_section: Option<u64> = .None
-    let section = ""
-    let sections: u64 = 0
-    c = t.first(body)
-    while c < t.end(body) {
-        let span = t.span(c)
-        if r.n.is(t, c, "p") && !rebinds(t, r.n, c) && !too_many_names(t, c) {
-            let p = read_paragraph(t, mut r, c)
-            if p.section != "" { sections += 1 }
-            blocks.push(.Para { p: move p })
-            paras += 1
-            if paras > MAX_PARAGRAPHS { fail .Refused { why: TOO_LARGE } }
-            if r.text > MAX_TEXT { fail .Refused { why: TOO_LARGE } }
-        } else if r.n.is(t, c, "sectPr") {
-            last_section = .Some(blocks.len())
-            section = t.raw(c)
-            // The first section sets the page for the whole document.
-            if sections > 0 { r.note("w:sectPr", .NotRendered) }
-            note_section(t, mut r, c)
-            blocks.push(.Opaque { span, kind: "", label: "" })
-        } else {
-            let look = look_of(r.n, t, c)
-            r.note_seen(t, c, look)
-            match look {
-                .Shown { kind } => blocks.push(.Opaque { span, kind: kind.clone(), label: block_label(r.n, t, c) }),
-                _ => blocks.push(.Opaque { span, kind: "", label: "" }),
-            }
+    for i in [root, body] {
+        for a in t.attributes(i) { if is_declaration(a.0) && (a.0.len() > MAX_URI || a.1.len() > MAX_URI) { fail .Refused { why: ODD_NAMES } } }
+    }
+    let scopes = Scopes.new(t, root, body)
+    BodyReader {
+        r: Reader { n: move n, scopes: move scopes, location: location.clone(), facts: move facts, room: limits.document - base.total(), full: false },
+        body, at: t.first(body), paras: 0, count: 0, last_section: .None, section: "", sections: 0, base,
+    }
+}
+
+/// Memory of a document besides its blocks, and of a block that is not a paragraph.
+const BASE: u64 = 65_536
+const BLOCK: u64 = 384
+
+priv fn Reader.charge(mut r: Reader, n: u64) { if n > r.room { r.full = true } else { r.room -= n } }
+
+/// Number of blocks.
+pub fn BodyReader.len(b: BodyReader, t: Tree) -> u64 {
+    let n: u64 = 0
+    let c = t.first(b.body)
+    while c < t.end(b.body) { n += 1; c = t.next(c) }
+    n
+}
+
+/// The next block, or `.None` after the last one.
+pub fn BodyReader.next(mut b: BodyReader, t: Tree) -> Option<nightlife.model.Block> fails { DocxError } {
+    let c = b.at
+    if c >= t.end(b.body) { return .None }
+    b.at = t.next(c)
+    let span = t.span(c)
+    let made: nightlife.model.Block = if b.r.n.is(t, c, "p") && !rebinds(t, b.r.n, c) && !too_many_names(t, b.r.n, c) {
+        let p = read_paragraph(t, mut b.r, c)
+        if p.section != "" { b.sections += 1 }
+        b.paras += 1
+        p.weight = .{ held: p.held(), out: span.end - span.start, nodes: b.at - c }
+        b.base.out -= p.weight.out
+        b.base.nodes -= p.weight.nodes
+        b.r.charge(p.weight.held)
+        .Para { p: move p }
+    } else if b.r.n.is(t, c, "sectPr") {
+        b.last_section = .Some(b.count)
+        b.section = t.raw(c)
+        // The first section sets the page for the whole document.
+        if b.sections > 0 { b.r.note("w:sectPr", .NotRendered) }
+        note_section(t, mut b.r, c)
+        .Opaque { span, kind: "", label: "" }
+    } else {
+        let look = look_of(b.r.n, t, c)
+        b.r.note_seen(t, c, look)
+        match look {
+            .Shown { kind } => .Opaque { span, kind: kind.clone(), label: block_label(b.r.n, t, c) },
+            _ => .Opaque { span, kind: "", label: "" },
         }
-        c = t.next(c)
     }
-    if paras == 0 {
-        // An editable paragraph that writes nothing until it is edited (its source range is empty).
-        let at = last_section ?? blocks.len()
-        let p = nightlife.model.Paragraph.empty()
-        p.origin = .Some(.{ start: 0, end: 0 })
-        let _ = try blocks.insert(at, .Para { p: move p })
-    }
+    if made is .Opaque { .. } { b.base.held += BLOCK; b.r.charge(BLOCK) }
+    if b.r.full { fail .Refused { why: TOO_LARGE } }
+    b.count += 1
+    .Some(move made)
+}
+
+/// Where the empty paragraph goes that a body without any gets: before the final section properties. It
+/// writes nothing until it is edited (its source range is empty).
+pub fn BodyReader.missing(b: BodyReader) -> Option<u64> { if b.paras == 0 { .Some(b.last_section ?? b.count) } else { .None } }
+
+pub fn unwritten_paragraph() -> nightlife.model.Paragraph {
+    let p = nightlife.model.Paragraph.empty()
+    p.origin = .Some(.{ start: 0, end: 0 })
+    p.weight = .{ held: p.held() }
+    p
+}
+
+pub fn BodyReader.finish(move b: BodyReader, t: Tree) -> Body fails { DocxError } {
+    let BodyReader { r, body, section, base, .. } = move b
     let node = t.nodes[body]
     let total = t.src.len()
-    let Reader { n: names, scopes, facts, .. } = move r
+    let head = t.slice(0, if node.kind is .EmptyTag { node.start.to_u64() } else { node.end.to_u64() })
+    let tail = if node.kind is .EmptyTag { "</${r.n.w}body>" } else { t.slice(t.nodes[node.close.to_u64()].start.to_u64(), total) }
     if node.kind is .EmptyTag {
-        let head = t.slice(0, node.start.to_u64())
-        head.push("<${names.w}body${t.attrs_raw(body)}>")
-        let tail = "</${names.w}body>"
+        head.push("<${r.n.w}body${t.attrs_raw(body)}>")
         tail.push(t.slice(node.end.to_u64(), total))
-        return Body { blocks: move blocks, names: move names, scopes: move scopes, head: move head, tail: move tail, section: move section, facts: move facts }
+        // One tag became two.
+        base.out += r.n.w.len() + 8
+        base.nodes += 1
     }
-    Body {
-        blocks: move blocks, names: move names, scopes: move scopes, head: t.slice(0, node.end.to_u64()),
-        tail: t.slice(t.nodes[node.close.to_u64()].start.to_u64(), total), section: move section, facts: move facts,
-    }
+    let more = head.len() + tail.len() + section.len() + r.scopes.held()
+    base.held += more
+    r.charge(more)
+    if r.full { fail .Refused { why: TOO_LARGE } }
+    let Reader { n: names, scopes, facts, .. } = move r
+    Body { names: move names, scopes: move scopes, head: move head, tail: move tail, section: move section, facts: move facts, base }
 }
 
 /// Does anything in element `i` bind a prefix differently from what `n` says it means? Then names
@@ -164,14 +228,21 @@ priv fn rebinds(t: Tree, n: Names, i: u64) -> bool {
     false
 }
 
-/// More declarations on one paragraph than any real writer makes. Splitting it could repeat them, so it
-/// stays opaque.
-priv fn too_many_names(t: Tree, i: u64) -> bool {
-    let raw = t.attrs_raw(i)
-    if raw.len() < 1024 { return false }
-    let count: u64 = 0
-    for a in t.attributes(i) { if is_binding(a.0) { count += 1 } }
-    count > 32 || (count > 0 && raw.len() > 4096)
+/// More declarations on the paragraph or its properties than an edit may repeat?
+priv fn too_many_names(t: Tree, n: Names, i: u64) -> bool {
+    if is_crowded(t, i) { return true }
+    let c = t.first(i)
+    while c < t.end(i) {
+        if n.is(t, c, "pPr") && is_crowded(t, c) { return true }
+        c = t.next(c)
+    }
+    false
+}
+
+priv fn is_crowded(t: Tree, i: u64) -> bool {
+    // Too short for so many.
+    if (t.nodes[i].end - t.nodes[i].name_end).to_u64() < MAX_DECLARED * 8 { return false }
+    Scopes.empty().crowded(0, t.attributes(i))
 }
 
 priv fn attr_text(list: Vec<(str, str)>) -> str {
@@ -187,7 +258,7 @@ priv fn attr_text(list: Vec<(str, str)>) -> str {
 }
 
 priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragraph {
-    let items = Items { list: [], roles: [] }
+    let items = Items { list: [], roles: [], room: r.room, full: false }
     let attrs = t.attrs_raw(i)
     let all = scan_attributes(attrs)
     let scope = r.scopes.below(0, scan_attributes(attrs))
@@ -232,8 +303,14 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
         c = t.next(c)
     }
     read_inlines(t, mut r, from, t.end(i), 0, scope, mut items)
-    let Items { list, roles } = move items
+    let Items { list, roles, full, .. } = move items
+    r.full = r.full || full
     let inlines = pair_fields(move list, roles)
+    if inlines.len() < nightlife.model.SHORT {
+        let exact: Vec<nightlife.model.Inline> = Vec.with_capacity(std.num.max(inlines.len(), 1))
+        for it in move inlines { exact.push(move it) }
+        inlines = move exact
+    }
     if !inlines.any({ it => it is .Text { .. } }) {
         // No runs: text typed here takes the paragraph mark's formatting, as Word does.
         inlines.push(.Text { text: "", props: move mark, attrs: "", fmt: mark_fmt, scope: props_scope })
@@ -267,7 +344,7 @@ priv fn read_inlines(t: Tree, mut r: Reader, from: u64, to: u64, depth: u64, sco
     while c < to {
         if r.n.is(t, c, "r") {
             read_run(t, mut r, c, scope, mut out)
-        } else if container_content(t, r.n, c) is .Some(inner) && depth < MAX_NESTING {
+        } else if container_content(t, r, c, scope) is .Some(inner) && depth < MAX_NESTING {
             r.note(r.n.display(t, c), .Preserved)
             let s = t.span(c)
             let start = t.nodes[inner]
@@ -287,21 +364,29 @@ priv fn read_inlines(t: Tree, mut r: Reader, from: u64, to: u64, depth: u64, sco
     }
 }
 
-/// The node whose children are the container's inline content, when `i` is a container.
-priv fn container_content(t: Tree, n: Names, i: u64) -> Option<u64> {
+/// The node whose children are the container's inline content, when `i` is a container that can be edited.
+priv fn container_content(t: Tree, r: Reader, i: u64, scope: u32) -> Option<u64> {
     if !(t.nodes[i].kind is .StartTag) { return .None }
-    let .Some(local) = n.local(t, i) else { return .None }
+    let .Some(local) = r.n.local(t, i) else { return .None }
     let known = false
     for x in CONTAINERS { if x == local { known = true } }
-    if !known { return .None }
+    if !known || r.scopes.crowded(scope, t.attributes(i)) { return .None }
     if local != "sdt" { return .Some(i) }
     let c = t.first(i)
     while c < t.end(i) {
-        if n.is(t, c, "sdtContent") && t.nodes[c].kind is .StartTag { return .Some(c) }
+        if r.n.is(t, c, "sdtContent") && t.nodes[c].kind is .StartTag {
+            let both = t.attributes(i)
+            for a in t.attributes(c) { both.push((a.0.clone(), a.1.clone())) }
+            return if r.scopes.crowded(scope, both) { .None } else { .Some(c) }
+        }
         c = t.next(c)
     }
     .None
 }
+
+/// Most bytes spent on repeating the properties of one run for the pieces it is taken apart into. This
+/// depends on nothing but the run, so that a saved file is read the way the document is held.
+const MAX_REPEATED: u64 = 1_048_576
 
 /// One `w:r`. Text, tabs and soft breaks become text; any other child becomes an anchor wrapped in a
 /// run with the same properties.
@@ -309,36 +394,44 @@ priv fn read_run(t: Tree, mut r: Reader, i: u64, scope: u32, mut out: Items) {
     let attrs = t.attrs_raw(i)
     let props = ""
     let fmt: u32 = 0
+    let pieces: u64 = 0
+    let in_text = false
     let c = t.first(i)
-    let children: u64 = 0
+    // The properties come first, if there are any.
+    let head: Option<u64> = .None
     while c < t.end(i) {
-        if r.n.is(t, c, "rPr") && props == "" && children == 0 {
-            props = t.raw(c)
-            fmt = read_format(r.n, t, c)
-            note_run_props(t, mut r, c)
-        } else if t.is_element(c) || !blank(t.content(c)) { children += 1 }
+        if head.is_none() && pieces == 0 && r.n.is(t, c, "rPr") {
+            head = .Some(c)
+        } else if is_plain(t, r.n, c) {
+            if !in_text { pieces += 1 }
+            in_text = true
+        } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
+            pieces += 1
+            in_text = false
+        }
         c = t.next(c)
     }
-    // Every child may repeat the properties. A run where that adds up stays in one piece.
-    let cost = children * (attrs.len() + props.len())
-    if cost > r.spare {
+    let each = attrs.len()
+    if head is .Some(h) { each += t.span(h).end - t.span(h).start }
+    if pieces > 1 && (pieces - 1) * each > MAX_REPEATED {
         let look = look_of(r.n, t, i)
         r.note_seen(t, i, look)
         out.add(.Opaque { raw: t.raw(i), look: move look, scope }, .Plain)
         return
     }
-    r.spare -= cost
+    if head is .Some(h) {
+        props = t.raw(h)
+        fmt = read_format(r.n, t, h)
+        note_run_props(t, mut r, h)
+    }
     let text = ""
     let made = false
-    let before = true
     c = t.first(i)
-    while c < t.end(i) {
+    while c < t.end(i) && !out.full {
         let next = t.next(c)
-        if before && props != "" && r.n.is(t, c, "rPr") {
-            before = false
-        } else if plain_text(t, r.n, c) is .Some(s) {
-            text.push(s)
-            r.text += s.len()
+        if head == .Some(c) {
+        } else if is_plain(t, r.n, c) {
+            text.push(plain_text(t, r.n, c))
         } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
             if text.len() > 0 {
                 out.add(.Text { text: std.mem.take(mut text), props: props.clone(), attrs: attrs.clone(), fmt, scope }, .Plain)
@@ -377,34 +470,32 @@ priv fn note_run_props(t: Tree, mut r: Reader, i: u64) {
     }
 }
 
-/// Text of a `w:t`, `w:tab` or plain `w:br`; `.None` for anything the model cannot write back.
-priv fn plain_text(t: Tree, n: Names, i: u64) -> Option<str> {
-    if n.is(t, i, "tab") { return if t.attrs_raw(i) == "" { .Some("\t") } else { .None } }
+/// Is node `i` a `w:t`, `w:tab` or `w:br` that the model holds as text? Not if it has anything that could
+/// not be written back.
+priv fn is_plain(t: Tree, n: Names, i: u64) -> bool {
+    if !t.is_element(i) { return false }
+    if n.is(t, i, "tab") { return t.attrs_raw(i) == "" }
     if n.is(t, i, "br") {
-        for a in t.attributes(i) {
-            if !a.0.ends_with("type") || a.1 != "textWrapping" { return .None }
-        }
-        let s = ""
-        s.push_byte(nightlife.model.LINE_BREAK)
-        return .Some(s)
+        for a in t.attributes(i) { if !a.0.ends_with("type") || a.1 != "textWrapping" { return false } }
+        return true
     }
-    if !n.is(t, i, "t") { return .None }
-    let preserve = false
-    for a in t.attributes(i) {
-        if a.0 != "xml:space" { return .None }
-        preserve = a.1 == "preserve"
-    }
+    if !n.is(t, i, "t") { return false }
+    for a in t.attributes(i) { if a.0 != "xml:space" { return false } }
+    for c in t.first(i)..t.end(i) { if !(t.nodes[c].kind is .Text | .Cdata) { return false } }
+    true
+}
+
+/// Text of a node that `is_plain`.
+priv fn plain_text(t: Tree, n: Names, i: u64) -> str {
+    if n.is(t, i, "tab") { return "\t" }
     let s = ""
+    if n.is(t, i, "br") { s.push_byte(nightlife.model.LINE_BREAK); return s }
     for c in t.first(i)..t.end(i) {
-        match t.nodes[c].kind {
-            .Text => s.push(xml.decode(t.content(c))),
-            .Cdata => s.push(std.text.from_utf8_lossy(t.content(c))),
-            .StartTag | .EndTag | .EmptyTag | .Comment | .Pi | .Declaration => return .None,
-        }
+        if t.nodes[c].kind is .Text { s.push(xml.decode(t.content(c))) } else { s.push(std.text.from_utf8_lossy(t.content(c))) }
     }
-    let clean = if preserve { s } else { trim_xml(s) }
+    let clean = if t.attr(i, "xml:space") == .Some("preserve") { s } else { trim_xml(s) }
     // Raw line ends inside w:t are white space, not breaks.
-    .Some(if clean.contains("\n") || clean.contains("\r") { clean.replace("\r\n", " ").replace("\n", " ").replace("\r", " ") } else { move clean })
+    if clean.contains("\n") || clean.contains("\r") { clean.replace("\r\n", " ").replace("\n", " ").replace("\r", " ") } else { clean }
 }
 
 priv fn trim_xml(s: str) -> str {
@@ -418,6 +509,7 @@ priv fn trim_xml(s: str) -> str {
 /// Turn balanced field begin/end anchors into spans, so that text typed right after a field does not
 /// become part of its result (which Word throws away on update).
 priv fn pair_fields(move list: Vec<nightlife.model.Inline>, roles: Vec<Role>) -> Vec<nightlife.model.Inline> {
+    if !roles.any({ x => x == .FieldBegin }) { return list }
     // Partner index of each paired anchor, or its own index.
     let pair = Vec.from_fn(list.len(), { i => i })
     let stack: Vec<(bool, u64)> = []
@@ -437,16 +529,12 @@ priv fn pair_fields(move list: Vec<nightlife.model.Inline>, roles: Vec<Role>) ->
             .Text { .. } => (),
         }
     }
-    let out: Vec<nightlife.model.Inline> = []
-    let i: u64 = 0
-    for it in move list {
+    for i in 0..list.len() {
         let mate = pair[i]
-        if it is .Opaque { raw, scope, .. } && mate != i {
-            out.push(if mate > i { .Open { raw: raw.clone(), close: "", splits: false, scope, inner: scope } } else { .Close { raw: raw.clone(), scope } })
-        } else {
-            out.push(move it)
-        }
-        i += 1
+        if mate == i { continue }
+        let .Opaque { raw, scope, .. } = list[i] else { continue }
+        let it: nightlife.model.Inline = if mate > i { .Open { raw: raw.clone(), close: "", splits: false, scope, inner: scope } } else { .Close { raw: raw.clone(), scope } }
+        let _ = try list.replace(i, move it)
     }
-    out
+    list
 }

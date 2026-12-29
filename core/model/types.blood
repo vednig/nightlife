@@ -7,10 +7,6 @@ pub const ITALIC: u32 = 2
 pub const UNDERLINE: u32 = 4
 pub const FORMAT_MASK: u32 = 7
 pub const UNDO_DEPTH: u64 = 100
-/// Most text and paragraphs an insertion may grow a document to. Readers accept twice as much, so a
-/// document made here always opens again.
-pub const MAX_TEXT: u64 = 8_388_608
-pub const MAX_PARAGRAPHS: u64 = 250_000
 
 /// Soft line break inside a paragraph (`\n` always means "new paragraph" at the ABI).
 pub const LINE_BREAK: u8 = 11
@@ -64,6 +60,8 @@ pub struct Paragraph {
     pub origin: Option<Span> = .None
     /// Section breaks that joining paragraphs forced us to drop (reported as content loss).
     pub lost_sections: u64 = 0
+    /// Set by whoever puts the paragraph into a document.
+    pub weight: Weight = Weight {}
 }
 
 @derive(Eq)
@@ -84,7 +82,7 @@ pub enum EditError {
     BadFormatBits
     /// Text holds a character XML 1.0 cannot store; `at` is its byte offset.
     BadChar { at: u64 }
-    /// The insertion would grow the document past `MAX_TEXT` or `MAX_PARAGRAPHS`.
+    /// The result would be past the `Limits`.
     TooLarge
 }
 

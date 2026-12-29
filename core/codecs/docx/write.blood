@@ -1,8 +1,9 @@
 /// Model → `word/document.xml`. Unedited blocks are copied from the source byte for byte.
 namespace nightlife.docx
 
-pub fn write_body(src: [u8], n: Names, scopes: Scopes, head: str, tail: str, blocks: [nightlife.model.Block]) -> Vec<u8> fails { DocxError } {
-    let out = std.bytes.Bytes.with_capacity(src.len() + 1024)
+/// `room` is at least as long as the result.
+pub fn write_body(src: [u8], n: Names, scopes: Scopes, head: str, tail: str, blocks: [nightlife.model.Block], room: u64) -> Vec<u8> fails { DocxError } {
+    let out = std.bytes.Bytes.with_capacity(room)
     out.push_str(head)
     let ids = Ids.new()
     for b in blocks {

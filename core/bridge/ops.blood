@@ -10,7 +10,7 @@ priv fn edit_fault(e: nightlife.model.EditError) -> Fault {
         .TxnOpen => bad(E_TXN_STATE, "the document has an open transaction"),
         .BadFormatBits => bad(E_INVALID_ARG, "format bits other than bold (1), italic (2) and underline (4)"),
         .BadChar { at } => bad(E_INVALID_ARG, "the text has a control character at byte $at that a document cannot store"),
-        .TooLarge => bad(E_UNSUPPORTED, "The document would become too large. Nothing was inserted."),
+        .TooLarge => bad(E_UNSUPPORTED, "The document would become too large. Nothing was changed."),
     }
 }
 
@@ -115,12 +115,15 @@ pub fn State.layout(mut s: State, doc: u64, width: u32, range: Option<(u64, u64)
     let kept = s.views.remove(doc)
     let view = (move kept) ?? nightlife.layout.View.new()
     let d = s.doc(doc)?
-    let list = match range {
-        .Some(r) => view.range(d.doc, changes, d.page_setup(), width, r.0, r.1),
-        .None => view.whole(d.doc, changes, d.page_setup(), width),
+    let made = match range {
+        .Some(r) => try view.range(d.doc, changes, d.page_setup(), width, r.0, r.1),
+        .None => try view.whole(d.doc, changes, d.page_setup(), width),
     }
     s.views.insert(doc, move view)
-    s.keep(move list)
+    match move made {
+        .Ok(list) => s.keep(move list),
+        .Err(_) => fail bad(E_UNSUPPORTED, "This document is too long to be laid out in one piece. Ask for the range that is on screen."),
+    }
 }
 
 pub fn State.begin(mut s: State, doc: u64) -> u64 fails { Fault } {

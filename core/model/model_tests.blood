@@ -279,14 +279,17 @@ test "CM-03: only a confirmed write clears dirty, and only up to what was writte
 }
 
 test "growth limits refuse an insertion and change nothing" {
-    let d = doc_of([[t("a", 0)]])
+    let d = Document.within([.Para { p: Paragraph.empty() }], Weight {}, Limits { document: 2_000_000, paragraph: 100_000, history: 50_000 }, Costs {})
     d.begin()?
-    assert code_of(try d.insert_text(0, 0, "x".repeat(MAX_TEXT))) == "EditError.TooLarge"
-    assert code_of(try d.insert_text(0, 0, "\n".repeat(MAX_PARAGRAPHS))) == "EditError.TooLarge"
-    d.insert_text(0, 0, "\n".repeat(MAX_PARAGRAPHS - 1))?
-    assert d.paragraph_count() == MAX_PARAGRAPHS
-    d.delete_text(0, 0, MAX_PARAGRAPHS - 1)?
-    assert flat(d) == "a"
+    d.insert_text(0, 0, "a")?
+    let before = d.weight()
+    assert code_of(try d.insert_text(0, 0, "x".repeat(150_000))) == "EditError.TooLarge"
+    assert code_of(try d.insert_text(0, 0, "x\n".repeat(4000))) == "EditError.TooLarge"
+    assert flat(d) == "a" && d.weight() == before
+    d.insert_text(0, 0, "x\n".repeat(1000))?
+    assert d.paragraph_count() == 1001 && d.weight().total() <= 2_000_000
+    d.delete_text(0, 0, 2000)?
+    assert flat(d) == "a" && d.weight() == before
 }
 
 // Random edits against a plain-string oracle.
@@ -394,4 +397,40 @@ test "random edits match a string oracle, and undo-all restores the original exa
         for _ in 0..steps { good = good && (d.redo() ?? false) }
         good && d.blocks == final_blocks
     }
+}
+
+test "undoing several edits of one place puts blocks between paragraphs back in place" {
+    let d = Document.new([.Para { p: Paragraph.empty() }, .Opaque { span: Span { start: 0, end: 9 }, kind: "table", label: "" }, .Para { p: Paragraph.empty() }])
+    let before = d.blocks.clone()
+    d.begin()?
+    // Joining moves the table behind the paragraph; then there are as many blocks as before.
+    d.delete_text(0, 0, 1)?
+    d.insert_text(0, 0, "a\nb")?
+    d.abort()?
+    assert d.blocks == before && d.paragraph(1)?.text() == ""
+}
+
+test "SEC-15: joining many empty paragraphs keeps one formatted empty text" {
+    let blocks: Vec<Block> = []
+    for i in 0..20_000 { blocks.push(.Para { p: Paragraph { inlines: [t("", if i == 0 { 1 } else { 0 })] } }) }
+    let d = Document.new(move blocks)
+    d.begin()?
+    d.delete_text(0, 0, 19_000)?
+    d.commit()?
+    assert d.paragraph_count() == 1000 && d.paragraph(0)?.inlines.len() == 1
+    let _ = d.undo()?
+    assert d.paragraph_count() == 20_000 && d.paragraph(0)?.empty_format() == 1
+}
+
+test "SEC-16: the history keeps a bounded amount, and at least the last step" {
+    let d = Document.within([.Para { p: Paragraph.empty() }], Weight {}, Limits { history: 100_000 }, Costs {})
+    for _ in 0..20 {
+        d.begin()?
+        // Many small edits of one place count once.
+        for _ in 0..50 { d.insert_text(0, 0, "0123456789".repeat(50))? }
+        d.commit()?
+    }
+    assert d.undo_depth() < 5 && d.undo_depth() > 0
+    let len = d.paragraph(0)?.len()
+    assert d.undo()? && d.paragraph(0)?.len() == len - 25_000 && d.redo()? && d.paragraph(0)?.len() == len
 }

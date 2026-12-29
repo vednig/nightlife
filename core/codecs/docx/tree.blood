@@ -37,8 +37,8 @@ pub struct Tree {
 }
 
 const MAX_XML_BYTES: u64 = 67_108_864
-/// Most tags, texts and comments in one part. Bounds memory: a node takes 36 bytes.
-const MAX_NODES: u64 = 4_000_000
+/// The scanner gets the source in pieces of this size, so that it does not hold a second copy.
+const CHUNK: u64 = 262_144
 
 pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
     if src.len() > MAX_XML_BYTES { fail .Refused { why: TOO_LARGE } }
@@ -47,8 +47,8 @@ pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
     }
     let opts = xml.Options { max_token_bytes: src.len() + 1, max_buffer_bytes: src.len() + 1, ..xml.Options.standard() }
     let scan = xml.Scanner.with_options(opts)
-    scan.push(src)
-    scan.finish()
+    let fed: u64 = 0
+    let budget = nightlife.model.Limits {}.document
     let nodes: Vec<Node> = Vec.with_capacity(src.len() / 24 + 8)
     let open: Vec<u64> = []
     let roots: u64 = 0
@@ -56,7 +56,16 @@ pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
         let step = try { scan.next()? } catch {
             e => fail .Bad { why: "malformed XML: $e" },
         }
+        if step is .NeedMore {
+            let to = std.num.min(fed + CHUNK, src.len())
+            if to == fed { scan.finish() } else { scan.push(src.view_of()[fed..to]) }
+            fed = to
+            continue
+        }
         let .Token { token: t } = step else { break }
+        // Offsets count from the start of the scanner's buffer.
+        let base = scan.offset() - t.end
+        t.start += base; t.end += base; t.name_start += base; t.name_end += base; t.body_start += base; t.body_end += base
         let at = nodes.len()
         let node = Node {
             kind: t.kind, start: t.start.to_u32(), end: t.end.to_u32(),
@@ -84,7 +93,7 @@ pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
             .Pi => if at <= 1 && std.bytes.eq(t.qualified(src), "xml") { check_encoding(t.content(src))? },
             .Comment => (),
         }
-        if at >= MAX_NODES { fail .Refused { why: TOO_LARGE } }
+        if (nightlife.model.Weight { out: src.len(), nodes: at }).total() > budget { fail .Refused { why: TOO_LARGE } }
         nodes.push(node)
     }
     if open.len() > 0 { fail .Bad { why: "unclosed XML element" } }

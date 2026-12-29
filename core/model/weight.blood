@@ -1,0 +1,163 @@
+/// What a block costs, and the budget a document must stay in.
+namespace nightlife.model
+
+/// In bytes: `held` in the model, `out` and `nodes` when it is written out and that is read again. For
+/// content that is not written yet these are upper bounds.
+@derive(Copy, Eq, Show)
+pub struct Weight { pub held: u64 = 0, pub out: u64 = 0, pub nodes: u64 = 0 }
+
+/// Memory of one node of a parsed file.
+const NODE: u64 = 36
+
+/// Memory needed to save: the model, the source, the new file and its nodes.
+pub fn Weight.total(w: Weight) -> u64 { w.held + 2 * w.out + NODE * w.nodes }
+pub fn Weight.plus(a: Weight, b: Weight) -> Weight { Weight { held: a.held + b.held, out: a.out + b.out, nodes: a.nodes + b.nodes } }
+pub fn Weight.minus(a: Weight, b: Weight) -> Weight { Weight { held: a.held - b.held, out: a.out - b.out, nodes: a.nodes - b.nodes } }
+
+/// The one budget of a document. Opening, every edit and the history are charged to it, so what opens or
+/// is accepted as an edit can also be saved and opened again.
+@derive(Copy)
+pub struct Limits {
+    /// Most `Weight.total` of all blocks together.
+    pub document: u64 = 335_544_320
+    /// Largest paragraph that an edit makes, by `Paragraph.held`. Every keystroke copies the paragraph.
+    /// Larger ones open and can be split.
+    pub paragraph: u64 = 3_145_728
+    /// Longest file the blocks may be written to.
+    pub out: u64 = 67_108_864
+    /// Most `held` that undo and redo keep. The last step always stays.
+    pub history: u64 = 67_108_864
+}
+
+/// Memory of an item, a paragraph and a text besides the bytes of their strings.
+const ITEM: u64 = 128
+const PARAGRAPH: u64 = 384
+const PIECE: u64 = 24
+
+priv fn size_of(s: str) -> u64 { if s.len() == 0 { 0 } else { s.len() + PIECE } }
+
+/// Memory of one item.
+pub fn Inline.held(it: Inline) -> u64 {
+    ITEM + match it {
+        .Text { text, props, attrs, .. } => size_of(text) + size_of(props) + size_of(attrs),
+        .Open { raw, close, .. } => size_of(raw) + size_of(close),
+        .Close { raw, .. } | .Opaque { raw, .. } => size_of(raw),
+    }
+}
+
+/// Memory of a paragraph.
+pub fn Paragraph.held(p: Paragraph) -> u64 {
+    let n = PARAGRAPH + size_of(p.props) + size_of(p.attrs) + size_of(p.section)
+    for it in p.inlines { n += it.held() }
+    n
+}
+
+/// The most that the declarations of one scope, with those they hide, take when written, and their number.
+@derive(Copy)
+pub struct ScopeCost { pub names: u64 = 0, pub text: u64 = 0 }
+
+priv fn ScopeCost.plus(a: ScopeCost, b: ScopeCost) -> ScopeCost { ScopeCost { names: a.names + b.names, text: a.text + b.text } }
+
+/// How much markup the codec puts around what the model holds.
+pub struct Costs {
+    /// Longest prefix of its element names.
+    pub prefix: u64 = 0
+    /// Most that a change of formatting adds to a run.
+    pub format: u64 = 0
+    /// By scope number.
+    pub scopes: Vec<ScopeCost> = []
+    /// Most that may be declared on one container.
+    pub crowd: ScopeCost = ScopeCost {}
+}
+
+/// Memory of a scope besides its texts.
+pub const SCOPE: u64 = 256
+
+priv fn Costs.of(c: Costs, scope: u32) -> ScopeCost {
+    let i = scope.to_u64()
+    if i < c.scopes.len() { c.scopes[i] } else { ScopeCost {} }
+}
+
+/// Most nodes that markup parses to, white space and comments included.
+priv fn nodes_in(raw: str) -> u64 {
+    let b: [u8] = raw
+    let n: u64 = 0
+    for i in 0..b.len() {
+        if b[i] == '<' { n += 1 } else if b[i] == '>' && i + 1 < b.len() && b[i + 1] != '<' { n += 1 }
+    }
+    n
+}
+
+/// More than any limit.
+const NEVER: u64 = 1_099_511_627_776
+
+/// What `p` costs once it is written and read again. Never too low, so that whatever fits the limits
+/// also opens again.
+pub fn weigh(p: Paragraph, c: Costs) -> Weight {
+    let own = c.of(p.scope)
+    // Properties and section break may each have to undo the paragraph's declarations.
+    let extra = if p.scope == 0 { 0 } else { 4 * own.text + 2 * SCOPE }
+    let w = Weight {
+        held: p.held() + p.props.len() + extra,
+        out: 4 * c.prefix + 32 + p.attrs.len() + p.props.len() + p.section.len() + extra,
+        nodes: 4 + nodes_in(p.props) + nodes_in(p.section),
+    }
+    let mixed = is_mixed(p)
+    // With `mixed`, for the paragraph and each open container: the scope inside it, whose cost includes that
+    // of the scopes around it when it was read, and the cost of all others around it now.
+    let around: Vec<(u32, ScopeCost)> = [(p.scope, ScopeCost {})]
+    for it in p.inlines {
+        match it {
+            .Text { text, props, attrs, fmt, .. } => if text.len() > 0 {
+                let more = if fmt != 0 || props != "" { c.format } else { 0 }
+                let pieces: u64 = 1
+                let marks: u64 = 0
+                for i in 0..text.len() {
+                    let b = text.byte(i)
+                    if b > '>' || b == ' ' { continue }
+                    if b == '\t' || b == LINE_BREAK { pieces += 1 } else if b == '&' { marks += 4 } else if b == '<' || b == '>' { marks += 3 }
+                }
+                w.held += more
+                w.out += 2 * c.prefix + 9 + attrs.len() + props.len() + more + text.len() + marks + pieces * (3 * c.prefix + 34)
+                w.nodes += 9 + nodes_in(props) + 4 * pieces
+            },
+            .Open { raw, .. } => {
+                // A second copy of its start gets a number of its own.
+                w.held += 24
+                w.out += raw.len() + 24
+                w.nodes += nodes_in(raw) + 1
+            },
+            .Close { raw, .. } | .Opaque { raw, .. } => {
+                w.out += raw.len()
+                w.nodes += nodes_in(raw) + 1
+            },
+        }
+        if !mixed { continue }
+        // Anything may have to declare what holds where it came from and undo what holds here.
+        if it is .Close { .. } && around.len() > 1 { let _ = around.try_pop() }
+        let top = around[around.len() - 1]
+        let others = if it.scope() == top.0 { top.1 } else { top.1.plus(c.of(top.0)) }
+        let all = others.plus(c.of(it.scope()))
+        w.held += all.text
+        w.out += all.text
+        if it is .Open { inner, .. } {
+            let within = others.plus(c.of(inner))
+            if within.names > c.crowd.names || within.text > c.crowd.text { w.out += NEVER }
+            // It may make a scope of its own.
+            w.held += 4 * within.text + SCOPE
+            around.push((inner, others))
+        }
+    }
+    w
+}
+
+/// Has an edit brought content into another scope than it was read in?
+priv fn is_mixed(p: Paragraph) -> bool {
+    let around: Vec<u32> = [p.scope]
+    for it in p.inlines {
+        if it is .Close { .. } && around.len() > 1 { let _ = around.try_pop() }
+        if it.scope() != around[around.len() - 1] { return true }
+        if it is .Open { inner, .. } { around.push(inner) }
+    }
+    false
+}

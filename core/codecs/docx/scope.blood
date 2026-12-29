@@ -7,12 +7,24 @@ namespace nightlife.docx
 /// name prefixes, such as `mc:Ignorable`.
 priv struct Scope { parent: u32, names: Vec<(str, str)> }
 
+/// Longest prefix for WordprocessingML names. The core writes them all the time, so they must be short.
+const MAX_PREFIX: u64 = 64
+/// Longest name or value of a declaration on the root or the body.
+const MAX_URI: u64 = 1024
+/// Most declarations on one paragraph or container, and their longest text. More than any real writer
+/// makes. An edit could repeat them, so what has more stays opaque.
+const MAX_DECLARED: u64 = 32
+const MAX_DECLARED_TEXT: u64 = 4096
+/// Most declarations that may hold at any place inside a paragraph.
+const MAX_IN_SCOPE: u64 = 64
+
 pub struct Scopes {
     /// Number 0 is the scope of the body's children.
     priv list: Vec<Scope>
     priv known: Map<str, u32>
     /// Declarations of the root and the body.
     priv outer: Map<str, str>
+    priv held: u64
 }
 
 /// Where the writer is: in scope `id`, below tags that add `over`.
@@ -38,7 +50,41 @@ pub fn Scopes.new(t: Tree, root: u64, body: u64) -> Scopes {
     for i in [root, body] {
         for a in t.attributes(i) { if is_declaration(a.0) { outer.insert(a.0.clone(), a.1.clone()) } }
     }
-    Scopes { list: [Scope { parent: 0, names: [] }], known: Map.new(), outer: move outer }
+    Scopes { list: [Scope { parent: 0, names: [] }], known: Map.new(), outer: move outer, held: 0 }
+}
+
+/// No declarations at all.
+pub fn Scopes.empty() -> Scopes { Scopes { list: [Scope { parent: 0, names: [] }], known: Map.new(), outer: Map.new(), held: 0 } }
+
+/// Memory of all scopes.
+pub fn Scopes.held(s: Scopes) -> u64 { s.held }
+
+/// What an edited paragraph needs besides its content.
+pub fn Scopes.costs(s: Scopes, n: Names) -> nightlife.model.Costs {
+    let out = nightlife.model.Costs {
+        prefix: std.num.max(n.w.len(), std.num.max(n.attr.len(), n.spare.len())),
+        // Five elements for bold, italic and underline, with their complex-script twins, in a new `w:rPr`.
+        format: 5 * (6 + n.w.len() + n.val_attr("single").len()) + 2 * n.w.len() + 11,
+        crowd: .{ names: MAX_DECLARED, text: MAX_DECLARED_TEXT },
+    }
+    for id in 0..s.list.len() {
+        let cost = nightlife.model.ScopeCost {}
+        for a in s.names(id.to_u32()) {
+            let own = attr_text([(a.0.clone(), a.1.clone())]).len()
+            let outer = if s.outer.lookup_str(a.0) is .Some(v) { attr_text([(a.0.clone(), v)]).len() } else { 12 }
+            cost.names += 1
+            cost.text += std.num.max(own, outer)
+        }
+        out.scopes.push(cost)
+    }
+    out
+}
+
+/// Would a tag with these attributes in `parent` be more than an edit could move elsewhere?
+pub fn Scopes.crowded(s: Scopes, parent: u32, attrs: Vec<(str, str)>) -> bool {
+    let names = [(a.0.clone(), a.1.clone()) for a in attrs if is_binding(a.0)]
+    if names.len() == 0 { return false }
+    names.len() > MAX_DECLARED || attr_text(names).len() > MAX_DECLARED_TEXT || names.len() + s.names(parent).len() > MAX_IN_SCOPE
 }
 
 /// The scope below a tag in `parent` with these attributes. Equal ones share a number.
@@ -48,6 +94,7 @@ pub fn Scopes.below(mut s: Scopes, parent: u32, move attrs: Vec<(str, str)>) -> 
     let key = "$parent${attr_text(names)}"
     if s.known.lookup_str(key) is .Some(id) { return id }
     let id = s.list.len().to_u32()
+    s.held += 4 * key.len() + nightlife.model.SCOPE
     s.list.push(Scope { parent, names: move names })
     s.known.insert(move key, id)
     id
@@ -199,15 +246,26 @@ priv fn only_main(n: Names, raw: [u8]) -> bool {
 /// (position in the source, fingerprint). `id` is the scope around the nodes.
 pub fn Scopes.foreign_names(s: Scopes, n: Names, t: Tree, from: u64, to: u64, id: u32) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
-    // (last node it holds for, name, namespace)
-    let local: Vec<(u64, str, str)> = []
+    // Open declarations: (last node it holds for, name), and for each name its namespaces.
+    let local: Vec<(u64, str)> = []
+    let bound: Map<str, Vec<str>> = Map.new()
     for i in from..to {
-        while local.len() > 0 && local[local.len() - 1].0 < i { let _ = local.try_pop() }
+        while local.len() > 0 && local[local.len() - 1].0 < i {
+            if local.try_pop() is .Some(gone) {
+                if bound.remove(gone.1) is .Some(uris) { let _ = uris.try_pop(); if uris.len() > 0 { bound.insert(gone.1.clone(), uris) } }
+            }
+        }
         if !t.is_element(i) { continue }
         let tag = t.nodes[i]
         if local.len() == 0 && only_main(n, t.src.view_of()[tag.start.to_u64()..tag.end.to_u64()]) && !s.hides_main(n, id) { continue }
         let attrs = t.attributes(i)
-        for a in attrs { if is_declaration(a.0) { local.push((tag.close.to_u64(), a.0.clone(), a.1.clone())) } }
+        for a in attrs {
+            if !is_declaration(a.0) { continue }
+            local.push((tag.close.to_u64(), a.0.clone()))
+            let uris = bound.remove(a.0) ?? []
+            uris.push(a.1.clone())
+            bound.insert(a.0.clone(), move uris)
+        }
         for k in 0..attrs.len() + 1 {
             let q = if k == 0 { std.text.from_utf8_lossy(t.name(i)) } else { attrs[k - 1].0.clone() }
             let b: [u8] = q
@@ -216,9 +274,7 @@ pub fn Scopes.foreign_names(s: Scopes, n: Names, t: Tree, from: u64, to: u64, id
             if k > 0 && (colon == b.len() || is_binding(q)) { continue }
             let decl = if colon == b.len() { "xmlns" } else { "xmlns:${q[..colon]}" }
             if decl == "xmlns:xml" { continue }
-            let j = local.len()
-            while j > 0 && local[j - 1].1 != decl { j -= 1 }
-            let uri = if j > 0 { local[j - 1].2.clone() } else { s.find(id, decl) ?? "" }
+            let uri = if bound.get_view(decl) is .Some(uris) { uris[uris.len() - 1].clone() } else { s.find(id, decl) ?? "" }
             if uri == n.uri { continue }
             let print: u64 = 0xCBF2_9CE4_8422_2325
             for x in std.bytes.of_str("$uri}${if colon == b.len() { q } else { q[colon + 1..].clone() }}${if k == 0 { "" } else { "=" }}") {

@@ -43,7 +43,7 @@ pub fn PageSetup.at_width(s: PageSetup, width: u32) -> PageSetup {
 }
 
 /// What is known about one block. Documents can have hundreds of thousands, so this is small; what few
-/// blocks need is in the maps of the `View`.
+/// blocks need is in the map of the `View`.
 @derive(Copy)
 priv struct Entry {
     /// Number of lines; 0 until the paragraph is broken, and again after it changes.
@@ -53,37 +53,41 @@ priv struct Entry {
     extra: bool
 }
 
-/// Page breaks in a paragraph and placeholders after it, as in `Lines`.
 priv struct Extra {
-    turns: Vec<u64>
-    marks: Vec<(str, str)>
+    lines: Lines
+    /// Length of the text the lines are of. If it was edited since: its first `same` and last `tail` bytes
+    /// are still there.
+    len: u64
+    same: u64
+    tail: u64
 }
-
-priv fn nothing() -> Extra { Extra { turns: [], marks: [] } }
 
 pub struct View {
     priv entries: Vec<Entry>
     priv extras: Map<u64, Extra>
-    /// Lines as JSON of the paragraphs in the range last asked for.
-    priv texts: Map<u64, Lines>
     priv next_key: u64
     priv setup: PageSetup
     priv ascii: Ascii
     priv rev: u64
+    /// Drawing stopped half-way; what is known may be incomplete.
+    priv lost: bool
 }
 
 pub fn View.new() -> View {
-    View { entries: [], extras: Map.new(), texts: Map.new(), next_key: 1, setup: PageSetup.letter(), ascii: Ascii.new(), rev: 0 }
+    View { entries: [], extras: Map.new(), next_key: 1, setup: PageSetup.letter(), ascii: Ascii.new(), rev: 0, lost: false }
 }
 
 const BLANK: Entry = Entry { count: 0, key: 0, extra: false }
+
+/// A paragraph with more lines than this keeps where they start.
+const FEW: u64 = 8
 
 /// Forget what the changes and the page setup make outdated.
 priv fn View.follow(mut v: View, doc: nightlife.model.Document, changes: nightlife.model.Changes, setup: PageSetup) {
     let old = v.setup
     v.setup = setup
     let total = doc.blocks().len()
-    let known = v.rev > 0 && setup.w == old.w && setup.left == old.left && setup.right == old.right
+    let known = v.rev > 0 && !v.lost && setup.w == old.w && setup.left == old.left && setup.right == old.right
     if known && setup == old && !changes.all && changes.list.len() == 0 { return }
     v.rev += 1
     if known && !changes.all {
@@ -92,12 +96,23 @@ priv fn View.follow(mut v: View, doc: nightlife.model.Document, changes: nightli
     }
     v.entries.clear()
     v.extras = Map.new()
-    v.texts = Map.new()
+    v.lost = false
     for _ in 0..total { v.entries.push(BLANK) }
 }
 
 priv fn View.splice(mut v: View, c: nightlife.model.Change) {
     let stop = std.num.min(c.at + c.removed, v.entries.len())
+    if c.removed == 1 && c.added == 1 && c.at < stop && v.entries[c.at].extra {
+        // One paragraph was edited: its lines away from the edit stay.
+        let key = v.entries[c.at].key
+        if v.extras.remove(key) is .Some(x) {
+            x.same = std.num.min(x.same, c.same)
+            x.tail = std.num.min(x.tail, c.tail)
+            v.extras.insert(key, x)
+        }
+        v.entries[c.at].count = 0
+        return
+    }
     for i in c.at..stop {
         if v.entries[i].extra { let _ = v.extras.remove(v.entries[i].key) }
         v.entries[i] = BLANK
@@ -108,6 +123,29 @@ priv fn View.splice(mut v: View, c: nightlife.model.Change) {
     for _ in 0..c.added { next.push(BLANK) }
     for i in stop..v.entries.len() { next.push(v.entries[i]) }
     v.entries = move next
+}
+
+/// Break paragraph `p`, block `i`, unless that is known. Returns its lines if they are at hand.
+priv fn View.know(mut v: View, i: u64, p: nightlife.model.Paragraph) -> Option<Lines> {
+    let e = v.entries[i]
+    if e.count > 0 { return .None }
+    let old: Option<Earlier> = .None
+    if e.extra && v.extras.remove(e.key) is .Some(x) {
+        let Extra { lines, len, same, tail } = move x
+        let Lines { starts, stops, .. } = move lines
+        if !stops && same + tail > 0 { old = .Some(Earlier { starts: move starts, same, tail, len }) }
+    }
+    let made = lines_of(p, v.setup, v.ascii, move old)
+    let count = made.starts.len()
+    if count <= FEW && made.turns.len() == 0 && made.marks.len() == 0 {
+        v.entries[i] = Entry { count, key: 0, extra: false }
+        return .Some(made)
+    }
+    v.entries[i] = Entry { count, key: v.next_key, extra: true }
+    let len = p.len()
+    v.extras.insert(v.next_key, Extra { lines: move made, len, same: len, tail: len })
+    v.next_key += 1
+    .None
 }
 
 /// Where the next line or box goes, on a canvas where page `n` starts at `n * h`.
@@ -143,94 +181,95 @@ priv struct Window { from: u64, to: u64 }
 
 priv fn Window.shows(w: Window, y: u64, h: u64) -> bool { w.from < w.to && y < w.to && y + h > w.from }
 
+/// Longest display list. The whole of a long document would be longer than a shell can use, and take
+/// more memory than the document.
+const MAX_JSON: u64 = 67_108_864
+
+/// The list would be longer than `MAX_JSON`.
+@derive(Copy, Eq, Show)
+pub struct TooLong {}
+
 /// The whole display list. `width` replaces the document's page width; 0 keeps it.
-pub fn display_list(doc: nightlife.model.Document, setup: PageSetup, width: u32) -> str {
+pub fn display_list(doc: nightlife.model.Document, setup: PageSetup, width: u32) -> str fails { TooLong } {
     let v = View.new()
-    std.text.from_utf8_lossy(v.whole(doc, nightlife.model.Changes { all: true, list: [] }, setup, width))
+    std.text.from_utf8_lossy(v.whole(doc, nightlife.model.Changes { all: true, list: [] }, setup, width)?)
 }
 
 /// The whole display list. `changes` are those since the last call on this view.
-pub fn View.whole(mut v: View, doc: nightlife.model.Document, changes: nightlife.model.Changes, setup: PageSetup, width: u32) -> Vec<u8> {
+pub fn View.whole(mut v: View, doc: nightlife.model.Document, changes: nightlife.model.Changes, setup: PageSetup, width: u32) -> Vec<u8> fails { TooLong } {
     v.follow(doc, changes, setup.at_width(width))
-    v.draw(doc, Window { from: 0, to: std.u64.MAX }, false)
+    v.draw(doc, Window { from: 0, to: std.u64.MAX }, false)?
 }
 
 /// The lines and boxes that reach into `[from, to)`, with `total_h` and `rev`.
-pub fn View.range(mut v: View, doc: nightlife.model.Document, changes: nightlife.model.Changes, setup: PageSetup, width: u32, from: u64, to: u64) -> Vec<u8> {
+pub fn View.range(mut v: View, doc: nightlife.model.Document, changes: nightlife.model.Changes, setup: PageSetup, width: u32, from: u64, to: u64) -> Vec<u8> fails { TooLong } {
     v.follow(doc, changes, setup.at_width(width))
-    v.draw(doc, Window { from, to }, true)
+    v.draw(doc, Window { from, to }, true)?
 }
 
 /// More than the JSON before the lines ever needs: under 200 bytes of text and 11 numbers.
 const HEAD: u64 = 512
 
-/// Walk all blocks, write those in `window`. With `partial`, keep the JSON of just those.
-priv fn View.draw(mut v: View, doc: nightlife.model.Document, window: Window, partial: bool) -> Vec<u8> {
+/// Walk all blocks, write those in `window`. `partial` adds what only a range has.
+priv fn View.draw(mut v: View, doc: nightlife.model.Document, window: Window, partial: bool) -> Vec<u8> fails { TooLong } {
     let s = v.setup
     let canvas = Canvas { h: s.h.to_u64(), top: s.top.to_u64(), bottom: s.bottom.to_u64(), y: s.top.to_u64(), pages: 1, used: false, turn: false }
-    let line = line_metrics()
-    let height = line.height.to_u64()
+    let height = line_metrics().height.to_u64()
+    let left = s.left.to_u64()
+    let right = s.right.to_u64()
     // The page count comes first in the JSON and is known last: room for it is left in front, so that
     // a list of many megabytes is not copied.
     let out = std.bytes.Bytes.new()
     out.resize(HEAD, ' ')
     let boxes = std.bytes.Bytes.new()
     let count: u64 = 0
-    let kept: Map<u64, Lines> = Map.new()
     let blocks = doc.blocks()
     for i in 0..blocks.len() {
         match blocks[i] {
             .Para { p } => {
                 if p.page_before && canvas.used { canvas.turn = true }
-                let text: Option<Lines> = .None
-                if v.entries[i].count == 0 {
-                    // Written out along with it when the paragraph seems to be in sight.
-                    let made = lines_of(p, s, v.ascii, !partial || window.shows(canvas.y, canvas.h))
-                    let extra = made.turns.len() > 0 || made.marks.len() > 0
-                    v.entries[i] = Entry { count: made.count, key: v.next_key, extra }
-                    if extra { v.extras.insert(v.next_key, Extra { turns: made.turns.clone(), marks: made.marks.clone() }) }
-                    v.next_key += 1
-                    if made.ends.len() > 0 { text = .Some(move made) }
-                } else {
-                    text = v.texts.remove(v.entries[i].key)
-                }
+                let few = v.know(i, p)
                 let e = v.entries[i]
-                let extra: Extra = if e.extra { v.extras.remove(e.key) ?? nothing() } else { nothing() }
-                let seen = false
+                let kept: Option<Extra> = if e.extra { v.extras.remove(e.key) } else { .None }
+                let turns: [u64] = if kept is .Some(x) { x.lines.turns.view_of() } else { [] }
+                let walk: Option<Walk> = .None
                 let k: u64 = 0
                 let t: u64 = 0
                 while k < e.count {
-                    if t < extra.turns.len() && extra.turns[t] == k { canvas.turn = true; t += 1 }
+                    if t < turns.len() && turns[t] == k { canvas.turn = true; t += 1 }
                     // As many lines as follow each other on this page.
                     let y = canvas.place(height)
-                    let stop = if t < extra.turns.len() { extra.turns[t] } else { e.count }
+                    let stop = if t < turns.len() { turns[t] } else { e.count }
                     let floor = canvas.pages * canvas.h - canvas.bottom
                     let more = std.num.min((floor - std.num.min(canvas.y, floor)) / height, stop - k - 1)
                     canvas.y += more * height
                     if window.shows(y, (more + 1) * height) {
-                        if text.is_none() { text = .Some(lines_of(p, s, v.ascii, true)) }
-                        seen = true
-                        if text is .Some(l) {
-                            for j in 0..=more {
-                                let top = y + j * height
-                                if window.shows(top, height) { push_line(mut out, l, k + j, count, top, line) }
-                            }
+                        // Those of them in sight.
+                        let a = if y + height > window.from { 0 } else { (window.from - y) / height }
+                        let b = std.num.min(more + 1, (window.to - y - 1) / height + 1)
+                        if out.len() > HEAD { out.push_byte(',') }
+                        let row = Row { para: count, from: k + a, to: k + b, y: y + a * height, left, room: s.w.to_u64() - left - right, right }
+                        let w = (move walk) ?? Walk.new(p)
+                        if kept is .Some(x) { draw(mut out, mut w, p, x.lines.starts, x.lines.stops, row, v.ascii) } else {
+                            if few.is_none() { few = .Some(lines_of(p, s, v.ascii, .None)) }
+                            if few is .Some(l) { draw(mut out, mut w, p, l.starts, l.stops, row, v.ascii) }
                         }
+                        walk = .Some(w)
+                        if out.len() > MAX_JSON { v.lost = true; fail TooLong {} }
                     }
                     k += more + 1
                 }
-                if t < extra.turns.len() { canvas.turn = true }
-                for m in extra.marks { place_box(mut boxes, mut canvas, window, m.0, m.1, count) }
-                if e.extra { v.extras.insert(e.key, move extra) }
-                if partial && seen && move text is .Some(l) { kept.insert(e.key, move l) }
+                if t < turns.len() { canvas.turn = true }
+                if kept is .Some(x) { for m in x.lines.marks { place_box(mut boxes, mut canvas, window, m.0, m.1, count) } }
+                if move kept is .Some(x) { v.extras.insert(e.key, move x) }
                 count += 1
             },
             .Opaque { kind, label, .. } => if kind != "" {
                 place_box(mut boxes, mut canvas, window, kind, "$label — not editable in this version", if count > 0 { count - 1 } else { 0 })
+                if boxes.len() > MAX_JSON { v.lost = true; fail TooLong {} }
             },
         }
     }
-    v.texts = move kept
     let head = "{\"v\":1,\"page\":{\"w\":${s.w},\"h\":${s.h},\"margin\":${s.left},\"margins\":{\"top\":${s.top},\"right\":${s.right},\"bottom\":${s.bottom},\"left\":${s.left}}},\"pages\":${canvas.pages}"
     if partial { head.push(",\"total_h\":${canvas.pages * canvas.h},\"rev\":${v.rev}") }
     head.push(",\"lines\":[")
@@ -240,17 +279,6 @@ priv fn View.draw(mut v: View, doc: nightlife.model.Document, window: Window, pa
     out.push_str("],\"caret_stops\":\"advances\"}")
     out.consume(HEAD - head.len())
     out.into_vec()
-}
-
-priv fn push_line(mut out: std.bytes.Bytes, from: Lines, k: u64, para: u64, y: u64, line: LineMetrics) {
-    if out.len() > HEAD { out.push_byte(',') }
-    out.push_str("{\"para\":")
-    out.push_u64(para)
-    out.push_str(",\"y\":")
-    out.push_u64(y)
-    out.push_str(",\"baseline\":")
-    out.push_u64(y + line.ascent.to_u64())
-    out.push_bytes(from.json.view_range(if k == 0 { 0 } else { from.ends[k - 1] }, from.ends[k]))
 }
 
 priv fn place_box(mut out: std.bytes.Bytes, mut canvas: Canvas, window: Window, kind: str, label: str, para_after: u64) {

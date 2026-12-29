@@ -24,25 +24,44 @@ pub struct Fact {
 const MAX_FACTS: u64 = 256
 const OTHERS: str = "other-constructs"
 
+/// Longest name kept of a construct, in bytes.
+const MAX_NAME: u64 = 100
+
+/// Counted per location: all facts of a part are noted before those of the next.
 pub struct Facts {
     pub list: Vec<Fact>
+    /// Entry of each construct and handling at the last location noted.
     priv index: Map<str, u64>
+    /// First entry of that location, and the entry noted last.
+    priv from: u64
+    priv last: u64
 }
 
-pub fn Facts.new() -> Facts { Facts { list: [], index: Map.new() } }
+pub fn Facts.new() -> Facts { Facts { list: [], index: Map.new(), from: 0, last: 0 } }
 
+/// Takes the same time for any `location`: names of parts can be long, and a part can have millions of facts.
 pub fn Facts.note(mut f: Facts, construct: str, handling: Handling, location: str) {
-    let name = if f.list.len() >= MAX_FACTS && f.index.lookup_str(key(construct, handling, location)).is_none() { OTHERS } else { construct }
-    let k = key(name, handling, location)
+    if f.list.len() == f.from || f.list[f.from].location != location {
+        f.index = Map.new()
+        f.from = f.list.len()
+        f.last = f.from
+    }
+    let name = if construct.len() > MAX_NAME { construct[..construct.floor_char_boundary(MAX_NAME)] } else { construct }
+    // Constructs come in rows.
+    if f.last < f.list.len() && f.list[f.last].handling == handling && f.list[f.last].construct == name { f.list[f.last].count += 1; return }
+    let k = key(name, handling)
+    if f.index.lookup_str(k).is_none() && f.list.len() >= MAX_FACTS { name = OTHERS; k = key(name, handling) }
     if f.index.lookup_str(k) is .Some(at) {
         f.list[at].count += 1
+        f.last = at
     } else {
-        f.index.insert(move k, f.list.len())
+        f.last = f.list.len()
+        f.index.insert(move k, f.last)
         f.list.push(Fact { construct: name.clone(), handling, location: location.clone(), count: 1 })
     }
 }
 
-priv fn key(construct: str, handling: Handling, location: str) -> str { "$construct ${handling.label()} $location" }
+priv fn key(construct: str, handling: Handling) -> str { "$construct ${handling.label()}" }
 
 /// Constructs worth naming even when they sit inside something that is already opaque.
 const NESTED: [str; 20] = [

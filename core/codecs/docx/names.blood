@@ -35,7 +35,7 @@ pub fn Names.of_root(t: Tree, root: u64) -> Option<Names> {
     let attr = w.clone()
     if w == "" {
         for a in attrs {
-            if a.1 == uri && a.0.starts_with("xmlns:") { attr = "${a.0[6..]}:" }
+            if a.1 == uri && a.0.starts_with("xmlns:") && a.0.len() <= 5 + MAX_PREFIX { attr = "${a.0[6..]}:" }
         }
     }
     let n = Names { w: move w, attr: move attr, spare: "", uri: move uri, aliases: [] }
@@ -48,6 +48,7 @@ priv fn declaration_of(prefix: str) -> str { if prefix == "" { "xmlns" } else { 
 /// Fill in `aliases`, the prefixes bound to the namespace and never to another one, and `spare`.
 priv fn find_aliases(t: Tree, root: u64, mut n: Names) {
     let good: Vec<str> = []
+    let found: Set<str> = Set.new()
     let clash: Set<str> = Set.new()
     // Most files declare everything on the root.
     let rest = t.nodes[root].end.to_u64()
@@ -60,7 +61,7 @@ priv fn find_aliases(t: Tree, root: u64, mut n: Names) {
             if !a.0.starts_with("xmlns:") { continue }
             let p = "${a.0[6..]}:"
             if p == n.w || p == n.attr { continue }
-            if a.1 != n.uri { let _ = clash.insert(move p) } else if good.len() < 1024 && !good.any({ x => x == p }) { good.push(move p) }
+            if a.1 != n.uri { let _ = clash.insert(move p) } else if p.len() <= MAX_PREFIX && found.insert(p.clone()) { good.push(move p) }
         }
     }
     for p in good { if n.aliases.len() < MAX_ALIASES && !clash.contains(p) { n.aliases.push(p.clone()) } }

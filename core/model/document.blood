@@ -12,11 +12,14 @@ pub struct Step {
     priv before: u64
     priv after: u64
     priv deltas: Vec<Delta>
+    /// Memory of the blocks in `deltas`.
+    priv held: u64
 }
 
-/// Blocks `[at, +removed)` were replaced by `added` others.
+/// Blocks `[at, +removed)` were replaced by `added` others. When one paragraph replaced another, the first
+/// `same` and the last `tail` bytes of its text are the same, with their formats and what stands between.
 @derive(Copy)
-pub struct Change { pub at: u64, pub removed: u64, pub added: u64 }
+pub struct Change { pub at: u64, pub removed: u64, pub added: u64, pub same: u64 = 0, pub tail: u64 = 0 }
 
 /// What changed since somebody last asked, oldest first; everything may have if `all`.
 pub struct Changes { pub all: bool, pub list: Vec<Change> }
@@ -38,16 +41,37 @@ pub struct Document {
     priv written: Option<u64>
     priv next_state: u64
     priv changes: Changes
+    /// Of all blocks and what the codec keeps around them.
+    priv total: Weight
+    priv limits: Limits
+    priv costs: Costs
 }
 
 pub fn Document.new(move blocks: Vec<Block>) -> Document {
+    let given: Vec<Block> = []
+    for b in move blocks {
+        match move b {
+            .Para { p } => { p.weight = weigh(p, Costs {}); given.push(.Para { p: move p }) },
+            other => given.push(move other),
+        }
+    }
+    Document.within(move given, Weight {}, Limits {}, Costs {})
+}
+
+/// `blocks` with their weights set. `base` is the weight of everything else in the file, blocks that are
+/// not paragraphs included.
+pub fn Document.within(move blocks: Vec<Block>, base: Weight, limits: Limits, move costs: Costs) -> Document {
+    let total = base
+    for b in blocks { if b is .Para { p } { total = total.plus(p.weight) } }
     let d = Document {
         blocks: move blocks, para_at: [], undo: [], redo: [], open: .None, state: 0, saved: 0, written: .None,
-        next_state: 1, changes: Changes { all: true, list: [] },
+        next_state: 1, changes: Changes { all: true, list: [] }, total, limits, costs: move costs,
     }
     d.reindex()
     d
 }
+
+pub fn Document.weight(d: Document) -> Weight { d.total }
 
 priv fn Document.reindex(mut d: Document) {
     d.para_at.clear()
@@ -92,15 +116,26 @@ pub fn Document.paragraph(d: Document, para: u64) -> view Paragraph fails { Edit
 priv fn Document.apply(mut d: Document, move delta: Delta) -> Delta {
     let Delta { at, new_len, old } = move delta
     let put = old.len()
+    d.total = d.total.plus(weight_of(old))
     if d.changes.list.len() >= MAX_CHANGES { d.changes = Changes { all: true, list: [] } }
-    if !d.changes.all { d.changes.list.push(Change { at, removed: new_len, added: put }) }
+    if !d.changes.all {
+        let change = Change { at, removed: new_len, added: put }
+        if put == 1 && new_len == 1 && old[0] is .Para { p } && d.blocks[at] is .Para { p: q } {
+            change.same = common(q, p, false, std.num.min(p.len(), q.len()))
+            change.tail = common(q, p, true, std.num.min(p.len(), q.len()) - change.same)
+        }
+        d.changes.list.push(change)
+    }
     let taken: Vec<Block> = []
     if put == new_len {
         let i = at
+        let moved = false
         for b in move old {
+            moved = moved || (b is .Para { .. }) != (d.blocks[i] is .Para { .. })
             taken.push(d.blocks.replace(i, move b) ?? Block.Opaque { span: Span { start: 0, end: 0 }, kind: "", label: "" })
             i += 1
         }
+        if moved { d.reindex() }
     } else {
         let all = std.mem.take(mut d.blocks)
         let next: Vec<Block> = Vec.with_capacity(all.len() + put - std.num.min(new_len, all.len() + put))
@@ -115,7 +150,14 @@ priv fn Document.apply(mut d: Document, move delta: Delta) -> Delta {
         d.blocks = move next
         d.reindex()
     }
+    d.total = d.total.minus(weight_of(taken))
     Delta { at, new_len: put, old: move taken }
+}
+
+priv fn weight_of(blocks: Vec<Block>) -> Weight {
+    let w = Weight {}
+    for b in blocks { if b is .Para { p } { w = w.plus(p.weight) } }
+    w
 }
 
 priv fn drain_into(mut out: Vec<Block>, mut from: Option<Vec<Block>>) {
@@ -132,21 +174,64 @@ priv fn Document.unwind(mut d: Document, move deltas: Vec<Delta>) -> Vec<Delta> 
     back
 }
 
+/// `p` as an edit may put it into the document.
+priv fn Document.weighed(d: Document, move p: Paragraph) -> Block fails { EditError } {
+    if p.held() > d.limits.paragraph { fail .TooLarge }
+    p.weight = weigh(p, d.costs)
+    .Para { p: move p }
+}
+
+/// Replace `count` blocks by `with`, whose paragraphs are weighed, unless the document would become too
+/// large to be saved and opened again.
 priv fn Document.replace(mut d: Document, at: u64, count: u64, move with: Vec<Block>) fails { EditError } {
-    if d.open.is_none() { fail .NoOpenTxn }
-    let inverse = d.apply(Delta { at, new_len: count, old: move with })
-    if d.open is .Some(_) {
-        let step = std.mem.replace(mut d.open, .None)
-        if move step is .Some(s) {
-            s.deltas.push(move inverse)
-            d.open = .Some(move s)
-        }
+    let taken = std.mem.replace(mut d.open, .None)
+    let .Some(step) = move taken else { fail .NoOpenTxn }
+    let gone = Weight {}
+    for i in at..at + count { if d.blocks[i] is .Para { p } { gone = gone.plus(p.weight) } }
+    let next = d.total.plus(weight_of(with)).minus(gone)
+    // What the step replaced before and replaces again now is not needed to undo it.
+    let inside = if step.deltas.len() > 0 {
+        let last = step.deltas[step.deltas.len() - 1]
+        last.at <= at && at + count <= last.at + last.new_len
+    } else { false }
+    let held = if inside { step.held } else { step.held + gone.held }
+    if next.total() > d.limits.document || next.out > d.limits.out || next.total() + held > d.limits.document + d.limits.history {
+        d.open = .Some(move step)
+        fail .TooLarge
     }
+    let put = with.len()
+    let inverse = d.apply(Delta { at, new_len: count, old: move with })
+    if inside {
+        let k = step.deltas.len() - 1
+        step.deltas[k].new_len = step.deltas[k].new_len + put - count
+    } else {
+        step.deltas.push(move inverse)
+    }
+    step.held = held
+    d.open = .Some(move step)
+}
+
+/// Forget the oldest steps until the history is small enough.
+priv fn Document.trim_history(mut d: Document) {
+    let held: u64 = 0
+    for s in d.undo { held += s.held }
+    let drop: u64 = 0
+    while d.undo.len() - drop > 1 && (held > d.limits.history || d.undo.len() - drop > UNDO_DEPTH) {
+        held -= d.undo[drop].held
+        drop += 1
+    }
+    for _ in 0..drop { let _ = d.undo.try_remove(0) }
+}
+
+priv fn step_of(before: u64, after: u64, move deltas: Vec<Delta>) -> Step {
+    let held: u64 = 0
+    for x in deltas { held += weight_of(x.old).held }
+    Step { before, after, deltas: move deltas, held }
 }
 
 pub fn Document.begin(mut d: Document) fails { EditError } {
     if d.open.is_some() { fail .TxnOpen }
-    d.open = .Some(Step { before: d.state, after: d.state, deltas: [] })
+    d.open = .Some(Step { before: d.state, after: d.state, deltas: [], held: 0 })
 }
 
 /// One commit is one undo step. A transaction that changed nothing leaves the history alone.
@@ -159,7 +244,7 @@ pub fn Document.commit(mut d: Document) fails { EditError } {
     d.next_state += 1
     d.redo.clear()
     d.undo.push(move step)
-    if d.undo.len() > UNDO_DEPTH { let _ = d.undo.try_remove(0) }
+    d.trim_history()
 }
 
 pub fn Document.abort(mut d: Document) fails { EditError } {
@@ -172,10 +257,10 @@ pub fn Document.undo(mut d: Document) -> bool fails { EditError } {
     if d.open.is_some() { fail .TxnOpen }
     let top = d.undo.try_pop()
     let .Some(step) = move top else { return false }
-    let Step { before, after, deltas } = move step
+    let Step { before, after, deltas, .. } = move step
     let back = d.unwind(move deltas)
     d.state = before
-    d.redo.push(Step { before, after, deltas: move back })
+    d.redo.push(step_of(before, after, move back))
     true
 }
 
@@ -183,10 +268,10 @@ pub fn Document.redo(mut d: Document) -> bool fails { EditError } {
     if d.open.is_some() { fail .TxnOpen }
     let top = d.redo.try_pop()
     let .Some(step) = move top else { return false }
-    let Step { before, after, deltas } = move step
+    let Step { before, after, deltas, .. } = move step
     let back = d.unwind(move deltas)
     d.state = after
-    d.undo.push(Step { before, after, deltas: move back })
+    d.undo.push(step_of(before, after, move back))
     true
 }
 
@@ -208,30 +293,24 @@ priv fn check_offset(p: Paragraph, off: u64) fails { EditError } {
     if !p.is_boundary(off) { fail .NotBoundary }
 }
 
-priv fn text_size(d: Document) -> u64 {
-    let n: u64 = 0
-    for b in d.blocks { if b is .Para { p } { n += p.len() } }
-    n
-}
-
-/// Insertions this small are not measured against `MAX_TEXT`, so that typing stays fast.
-const SMALL: u64 = 4096
-
 /// `\n`, `\r\n` and `\r` all start a new paragraph. Every line gets the formatting that text without
 /// line ends would get at `off`.
 pub fn Document.insert_text(mut d: Document, para: u64, off: u64, s: str) fails { EditError } {
     if d.open.is_none() { fail .NoOpenTxn }
     check_offset(d.paragraph(para)?, off)?
-    if s.len() > MAX_TEXT || (s.len() > SMALL && text_size(d) + s.len() > MAX_TEXT) { fail .TooLarge }
+    // Before anything is copied: the least that the text itself and its paragraphs come to.
+    let breaks: u64 = 0
+    for i in 0..s.len() { if s.byte(i) == '\n' || s.byte(i) == '\r' { breaks += 1 } }
+    if s.len() + breaks / 2 * PARAGRAPH > d.limits.document { fail .TooLarge }
+    if breaks == 0 && d.paragraph(para)?.held() + s.len() > d.limits.paragraph { fail .TooLarge }
     check_text(s)?
     if s.len() == 0 { return }
     let lines: Vec<str> = if s.contains("\r") { s.replace("\r\n", "\n").replace("\r", "\n").split("\n") } else { s.split("\n") }
-    if lines.len() > 1 && d.para_at.len() + lines.len() - 1 > MAX_PARAGRAPHS { fail .TooLarge }
     let at = d.para_at[para]
     let last = lines.len() - 1
     if last == 0 {
         let p = d.paragraph(para)?.inserted(off, lines[0])
-        d.replace(at, 1, [.Para { p: move p }])?
+        d.replace(at, 1, [d.weighed(move p)?])?
         return
     }
     // Insert the first and last line, with one stand-in for all lines between them, as one piece of
@@ -241,13 +320,20 @@ pub fn Document.insert_text(mut d: Document, para: u64, off: u64, s: str) fails 
     probe.push(lines[last])
     let (head, rest) = d.paragraph(para)?.inserted(off, probe).split(off + lines[0].len())
     let tail = rest.removed(0, 1)
-    let fresh: Vec<Block> = [.Para { p: move head }]
+    let fresh: Vec<Block> = [d.weighed(move head)?]
     if last > 1 {
         let (middle, end) = tail.split(1)
         tail = end.removed(0, 1)
-        for i in 1..last { fresh.push(.Para { p: middle.with_line(lines[i]) }) }
+        // Every line may repeat what stands around the text.
+        let sum = d.total.total()
+        for i in 1..last {
+            let b = d.weighed(middle.with_line(lines[i]))?
+            if b is .Para { p } { sum += p.weight.total() }
+            if sum > d.limits.document + d.paragraph(para)?.weight.total() { fail .TooLarge }
+            fresh.push(move b)
+        }
     }
-    fresh.push(.Para { p: move tail })
+    fresh.push(d.weighed(move tail)?)
     d.replace(at, 1, move fresh)?
 }
 
@@ -264,7 +350,7 @@ pub fn Document.delete_text(mut d: Document, para: u64, off: u64, len: u64) fail
     if len <= avail {
         check_offset(d.paragraph(para)?, off + len)?
         let p = d.paragraph(para)?.removed(off, off + len)
-        d.replace(at, 1, [.Para { p }])?
+        d.replace(at, 1, [d.weighed(move p)?])?
         return
     }
     // Find the paragraph and offset where the range ends.
@@ -287,7 +373,7 @@ pub fn Document.delete_text(mut d: Document, para: u64, off: u64, len: u64) fail
     }
     let joined = merged(move parts, off == 0)
     let stop = d.para_at[last]
-    let fresh: Vec<Block> = [.Para { p: move joined }]
+    let fresh: Vec<Block> = [d.weighed(move joined)?]
     for i in at + 1..stop {
         if d.blocks[i] is .Opaque { .. } { fresh.push(d.blocks[i].clone()) }
     }
@@ -302,7 +388,7 @@ pub fn Document.set_format(mut d: Document, para: u64, off: u64, len: u64, mask:
     check_offset(d.paragraph(para)?, off + len)?
     let next = d.paragraph(para)?.formatted(off, off + len, mask, values)
     let at = d.para_at[para]
-    if move next is .Some(p) { d.replace(at, 1, [.Para { p: move p }])? }
+    if move next is .Some(p) { d.replace(at, 1, [d.weighed(move p)?])? }
 }
 
 /// Is the content exactly what the document was created with?

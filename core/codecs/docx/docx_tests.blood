@@ -366,7 +366,7 @@ test "SEC-01: many declarations on a paragraph are not repeated for its runs" {
 }
 
 test "SEC-02: more paragraphs than the limit are refused" {
-    assert main_verdict(std.text.from_utf8_lossy(body("<w:p/>".repeat(MAX_PARAGRAPHS + 1)))) == "refused"
+    assert main_verdict(std.text.from_utf8_lossy(body("<w:p/>".repeat(700_000)))) == "refused"
 }
 
 test "SEC-03: distinct constructs are capped in the report" {
@@ -376,8 +376,8 @@ test "SEC-03: distinct constructs are capped in the report" {
     assert r.split("\"construct\"").len() < 300 && r.contains("\"other-constructs\",\"count\":1744")
 }
 
-test "SEC-06: part names that OPC forbids are refused" {
-    for name in ["../../evil", "/abs/evil2", "word\\..\\..\\evil3", "word/Document.xml", "word/./document.xml", "word//document.xml", "word/%2e%2e/x", "a/evil."] {
+test "SEC-06, SEC-20: part names that OPC forbids are refused" {
+    for name in ["../../evil", "/abs/evil2", "word\\..\\..\\evil3", "word/Document.xml", "word/./document.xml", "word//document.xml", "word/%2e%2e/x", "a/evil.", "word/.. /x", "word/x\n.xml", "word/x\u{1}", "C:/evil", "c:evil", "word /x"] {
         let a = zip.Archive.from_bytes(new_package()?)?
         // The archive library may refuse the name itself.
         if (try a.put(name, "x", .Stored)).is_err() { continue }
@@ -480,7 +480,7 @@ test "FF-011: insertions under another prefix and columns listed one by one are 
 test "FF-007, FF-010: a save that would give a name another namespace is refused" {
     let d = with_main(body(r#"<w:p xmlns:z="urn:1"><w:r z:a="1"><w:t>x</w:t></w:r><z:o/></w:p>"#))?
     edit(mut d, { mut m => try m.insert_text(0, 1, "y") })?
-    d.read_back(d.main_xml()?)?
+    let _ = d.read_back(d.main_xml()?)?
     let good = xml_of(d)?
     for wrong in [good.replace("urn:1", "urn:2"), good.replace("<z:o/>", "<z:o xmlns:z=\"urn:2\"/>"), good.replace("<z:o/>", ""), good.replace("<w:r z:a", "<w:r xmlns:z=\"urn:2\" z:a")] {
         assert wrong != good && (try d.read_back(std.bytes.of_str(wrong))) is .Err(.Internal { .. })
@@ -493,7 +493,7 @@ test "a save that would not read back is refused" {
     assert (try d.read_back(body("<w:p>"))) is .Err(.Internal { .. })
     assert (try d.read_back(body("<w:p/><w:p/>"))) is .Err(.Internal { .. })
     assert (try d.read_back(body("<w:p><w:r><w:t>x</w:t></w:r></w:p>"))) is .Err(.Internal { .. })
-    d.read_back(body("<w:p/>"))?
+    let _ = d.read_back(body("<w:p/>"))?
 }
 
 priv fn verdict(bytes: [u8]) -> str {
@@ -581,4 +581,127 @@ test "random edits of corpus files always save, reopen and keep their text and p
             } catch { _ => false }
         }
     }
+}
+
+/// Edit at random within a budget that leaves little room. What is accepted must save, open again within
+/// the same budget and weigh no more than was said.
+priv fn stays_in_budget(bytes: [u8], mut tape: std.Tape) -> bool fails { DocxError, nightlife.model.EditError } {
+    let need = Docx.open(bytes)?.doc.weight()
+    let limits = nightlife.model.Limits { document: need.total() + tape.pick(20_000), out: need.out + tape.pick(6000), history: 30_000 }
+    let d = Docx.open_within(bytes, limits)?
+    let ok = true
+    for _ in 0..12 {
+        let p = tape.pick(d.doc.paragraph_count())
+        let text = d.doc.paragraph(p)?.text()
+        let a = text.floor_char_boundary(tape.pick(text.len() + 1))
+        let b = text.floor_char_boundary(a + tape.pick(text.len() - a + 1))
+        let before = d.doc.weight()
+        d.doc.begin()?
+        let done = match tape.pick(5) {
+            0 => try d.doc.insert_text(p, a, [PIECES[tape.pick(7)], "a\tb ", "&"][tape.pick(3)].repeat(tape.pick(200))),
+            1 => try d.doc.delete_text(p, a, b - a),
+            2 => try d.doc.set_format(p, a, b - a, tape.pick(8).to_u32(), tape.pick(8).to_u32()),
+            3 => try d.doc.insert_text(p, a, "\n".repeat(tape.pick(6))),
+            _ => if p + 1 < d.doc.paragraph_count() { try d.doc.delete_text(p, text.len(), 1) } else { try d.doc.insert_text(p, a, "z") },
+        }
+        d.doc.commit()?
+        if done.is_err() { ok = ok && d.doc.weight() == before }
+        if tape.pick(6) == 0 { let _ = d.doc.undo()? }
+        let said = d.doc.weight()
+        ok = ok && said.total() <= limits.document && said.out <= limits.out
+        let again = Docx.open_within(d.save()?, limits)?
+        let is = again.doc.weight()
+        ok = ok && texts(again)? == texts(d)? && is.total() <= said.total() && is.out <= said.out && is.nodes <= said.nodes && is.held <= said.held
+    }
+    while d.doc.undo()? {}
+    ok
+}
+
+test "SEC-18: what an edit is accepted into saves and opens within the same budget" (seed: u64) {
+    provide { std.sys.Host } {
+        let bytes = load(GOOD[(seed * 7 + 3) % 18])?
+        verify.property(seed: seed + 131, trials: 25) { mut tape => stays_in_budget(bytes, mut tape) ?? false }
+    }
+}
+
+test "SEC-18: namespaces that joining brings together stay in the budget" (seed: u64) {
+    let a = r#"<w:p xmlns:z="urn:1" z:k="v"><w:pPr><z:q/></w:pPr><w:r z:a="1"><w:t>one &amp; two</w:t></w:r><z:o/></w:p>"#
+    let b = r#"<w:p xmlns:z="urn:2" xmlns:y="urn:y"><w:ins w:id="1" xmlns:x="urn:x" x:a="1"><w:r y:a="1"><w:rPr><w:b/></w:rPr><w:t>three</w:t><w:tab/><w:t>four</w:t></w:r><x:o z:p="1"/></w:ins><w:r><w:t>five</w:t></w:r></w:p>"#
+    let c = r#"<w:p><w:hyperlink z:r="0"><w:r><w:t>six</w:t></w:r></w:hyperlink><z:o/><w:r><w:t xml:space="preserve"> &lt;seven </w:t></w:r></w:p>"#
+    let main = "<w:document xmlns:w=\"$W_NS\" xmlns:z=\"urn:root\"><w:body>$a$b$c${a.replace("<z:o/>", "<z:o/><w:r z:a=\"2\"><w:t>q</w:t></w:r>".repeat(60))}</w:body></w:document>"
+    let made = with_main(std.bytes.of_str(main))?
+    let bytes = made.save()?
+    verify.property(seed: seed + 17, trials: 25) { mut tape => stays_in_budget(bytes, mut tape) ?? false }
+}
+
+test "SEC-11: a long prefix for the main namespace is refused" {
+    for n in [64u64, 65] {
+        let q = "q".repeat(n - 1)
+        let main = "<$q:document xmlns:$q=\"$W_NS\"><$q:body><$q:p><$q:r><x/><x/></$q:r></$q:p></$q:body></$q:document>"
+        assert main_verdict(main) == (if n == 64 { "ok" } else { "refused" })
+    }
+    // The same one as a second prefix is not used for writing.
+    let q = "q".repeat(500)
+    let d = with_main(std.bytes.of_str("<w:document xmlns:w=\"$W_NS\" xmlns:$q=\"$W_NS\"><w:body><w:p><w:r><w:t>a</w:t></w:r></w:p></w:body></w:document>"))?
+    assert d.names.aliases.len() == 0 && d.names.spare.len() < 10
+}
+
+test "SEC-12: comments and instructions in a run do not repeat its properties without end" {
+    let run = "<w:r><w:rPr><w:rStyle w:val=\"${"s".repeat(2000)}\"/></w:rPr>"
+    for piece in ["<!---->", "<?x?>"] {
+        // Few of them are taken apart, and the text stays editable.
+        let few = with_main(body("<w:p>$run${piece.repeat(5)}<w:t>a</w:t></w:r></w:p>"))?
+        assert texts(few)? == ["a"]
+        edit(mut few, { mut m => try m.insert_text(0, 1, "b") })?
+        assert texts(Docx.open(few.save()?)?)? == ["ab"]
+        let many = with_main(body("<w:p>$run${piece.repeat(600)}<w:t>a</w:t></w:r></w:p>"))?
+        assert texts(many)? == [""] && many.doc.paragraph(0)?.held() < 20_000
+        assert many.report().contains(r#""construct":"w:r","count":1,"handling":"placeholder-rendered""#)
+        edit(mut many, { mut m => try m.insert_text(0, 0, "b") })?
+        assert xml_of(many)?.contains("$run${piece.repeat(600)}<w:t>a</w:t></w:r>")
+        assert texts(Docx.open(many.save()?)?)? == ["b"]
+    }
+}
+
+test "SEC-04: long content types and part names are refused" {
+    let types = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"xml\" ContentType=\"${"t".repeat(256)}\"/></Types>"
+    let a = zip.Archive.from_bytes(new_package()?)?
+    a.put("[Content_Types].xml", types, .Stored)?
+    assert verdict(a.to_bytes()) == "refused"
+    for n in [250u64, 256] {
+        let b = zip.Archive.from_bytes(new_package()?)?
+        b.put("e/${"n".repeat(n - 2)}", "x", .Stored)?
+        assert verdict(b.to_bytes()) == (if n == 250 { "ok" } else { "bad" })
+    }
+}
+
+test "SEC-13: settings are searched, each once" {
+    let a = zip.Archive.from_bytes(new_package()?)?
+    let types = std.text.from_utf8_lossy(a.bytes("[Content_Types].xml", zip.Options.default())?)
+    a.put("[Content_Types].xml", types.replace("</Types>", "<Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/></Types>"), .Stored)?
+    a.put("word/settings.xml", "<w:settings>${"<w:trackRevisions/>".repeat(50)}<x>documentProtection</x><a b=\"documentProtection\"/></w:settings>", .Stored)?
+    let r = Docx.open(a.to_bytes())?.report()
+    assert r.contains(r#"{"construct":"w:trackRevisions","count":1,"handling":"not-rendered","location":"word/settings.xml"}"#) && !r.contains("documentProtection")
+}
+
+test "SEC-14: a text split over many runs of an insertion counts as one" {
+    let runs = "<w:r><w:rPr><w:b/></w:rPr><w:t>ab</w:t></w:r><w:r><w:t>c</w:t></w:r>"
+    let d = with_main(body("<w:p><w:ins w:id=\"1\"><w:ins w:id=\"2\">${runs.repeat(300)}</w:ins><w:r><w:t>z</w:t></w:r></w:ins></w:p>"))?
+    // Another division into runs is no change of the text.
+    edit(mut d, { mut m => try m.set_format(0, 0, 500, 7, 3) })?
+    assert !d.report().contains("w:ins-attribution")
+    edit(mut d, { mut m => try m.insert_text(0, 1, "x") })?
+    assert d.report().contains(r#""construct":"w:ins-attribution","count":2"#)
+    while d.doc.undo()? {}
+    edit(mut d, { mut m => try m.delete_text(0, 900, 1) })?
+    assert d.report().contains(r#""construct":"w:ins-attribution","count":1"#)
+}
+
+test "SEC-17: many lines that would each repeat long properties are refused, and the document still saves" {
+    let d = with_main(body("<w:p><w:pPr><w:pStyle w:val=\"${"s".repeat(1_000_000)}\"/></w:pPr><w:r><w:t>abcdef</w:t></w:r></w:p>"))?
+    d.doc.begin()?
+    assert (try d.doc.insert_text(0, 3, "x\n".repeat(4000))) is .Err(.TooLarge)
+    d.doc.insert_text(0, 3, "x\n".repeat(20))?
+    d.doc.commit()?
+    assert Docx.open(d.save()?)?.doc.paragraph_count() == 21
 }

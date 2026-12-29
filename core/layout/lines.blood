@@ -2,36 +2,12 @@
 /// spaces, hyphens, dashes and ideographs, and inside a word only between grapheme clusters.
 /// No shaping, kerning, bidi or complex scripts (docs/BRIDGE.md, "G1 limitation").
 /// Positions are u64: no text a document can hold makes them overflow.
+///
+/// Breaking only finds where lines start; the runs of a line are worked out when it is drawn. Neither
+/// keeps anything per character, so a paragraph of any length costs little memory.
 namespace nightlife.layout
 
 pub const TAB_STOP: u64 = 36_000
-
-@derive(Copy)
-priv struct Char {
-    /// Byte offset in the paragraph text.
-    at: u64
-    c: u32
-    fmt: u32
-    advance: u64
-    /// A grapheme cluster starts here.
-    head: bool
-    /// The line may end just before this character.
-    after_break: bool
-}
-
-/// An anchor that ends the line (and perhaps the page) before character `index`.
-@derive(Copy)
-priv struct Stop { index: u64, page: bool }
-
-priv struct Para {
-    chars: Vec<Char>
-    stops: Vec<Stop>
-    text: std.bytes.Bytes
-    /// Format of a run in a line without characters.
-    fmt: u32
-    /// Placeholder kinds met in the paragraph, with how often.
-    shown: Vec<(str, u64)>
-}
 
 /// Properties and widths of ASCII, looked up once.
 pub struct Ascii { priv props: Vec<u32>, priv widths: Vec<u32> }
@@ -43,44 +19,49 @@ pub fn Ascii.new() -> Ascii {
     out
 }
 
-/// The lines of one paragraph, without their place on the canvas.
+priv fn Ascii.properties(a: Ascii, c: u32) -> u32 { if c < 128 { a.props[c.to_u64()] } else { nightlife.unicode.properties(c) } }
+
+/// Width of a character on its own, a tab or the end of the page aside.
+priv fn Ascii.advance(a: Ascii, c: u32, props: u32, fmt: u32, head: bool) -> u64 {
+    if nightlife.unicode.is_zero_width(props) || (!head && nightlife.unicode.merges(props)) { return 0 }
+    if c < 128 { a.widths[((fmt & 3) * 128 + c).to_u64()].to_u64() } else { advance_of(c, fmt).to_u64() }
+}
+
+/// Where the lines of one paragraph start, without their place on the canvas.
 pub struct Lines {
-    pub count: u64
-    /// A page starts before these lines; `count` means after the last one.
+    /// Byte offset of each line's first character. A line runs up to the next one, a soft break included.
+    pub starts: Vec<u32>
+    /// A page starts before these lines; the number of lines means after the last one.
     pub turns: Vec<u64>
     /// Placeholders that follow the paragraph: kind and label.
     pub marks: Vec<(str, str)>
-    /// What each line's JSON object says after its position, one after the other, if asked for.
-    pub json: std.bytes.Bytes
-    /// Where each line's part of `json` ends.
-    pub ends: Vec<u64>
+    /// Some line ends at an anchor.
+    pub stops: bool
 }
 
-/// Break paragraph `p`. Only with `write` does the result hold text.
-pub fn lines_of(p: nightlife.model.Paragraph, setup: PageSetup, ascii: Ascii, write: bool) -> Lines {
-    let para = Para { chars: [], stops: [], text: std.bytes.Bytes.new(), fmt: 0, shown: [] }
-    para.collect(p, ascii)
-    let to = Sink {
-        out: Lines { count: 0, turns: [], marks: [], json: std.bytes.Bytes.new(), ends: [] }, write, turn: false, line: line_metrics(),
-        left: setup.left.to_u64(), room: setup.w.to_u64() - setup.left.to_u64() - setup.right.to_u64(), right: setup.right.to_u64(),
+/// The lines of an earlier version of a paragraph. Its first `same` bytes and its last `tail` bytes, of
+/// `len`, are unchanged, with everything between them.
+pub struct Earlier { pub starts: Vec<u32>, pub same: u64, pub tail: u64, pub len: u64 }
+
+/// Break paragraph `p`. With `old`, only the changed lines and few around them are looked at.
+pub fn lines_of(p: nightlife.model.Paragraph, setup: PageSetup, ascii: Ascii, move old: Option<Earlier>) -> Lines {
+    let b = Breaker {
+        starts: [0], turns: [], stops: false, room: setup.w.to_u64() - setup.left.to_u64() - setup.right.to_u64(), right: setup.right.to_u64(),
+        from: 0, x: 0, safe: 0, safe_x: 0, head: 0, head_x: 0,
     }
-    break_lines(mut to, mut para)
-    let Sink { out, turn, .. } = move to
-    if turn { out.turns.push(out.count) }
-    for k in para.shown { out.marks.push((k.0.clone(), inline_label(k.0, k.1))) }
-    out
+    let done = if move old is .Some(o) { b.update(p, ascii, move o) } else { false }
+    if !done { b.whole(p, ascii) }
+    let shown: Vec<(str, u64)> = []
+    for it in p.inlines { if it is .Opaque { look, .. } && look is .Shown { kind } { count_kind(mut shown, kind) } }
+    let Breaker { starts, turns, stops, .. } = move b
+    Lines { starts: move starts, turns: move turns, marks: [(k.0.clone(), inline_label(k.0, k.1)) for k in shown], stops }
 }
 
-priv struct Sink {
-    out: Lines
-    write: bool
-    /// A page break came since the last line.
-    turn: bool
-    line: LineMetrics
-    left: u64
-    /// Room for text on one line.
-    room: u64
-    right: u64
+priv fn count_kind(mut shown: Vec<(str, u64)>, kind: str) {
+    for i in 0..shown.len() {
+        if shown[i].0 == kind { shown[i].1 += 1; return }
+    }
+    shown.push((kind.clone(), 1))
 }
 
 priv fn inline_label(kind: str, n: u64) -> str {
@@ -113,9 +94,9 @@ priv struct Breaks {
 /// The pair rules of UAX #14 that this layout knows, without its tailoring for numbers and quotes
 /// in brackets. A break after a soft hyphen would need a visible hyphen, so there is none.
 priv fn Breaks.before(b: Breaks, c: u32, class: u32) -> bool {
-    if c == ' ' || c == '\t' || c == nightlife.model.LINE_BREAK || class == nightlife.unicode.LB_ZERO_WIDTH_SPACE { return false }
+    if c == ' ' || c == nightlife.model.LINE_BREAK || class == nightlife.unicode.LB_ZERO_WIDTH_SPACE { return false }
     if b.c == ' ' || b.c == '\t' || b.class == nightlife.unicode.LB_ZERO_WIDTH_SPACE { return true }
-    if b.c == 0 || b.c == 0xAD || b.class == nightlife.unicode.LB_GLUE || class == nightlife.unicode.LB_GLUE { return false }
+    if c == '\t' || b.c == 0 || b.c == 0xAD || b.class == nightlife.unicode.LB_GLUE || class == nightlife.unicode.LB_GLUE { return false }
     if class == nightlife.unicode.LB_CLOSE || class == nightlife.unicode.LB_QUOTE || class == nightlife.unicode.LB_HYPHEN || class == nightlife.unicode.LB_BREAK_AFTER || class == nightlife.unicode.LB_EM_DASH { return false }
     if b.class == nightlife.unicode.LB_OPEN || b.class == nightlife.unicode.LB_QUOTE { return false }
     if b.class == nightlife.unicode.LB_HYPHEN { return class != nightlife.unicode.LB_NUMERIC && !b.leading }
@@ -124,166 +105,368 @@ priv fn Breaks.before(b: Breaks, c: u32, class: u32) -> bool {
     b.class == nightlife.unicode.LB_IDEOGRAPH && class != nightlife.unicode.LB_POSTFIX
 }
 
-priv fn Para.collect(mut into: Para, p: nightlife.model.Paragraph, ascii: Ascii) {
-    into.chars.clear()
-    into.stops.clear()
-    into.text.clear()
-    into.shown.clear()
-    into.fmt = p.empty_format()
-    let clusters = nightlife.unicode.Clusters.new()
-    let brk = Breaks { class: 0, c: 0, leading: false }
+/// Take in the next cluster's first character `c`.
+priv fn Breaks.after(mut b: Breaks, c: u32, class: u32) {
+    let leading = class == nightlife.unicode.LB_HYPHEN && (b.c == 0 || b.c == ' ' || b.c == '\t' || b.leading)
+    b = Breaks { class, c: if c == nightlife.model.LINE_BREAK { 0 } else { c }, leading }
+}
+
+/// Is the last cluster white space? It hangs past the margin instead of starting a line, with any marks on
+/// it. So what moves to the next line with a word never holds a space or tab, whose width would change.
+priv fn Breaks.hangs(b: Breaks, c: u32) -> bool { b.c == ' ' || (b.c == '\t' && c != '\t') }
+
+priv fn Breaks.new() -> Breaks { Breaks { class: 0, c: 0, leading: false } }
+
+/// Finds the starts of the lines. All positions are byte offsets in the paragraph text.
+priv struct Breaker {
+    starts: Vec<u32>
+    turns: Vec<u64>
+    stops: bool
+    /// Room for text on one line, and the margin after it.
+    room: u64
+    right: u64
+    /// Start of the line being filled, and its width so far.
+    from: u64
+    x: u64
+    /// Last place where the line may end, or `from`; and the start of the last cluster. With the widths
+    /// before them.
+    safe: u64
+    safe_x: u64
+    head: u64
+    head_x: u64
+}
+
+/// End the line; the next one starts at `at`, which lies `x` into it.
+priv fn Breaker.cut(mut b: Breaker, at: u64, x: u64) {
+    b.starts.push(at.to_u32())
+    b.from = at
+    b.x -= x
+    b.safe = at
+    b.safe_x = 0
+    if b.head <= at { b.head = at; b.head_x = 0 } else { b.head_x -= x }
+}
+
+/// Place the character `c` at `at`; `next` is the position after it.
+priv fn Breaker.place(mut b: Breaker, at: u64, next: u64, c: u32, width: u64, head: bool, after_break: bool, hang: bool) {
+    if c == nightlife.model.LINE_BREAK { b.cut(next, b.x); return }
+    if head { b.head = at; b.head_x = b.x }
+    if after_break && at > b.from { b.safe = at; b.safe_x = b.x }
+    let want = width
+    if hang {
+        // Stays on the page all the same.
+        b.x += std.num.min(want, b.room + b.right - std.num.min(b.x, b.room + b.right))
+        return
+    }
+    loop {
+        if c == '\t' { want = TAB_STOP - b.x % TAB_STOP }
+        if want == 0 || b.x + want <= b.room { break }
+        if b.safe > b.from { b.cut(b.safe, b.safe_x) } else if b.head > b.from { b.cut(b.head, b.head_x) } else { break }
+    }
+    // One cluster may be wider than the whole line.
+    b.x += std.num.min(want, b.room - std.num.min(b.x, b.room))
+}
+
+/// What the rules remember of the text so far.
+@derive(Copy)
+priv struct Rules { clusters: nightlife.unicode.Clusters, brk: Breaks }
+
+priv fn Rules.new() -> Rules { Rules { clusters: nightlife.unicode.Clusters.new(), brk: Breaks.new() } }
+
+priv fn is_word(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') }
+
+/// Place the characters of `text`, which starts at `pos`, from `at` on; those before `start` only teach the
+/// rules. Stops early, and returns where, once a line started at or after `until`.
+priv fn Breaker.run(mut b: Breaker, mut rules: Rules, ascii: Ascii, text: str, fmt: u32, pos: u64, at: u64, start: u64, until: u64) -> u64 {
+    let bytes: [u8] = text
+    let i = at
+    let row = ((fmt & 3) * 128).to_u64()
+    while i < bytes.len() {
+        if i > at && is_word(bytes[i]) && is_word(bytes[i - 1]) && pos + i > start {
+            // Inside a word nothing can happen but the end of the line.
+            while i < bytes.len() && is_word(bytes[i]) {
+                let w = ascii.widths[row + bytes[i].to_u64()].to_u64()
+                if b.x + w > b.room { break }
+                b.head = pos + i
+                b.head_x = b.x
+                b.x += w
+                i += 1
+            }
+            let last: u32 = bytes[i - 1].to_u32()
+            let props = ascii.props[last.to_u64()]
+            let _ = rules.clusters.starts(last, props)
+            rules.brk.after(last, nightlife.unicode.line_class(props))
+            if i == bytes.len() { break }
+        }
+        let dec = std.text.decode_char(text, i)
+        let c: u32 = dec.c
+        let props = ascii.properties(c)
+        let head = rules.clusters.starts(c, props)
+        let class = nightlife.unicode.line_class(props)
+        // Marks after a space or at the start stand on their own; elsewhere they follow their base.
+        let after_break = head && rules.brk.before(c, class)
+        if head { rules.brk.after(c, class) }
+        let here = pos + i
+        i += dec.len
+        if here < start { continue }
+        let count = b.starts.len()
+        b.place(here, pos + i, c, ascii.advance(c, props, fmt, head), head, after_break, rules.brk.hangs(c))
+        if b.starts.len() > count && b.from >= until { return i }
+    }
+    i
+}
+
+priv fn Breaker.whole(mut b: Breaker, p: nightlife.model.Paragraph, ascii: Ascii) {
+    b.starts = [0]
+    b.turns = []
+    b.stops = false
+    b.from = 0; b.x = 0; b.safe = 0; b.safe_x = 0; b.head = 0; b.head_x = 0
+    let rules = Rules.new()
+    let pos: u64 = 0
+    // The last thing was a page break: the paragraph mark stays where it is, without a line after it.
+    let ended = false
     for it in p.inlines {
         match it {
             .Text { text, fmt, .. } => {
-                let base = into.text.len()
-                let i: u64 = 0
-                while i < text.len() {
-                    let dec = std.text.decode_char(text, i)
-                    let c: u32 = dec.c
-                    let props = if c < 128 { ascii.props[c.to_u64()] } else { nightlife.unicode.properties(c) }
-                    let head = clusters.starts(c, props)
-                    let class = nightlife.unicode.line_class(props)
-                    // Marks after a space or at the start stand on their own; elsewhere they follow their base.
-                    let after_break = head && brk.before(c, class)
-                    if head {
-                        let leading = class == nightlife.unicode.LB_HYPHEN && (brk.c == 0 || brk.c == ' ' || brk.c == '\t' || brk.leading)
-                        brk = Breaks { class, c: if c == nightlife.model.LINE_BREAK { 0 } else { c }, leading }
-                    }
-                    let hidden = nightlife.unicode.is_zero_width(props) || (!head && nightlife.unicode.merges(props))
-                    into.chars.push(Char { at: base + i, c, fmt, advance: if hidden { 0 } else if c < 128 { ascii.widths[((fmt & 3) * 128 + c).to_u64()].to_u64() } else { advance_of(c, fmt).to_u64() }, head, after_break })
-                    i += dec.len
-                }
-                into.text.push_str(text)
+                if text.len() == 0 { continue }
+                ended = false
+                let _ = b.run(mut rules, ascii, text, fmt, pos, 0, 0, std.u64.MAX)
+                pos += text.len()
             },
-            .Opaque { look, .. } => match look {
-                .Hidden => (),
-                .LineEnd => into.stops.push(Stop { index: into.chars.len(), page: false }),
-                .PageEnd => into.stops.push(Stop { index: into.chars.len(), page: true }),
-                .Shown { kind } => into.count(kind),
+            .Opaque { look, .. } => if look is .LineEnd | .PageEnd {
+                b.stops = true
+                b.cut(pos, b.x)
+                ended = look is .PageEnd
+                if ended { b.turns.push(b.starts.len() - 1) }
             },
             .Open { .. } | .Close { .. } => (),
         }
     }
+    if ended { let _ = b.starts.try_pop() }
 }
 
-priv fn Para.count(mut p: Para, kind: str) {
-    for i in 0..p.shown.len() {
-        if p.shown[i].0 == kind { p.shown[i].1 += 1; return }
-    }
-    p.shown.push((kind.clone(), 1))
+/// Is what the rules remember of the text before `at` known from the two bytes before it?
+priv fn settled(text: str, at: u64) -> bool {
+    at >= 2 && at <= text.len() && text.byte(at - 2) < 128 && text.byte(at - 1) < 128 && text.byte(at - 1) != '-'
 }
 
-/// The line being filled: the characters `from..to` of the paragraph.
-priv struct Line {
-    from: u64
-    to: u64
-    /// Width of those characters.
-    x: u64
-    /// Last place in `from..to` where the line may end; `from` if none.
-    safe: u64
-    /// Start of the last cluster.
-    head: u64
-}
+/// Farthest look back for a place that is `settled`.
+const REACH: u64 = 1024
 
-priv fn Line.restart(mut l: Line, chars: Vec<Char>, from: u64) {
-    l.from = from
-    l.safe = from
-    l.x = 0
-    if l.head < from { l.head = from }
-    for i in from..l.to { l.x += chars[i].advance }
-}
-
-priv fn break_lines(mut to: Sink, mut para: Para) {
-    let line = Line { from: 0, to: 0, x: 0, safe: 0, head: 0 }
-    let n = para.chars.len()
-    let stop: u64 = 0
-    let fmt = para.fmt
-    let ended = false
-    for i in 0..=n {
-        while stop < para.stops.len() && para.stops[stop].index == i {
-            emit(mut to, para, line, fmt, false)
-            line.restart(para.chars, i)
-            ended = i == n && para.stops[stop].page
-            if para.stops[stop].page { to.turn = true }
-            stop += 1
-        }
-        if i == n { break }
-        let c = para.chars[i]
-        fmt = c.fmt
-        if c.c == nightlife.model.LINE_BREAK {
-            emit(mut to, para, line, fmt, true)
-            line.to = i + 1
-            line.restart(para.chars, i + 1)
+/// Break again from two lines before the change until a line starts where one did before. False if that
+/// is not possible.
+priv fn Breaker.update(mut b: Breaker, p: nightlife.model.Paragraph, ascii: Ascii, move old: Earlier) -> bool {
+    let len = p.len()
+    if old.starts.len() < 2 || old.same + old.tail > len || old.same + old.tail > old.len { return false }
+    // The change can move the end of the line before the one it is in, but of none before that.
+    let line = std.num.max(last_at_most(old.starts, old.same), 3) - 3
+    let start = old.starts[line].to_u64()
+    let fixed = len - old.tail
+    for i in 0..=line { if i > 0 { b.starts.push(old.starts[i]) } }
+    b.from = start; b.safe = start; b.head = start
+    let rules = Rules.new()
+    let pos: u64 = 0
+    let ready = start == 0
+    for it in p.inlines {
+        let .Text { text, fmt, .. } = it else {
+            if it is .Opaque { look, .. } && look is .LineEnd | .PageEnd { return false }
             continue
         }
-        if c.head { line.head = i }
-        if c.after_break && i > line.from { line.safe = i }
-        if c.c == ' ' {
-            // Spaces hang past the margin instead of starting a line, but stay on the page.
-            c.advance = std.num.min(c.advance, to.room + to.right - std.num.min(line.x, to.room + to.right))
-        } else {
-            let want = c.advance
-            loop {
-                if c.c == '\t' { want = TAB_STOP - line.x % TAB_STOP }
-                if want == 0 || line.x + want <= to.room { break }
-                let cut = if line.safe > line.from { line.safe } else { line.head }
-                if cut <= line.from { break }
-                line.to = cut
-                emit(mut to, para, line, fmt, false)
-                line.to = i
-                line.restart(para.chars, cut)
+        if text.len() == 0 || (pos + text.len() <= start && start > 0) { pos += text.len(); continue }
+        let i: u64 = 0
+        if !ready {
+            i = start - pos
+            while i > 0 && start - pos - i < REACH && !settled(text, i) { i -= 1 }
+            if !settled(text, i) { return false }
+            i -= 1
+            ready = true
+        }
+        while i < text.len() {
+            i = b.run(mut rules, ascii, text, fmt, pos, i, start, std.num.max(fixed, pos) + 2)
+            if b.from < std.num.max(fixed, pos) + 2 || !settled(text, b.from - pos) { continue }
+            // From here on everything is as before, if a line started here then.
+            let was = b.from + old.len - len
+            let k = last_at_most(old.starts, was)
+            if old.starts[k].to_u64() != was { continue }
+            for j in k + 1..old.starts.len() { b.starts.push((old.starts[j].to_u64() + len - old.len).to_u32()) }
+            return true
+        }
+        pos += text.len()
+    }
+    true
+}
+
+/// Index of the last of the ascending `starts` that is not after `at`. The first one is 0.
+priv fn last_at_most(starts: Vec<u32>, at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = starts.len()
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2
+        if starts[mid].to_u64() <= at { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
+/// What `draw` needs to know about the lines it draws.
+@derive(Copy)
+priv struct Row {
+    /// Number of the paragraph, first line and the one after the last, top of the first.
+    para: u64
+    from: u64
+    to: u64
+    y: u64
+    left: u64
+    room: u64
+    right: u64
+}
+
+/// The line being drawn.
+priv struct Pen {
+    /// Its number, and where it ends.
+    line: u64
+    end: u64
+    x: u64
+    /// The run being filled: where it starts, its x, width, format, text and advances.
+    at: u64
+    run_x: u64
+    w: u64
+    fmt: u32
+    tab: bool
+    text: std.bytes.Bytes
+    advances: Vec<u64>
+    /// JSON of the runs before it.
+    runs: std.bytes.Bytes
+}
+
+/// How far drawing a paragraph has come. Its pages are drawn one after the other.
+pub struct Walk {
+    /// Length of the text; next item, position of its text, and next byte in it.
+    len: u64
+    item: u64
+    pos: u64
+    at: u64
+    rules: Rules
+    /// Format of the character before, which an empty line takes over.
+    last: u32
+}
+
+pub fn Walk.new(p: nightlife.model.Paragraph) -> Walk { Walk { len: p.len(), item: 0, pos: 0, at: 0, rules: Rules.new(), last: p.empty_format() } }
+
+/// Append the JSON of some lines of `p`, whose lines start at `starts` and none of which was drawn on this
+/// walk. `stops` as in `Lines`.
+priv fn draw(mut out: std.bytes.Bytes, mut walk: Walk, p: nightlife.model.Paragraph, starts: Vec<u32>, stops: bool, row: Row, ascii: Ascii) {
+    let len = walk.len
+    let from = starts[row.from].to_u64()
+    let pen = Pen {
+        line: row.from, end: end_of(starts, row.from, len), x: 0, at: from, run_x: 0, w: 0, fmt: 0, tab: false,
+        text: std.bytes.Bytes.new(), advances: [], runs: std.bytes.Bytes.new(),
+    }
+    while walk.item < p.inlines.len() {
+        let .Text { text, fmt, .. } = p.inlines[walk.item] else { walk.item += 1; continue }
+        // Lines start with a cluster, but after an anchor that ends a line it takes the text before to know.
+        if !stops && walk.pos + walk.at < from {
+            let to = std.num.min(from - walk.pos, text.len())
+            if to > 0 { walk.last = fmt }
+            walk.at = to
+            walk.rules = Rules.new()
+        }
+        let bytes: [u8] = text
+        let pos = walk.pos
+        let i = walk.at
+        while i < text.len() {
+            let at = pos + i
+            while at >= pen.end {
+                pen.close(mut out, row, walk.last, false)
+                if pen.line + 1 == row.to { walk.at = i; return }
+                pen.next(starts, len)
             }
-            // One cluster wider than the whole line.
-            c.advance = std.num.min(want, to.room - std.num.min(line.x, to.room))
-        }
-        para.chars[i] = c
-        line.x += c.advance
-        line.to = i + 1
-    }
-    // A page break at the very end leaves the paragraph mark where it is.
-    if !ended { emit(mut to, para, line, fmt, false) }
-}
-
-/// A line without characters still gets an empty run, so that a caret has a place and a format.
-priv fn emit(mut to: Sink, para: Para, line: Line, fmt: u32, soft: bool) {
-    if to.turn { to.out.turns.push(to.out.count); to.turn = false }
-    to.out.count += 1
-    if !to.write { return }
-    let h = to.line.height
-    to.out.json.push_str(",\"h\":$h,\"soft_break_after\":$soft,\"runs\":[")
-    if line.from == line.to {
-        let at = if line.from < para.chars.len() { para.chars[line.from].at } else { para.text.len() }
-        push_run(mut to.out.json, to.left, para, line.from, line.from, at, fmt)
-    } else {
-        let x = to.left
-        let from = line.from
-        for i in line.from + 1..=line.to {
+            let dec = std.text.decode_char(text, i)
+            let c: u32 = dec.c
+            let props = ascii.properties(c)
+            let head = walk.rules.clusters.starts(c, props)
+            if head { walk.rules.brk.after(c, nightlife.unicode.line_class(props)) }
+            let size = dec.len
+            i += size
+            walk.last = fmt
+            if at < from { continue }
+            if c == nightlife.model.LINE_BREAK {
+                pen.close(mut out, row, fmt, true)
+                if pen.line + 1 == row.to { walk.at = i; return }
+                pen.next(starts, len)
+                continue
+            }
             // Tabs get runs of their own: a native text stack must not advance them itself.
-            let same = i < line.to && para.chars[i].fmt == para.chars[from].fmt && para.chars[i].c != '\t' && para.chars[from].c != '\t'
-            if same { continue }
-            if from > line.from { to.out.json.push_byte(',') }
-            x = push_run(mut to.out.json, x, para, from, i, para.chars[from].at, para.chars[from].fmt)
-            from = i
+            if pen.advances.len() > 0 && (pen.fmt != fmt || pen.tab || c == '\t') { pen.flush(row) }
+            if pen.advances.len() == 0 { pen.at = at; pen.fmt = fmt; pen.tab = c == '\t'; pen.run_x = pen.x }
+            let width = if c == '\t' { TAB_STOP - pen.x % TAB_STOP } else { ascii.advance(c, props, fmt, head) }
+            let limit = if walk.rules.brk.hangs(c) { row.room + row.right } else { row.room }
+            width = std.num.min(width, limit - std.num.min(pen.x, limit))
+            pen.x += width
+            pen.w += width
+            pen.advances.push(width)
+            pen.text.push_bytes(bytes[at - pos..at - pos + size])
         }
+        walk.pos += text.len()
+        walk.at = 0
+        walk.item += 1
     }
-    to.out.json.push_str("]}")
-    to.out.ends.push(to.out.json.len())
+    loop {
+        pen.close(mut out, row, walk.last, false)
+        if pen.line + 1 == row.to { return }
+        pen.next(starts, len)
+    }
 }
 
-/// Append the characters `from..to` as one run and return the x after it.
-priv fn push_run(mut out: std.bytes.Bytes, x: u64, para: Para, from: u64, to: u64, at: u64, fmt: u32) -> u64 {
-    let w: u64 = 0
-    for i in from..to { w += para.chars[i].advance }
-    let end = if from == to { at } else if to < para.chars.len() { para.chars[to].at } else { para.text.len() }
-    out.push_str("{\"x\":$x,\"w\":$w,\"text\":")
-    std.json.push_str_bytes(mut out, para.text.view_range(at, end))
-    out.push_str(",\"byte_start\":$at,\"font\":\"Carlito\",\"size\":$FONT_SIZE,\"b\":${fmt & 1},\"i\":${(fmt >> 1) & 1},\"u\":${(fmt >> 2) & 1},\"advances\":[")
-    for i in from..to {
-        if i > from { out.push_byte(',') }
-        out.push_u64(para.chars[i].advance)
+priv fn end_of(starts: Vec<u32>, line: u64, len: u64) -> u64 { if line + 1 < starts.len() { starts[line + 1].to_u64() } else { len + 1 } }
+
+priv fn Pen.next(mut n: Pen, starts: Vec<u32>, len: u64) {
+    n.line += 1
+    n.at = starts[n.line].to_u64()
+    n.end = end_of(starts, n.line, len)
+    n.x = 0
+    n.run_x = 0
+}
+
+/// Finish the run.
+priv fn Pen.flush(mut n: Pen, row: Row) {
+    if n.runs.len() > 0 { n.runs.push_byte(',') }
+    n.runs.push_str("{\"x\":")
+    n.runs.push_u64(row.left + n.run_x)
+    n.runs.push_str(",\"w\":")
+    n.runs.push_u64(n.w)
+    n.runs.push_str(",\"text\":")
+    std.json.push_str_bytes(mut n.runs, n.text.view_of())
+    n.runs.push_str(",\"byte_start\":${n.at},\"font\":\"Carlito\",\"size\":$FONT_SIZE,\"b\":${n.fmt & 1},\"i\":${(n.fmt >> 1) & 1},\"u\":${(n.fmt >> 2) & 1},\"advances\":[")
+    for i in 0..n.advances.len() {
+        if i > 0 { n.runs.push_byte(',') }
+        n.runs.push_u64(n.advances[i])
     }
+    n.runs.push_str("]}")
+    n.text.clear()
+    n.advances.clear()
+    n.w = 0
+}
+
+/// End the line. One without characters still gets an empty run, so that a caret has a place and a format.
+priv fn Pen.close(mut n: Pen, mut out: std.bytes.Bytes, row: Row, fmt: u32, soft: bool) {
+    if n.advances.len() > 0 || n.runs.len() == 0 {
+        if n.advances.len() == 0 { n.fmt = fmt }
+        n.flush(row)
+    }
+    let line = line_metrics()
+    let y = row.y + (n.line - row.from) * line.height.to_u64()
+    if n.line > row.from { out.push_byte(',') }
+    out.push_str("{\"para\":")
+    out.push_u64(row.para)
+    out.push_str(",\"y\":")
+    out.push_u64(y)
+    out.push_str(",\"baseline\":")
+    out.push_u64(y + line.ascent.to_u64())
+    out.push_str(",\"h\":")
+    out.push_u64(line.height.to_u64())
+    out.push_str(if soft { ",\"soft_break_after\":true,\"runs\":[" } else { ",\"soft_break_after\":false,\"runs\":[" })
+    out.push_bytes(n.runs)
     out.push_str("]}")
-    x + w
+    n.runs.clear()
 }
 
 /// Characters this layout only approximates.
