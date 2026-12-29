@@ -170,6 +170,7 @@ final class HostedTests: XCTestCase {
 
     func testOpenTypeBoldUndoSaveAsReopen() throws {
         let document = try open(fixture("sample.docx"))
+        print("NOTE core is the test double: \(Engine.isTestDouble)")
         XCTAssertEqual(try text(document)[0], "Night sky evenings")
         XCTAssertEqual(try window(document).representedURL?.lastPathComponent, "sample.docx")
         try snap("01-opened", document)
@@ -378,11 +379,15 @@ final class HostedTests: XCTestCase {
     func testAppearancesAndResize() throws {
         let document = try open(fixture("sample.docx")), window = try window(document)
         let wide = document.editor.lineCount
-        for (name, appearance) in [("10-light", NSAppearance.Name.aqua), ("11-dark", .darkAqua),
-                                   ("12-contrast-light", .accessibilityHighContrastAqua), ("13-contrast-dark", .accessibilityHighContrastDarkAqua)] {
+        // The page only: the system's own Increase Contrast setting is not switched by a test.
+        let canvas = try canvas(document)
+        for (name, appearance, contrast) in [("10-light", NSAppearance.Name.aqua, false), ("11-dark", .darkAqua, false),
+                                             ("12-contrast-page-light", .aqua, true), ("13-contrast-page-dark", .darkAqua, true)] {
             window.appearance = NSAppearance(named: appearance)
+            canvas.highContrastForTesting = contrast
             try snap(name, document)
         }
+        canvas.highContrastForTesting = nil
         window.appearance = nil
         window.setContentSize(NSSize(width: 460, height: 600))
         wait("text re-wrapped") { document.editor.lineCount > wide }

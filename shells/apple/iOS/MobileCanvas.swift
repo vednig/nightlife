@@ -1,0 +1,352 @@
+import NightlifeKit
+import SwiftUI
+import UIKit
+
+struct MobileCanvasRepresentable: UIViewRepresentable {
+    let editor: EditorController
+
+    func makeUIView(context: Context) -> MobileCanvasScrollView { MobileCanvasScrollView(editor: editor) }
+    func updateUIView(_ view: MobileCanvasScrollView, context: Context) {}
+}
+
+final class MobileCanvasScrollView: UIScrollView {
+    let canvas: MobileCanvas
+
+    init(editor: EditorController) {
+        canvas = MobileCanvas(editor: editor)
+        super.init(frame: .zero)
+        alwaysBounceVertical = true
+        keyboardDismissMode = .interactive
+        addSubview(canvas)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (view: Self, _: UITraitCollection) in
+            view.updateColors()
+        }
+        updateColors()
+        canvas.changed = { [weak self] in self?.setNeedsLayout() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func updateColors() {
+        backgroundColor = UIColor(cgColor: canvas.renderer.theme.canvas)
+        canvas.setNeedsDisplay()
+    }
+
+    private var laidOutSize = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let size = canvas.fit(width: bounds.width)
+        if canvas.frame.size != size { canvas.frame = CGRect(origin: .zero, size: size) }
+        if contentSize != size { contentSize = size }
+        canvas.showSurface(bounds)
+        if laidOutSize != bounds.size { // rotation, or the keyboard arriving
+            laidOutSize = bounds.size
+            canvas.revealCaret()
+        }
+    }
+}
+
+private final class Position: UITextPosition {
+    let offset: Int
+    init(_ offset: Int) { self.offset = offset }
+}
+
+private final class Range: UITextRange {
+    let range: NSRange
+    init(_ range: NSRange) { self.range = range }
+    override var start: UITextPosition { Position(range.location) }
+    override var end: UITextPosition { Position(NSMaxRange(range)) }
+    override var isEmpty: Bool { range.length == 0 }
+}
+
+private final class SelectionRect: UITextSelectionRect {
+    private let box: CGRect, first: Bool, last: Bool
+    init(_ box: CGRect, first: Bool, last: Bool) { self.box = box; self.first = first; self.last = last }
+    override var rect: CGRect { box }
+    override var writingDirection: NSWritingDirection { .leftToRight }
+    override var containsStart: Bool { first }
+    override var containsEnd: Bool { last }
+    override var isVertical: Bool { false }
+}
+
+/// The page on iOS. Full UITextInput: the system supplies caret, handles, loupe, edit menu and
+/// input methods through UITextInteraction. Offsets are UTF-16 in the text the input method sees.
+final class MobileCanvas: UIView, UITextInput {
+    private let editor: EditorController
+    private let surface = PageSurface()
+    var changed: (() -> Void)?
+    /// True while the keyboard itself is making the change, so it isn't told about it.
+    private var fromKeyboard = false
+    weak var inputDelegate: UITextInputDelegate?
+    lazy var tokenizer: UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    var markedTextStyle: [NSAttributedString.Key: Any]?
+
+    var autocorrectionType: UITextAutocorrectionType = .default
+    var autocapitalizationType: UITextAutocapitalizationType = .sentences
+    var keyboardType: UIKeyboardType = .default
+    var smartQuotesType: UITextSmartQuotesType = .default
+
+    init(editor: EditorController) {
+        self.editor = editor
+        super.init(frame: .zero)
+        surface.canvas = self
+        let interaction = UITextInteraction(for: .editable)
+        interaction.textInput = self
+        addInteraction(interaction)
+        accessibilityLabel = "Document"
+        accessibilityIdentifier = "document.canvas"
+        editor.onTextWillChange = { [weak self] in self?.tellKeyboard { $0.textWillChange($1) } }
+        editor.onSelectionWillChange = { [weak self] in self?.tellKeyboard { $0.selectionWillChange($1) } }
+        editor.onTextDidChange = { [weak self] in
+            self?.tellKeyboard { $0.textDidChange($1) }
+            self?.changed?()
+            self?.setNeedsDisplay()
+        }
+        editor.onSelectionDidChange = { [weak self] in
+            self?.tellKeyboard { $0.selectionDidChange($1) }
+            self?.setNeedsDisplay()
+            DispatchQueue.main.async { self?.revealCaret() }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func tellKeyboard(_ call: (UITextInputDelegate, UITextInput) -> Void) {
+        if !fromKeyboard, let inputDelegate { call(inputDelegate, self) }
+    }
+
+    private func byKeyboard(_ change: () -> Void) {
+        fromKeyboard = true
+        change()
+        fromKeyboard = false
+    }
+
+    // MARK: Layout and drawing
+
+    var renderer: PageRenderer {
+        PageRenderer(displayList: editor.displayList, theme: .current(
+            dark: traitCollection.userInterfaceStyle == .dark, highContrast: traitCollection.accessibilityContrast == .high))
+    }
+
+    private func gutter(_ width: CGFloat) -> CGFloat { width < 500 ? 8 : 24 }
+
+    func fit(width: CGFloat) -> CGSize {
+        let gutter = gutter(width)
+        if width > 100 { editor.setLayoutWidth(Int(min(612, width - 2 * gutter).rounded(.down)) * 1000) }
+        return CGSize(width: width, height: renderer.sheetSize.height + 2 * gutter)
+    }
+
+    private var sheetOrigin: CGPoint {
+        CGPoint(x: ((bounds.width - renderer.sheetSize.width) / 2).rounded(.down), y: gutter(bounds.width))
+    }
+
+    fileprivate func drawPage(_ rect: CGRect, in context: CGContext) {
+        let renderer = renderer, origin = sheetOrigin
+        context.setFillColor(renderer.theme.canvas)
+        context.fill(rect)
+        context.translateBy(x: origin.x, y: origin.y)
+        renderer.drawSheet(in: context, focused: isFirstResponder)
+        renderer.drawText(in: context, dirty: rect.offsetBy(dx: -origin.x, dy: -origin.y))
+        if let marked = editor.marked {
+            renderer.drawMarked(renderer.layoutMarked(marked, at: editor.caretRect(editor.head)), in: context)
+        }
+    }
+
+    override func setNeedsDisplay() { surface.setNeedsDisplay() }
+
+    /// `visible` is in this view's coordinates.
+    func showSurface(_ visible: CGRect) {
+        if surface.superview == nil { insertSubview(surface, at: 0) }
+        guard surface.frame != visible else { return }
+        surface.frame = visible
+        surface.setNeedsDisplay()
+    }
+
+    func revealCaret() {
+        guard isFirstResponder, let scroll = superview as? UIScrollView else { return }
+        scroll.scrollRectToVisible(caretRect(for: Position(NSMaxRange(editor.inputSelection))).insetBy(dx: 0, dy: -16), animated: false)
+    }
+
+    // MARK: Focus and editing actions
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        defer { setNeedsDisplay() }
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        editor.commitMarked()
+        defer { setNeedsDisplay() }
+        return super.resignFirstResponder()
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action {
+        case #selector(cut(_:)), #selector(copy(_:)), #selector(toggleBoldface(_:)), #selector(toggleItalics(_:)), #selector(toggleUnderline(_:)):
+            return editor.hasSelection
+        case #selector(paste(_:)): return UIPasteboard.general.hasStrings
+        case #selector(select(_:)), #selector(selectAll(_:)): return !editor.hasSelection && hasText
+        default: return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    override func copy(_ sender: Any?) { UIPasteboard.general.string = editor.selectedText }
+    override func cut(_ sender: Any?) { copy(sender); editor.deleteSelection() }
+    override func paste(_ sender: Any?) { if let text = UIPasteboard.general.string { editor.insert(text) } }
+    override func select(_ sender: Any?) { editor.selectWord(at: editor.head) }
+    override func selectAll(_ sender: Any?) { editor.selectAll() }
+    override func toggleBoldface(_ sender: Any?) { editor.toggle(.bold) }
+    override func toggleItalics(_ sender: Any?) { editor.toggle(.italic) }
+    override func toggleUnderline(_ sender: Any?) { editor.toggle(.underline) }
+
+    // MARK: UIKeyInput
+
+    var hasText: Bool { editor.inputLength > 0 }
+    func insertText(_ text: String) { byKeyboard { editor.insert(text) } }
+    func deleteBackward() { byKeyboard { editor.deleteBackward() } }
+
+    // MARK: UITextInput
+
+    func text(in range: UITextRange) -> String? {
+        let clipped = NSIntersectionRange((range as! Range).range, NSRange(location: 0, length: editor.inputLength))
+        return editor.inputText.substring(with: clipped)
+    }
+
+    func replace(_ range: UITextRange, withText text: String) {
+        byKeyboard { editor.insert(text, replacingInputRange: (range as! Range).range) }
+    }
+
+    var selectedTextRange: UITextRange? {
+        get { Range(editor.inputSelection) }
+        set {
+            guard let range = (newValue as? Range)?.range, range != editor.inputSelection else { return }
+            byKeyboard { editor.select(inputRange: range) }
+        }
+    }
+
+    var markedTextRange: UITextRange? { editor.markedRange.map(Range.init) }
+
+    func setMarkedText(_ text: String?, selectedRange: NSRange) {
+        byKeyboard { editor.setMarked(text ?? "", selection: selectedRange) }
+    }
+
+    func unmarkText() { byKeyboard { editor.commitMarked() } }
+
+    var beginningOfDocument: UITextPosition { Position(0) }
+    var endOfDocument: UITextPosition { Position(editor.inputLength) }
+
+    func textRange(from: UITextPosition, to: UITextPosition) -> UITextRange? {
+        let a = (from as! Position).offset, b = (to as! Position).offset
+        return Range(NSRange(location: min(a, b), length: abs(a - b)))
+    }
+
+    func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
+        let target = (position as! Position).offset + offset
+        return (0...editor.inputLength).contains(target) ? Position(target) : nil
+    }
+
+    func position(from position: UITextPosition, in direction: UITextLayoutDirection, offset: Int) -> UITextPosition? {
+        let movement: EditorController.Movement
+        switch direction {
+        case .left: movement = .left
+        case .right: movement = .right
+        case .up: movement = .up
+        default: movement = .down
+        }
+        var target = editor.position(atInputOffset: (position as! Position).offset)
+        for _ in 0..<max(0, offset) { target = editor.destination(movement, from: target) }
+        return Position(editor.inputOffset(of: target))
+    }
+
+    func compare(_ a: UITextPosition, to b: UITextPosition) -> ComparisonResult {
+        let a = (a as! Position).offset, b = (b as! Position).offset
+        return a < b ? .orderedAscending : a > b ? .orderedDescending : .orderedSame
+    }
+
+    func offset(from: UITextPosition, to: UITextPosition) -> Int { (to as! Position).offset - (from as! Position).offset }
+
+    func position(within range: UITextRange, farthestIn direction: UITextLayoutDirection) -> UITextPosition? {
+        direction == .left || direction == .up ? range.start : range.end
+    }
+
+    func characterRange(byExtending position: UITextPosition, in direction: UITextLayoutDirection) -> UITextRange? {
+        self.position(from: position, in: direction, offset: 1).flatMap { textRange(from: position, to: $0) }
+    }
+
+    func baseWritingDirection(for position: UITextPosition, in direction: UITextStorageDirection) -> NSWritingDirection { .leftToRight }
+    func setBaseWritingDirection(_ direction: NSWritingDirection, for range: UITextRange) {}
+
+    private func onPage(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: sheetOrigin.x, dy: sheetOrigin.y) }
+
+    func caretRect(for position: UITextPosition) -> CGRect {
+        let offset = (position as! Position).offset
+        if let marked = editor.marked, let range = editor.markedRange, offset > range.location, offset <= NSMaxRange(range) {
+            var at = marked
+            at.selection = NSRange(location: offset - range.location, length: 0)
+            let caret = editor.caretRect(editor.head)
+            let x = renderer.layoutMarked(at, at: caret).selection.minX
+            return onPage(CGRect(x: x, y: caret.minY, width: 2, height: caret.height))
+        }
+        return onPage(editor.caretRect(editor.position(atInputOffset: offset)))
+    }
+
+    private func rects(_ range: UITextRange) -> [CGRect] {
+        let range = (range as! Range).range
+        return editor.rects(from: editor.position(atInputOffset: range.location), to: editor.position(atInputOffset: NSMaxRange(range))).map(onPage)
+    }
+
+    func firstRect(for range: UITextRange) -> CGRect { rects(range).first ?? caretRect(for: range.start) }
+
+    func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
+        let all = rects(range)
+        return all.enumerated().map { SelectionRect($1, first: $0 == 0, last: $0 == all.count - 1) }
+    }
+
+    func closestPosition(to point: CGPoint) -> UITextPosition? {
+        Position(editor.inputOffset(of: editor.position(at: CGPoint(x: point.x - sheetOrigin.x, y: point.y - sheetOrigin.y))))
+    }
+
+    func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
+        guard let p = closestPosition(to: point) as? Position else { return nil }
+        let limits = (range as! Range).range
+        return Position(min(max(p.offset, limits.location), NSMaxRange(limits)))
+    }
+
+    func characterRange(at point: CGPoint) -> UITextRange? {
+        guard let p = closestPosition(to: point) as? Position, p.offset < editor.inputLength else { return nil }
+        return Range(editor.inputText.rangeOfComposedCharacterSequence(at: p.offset))
+    }
+
+    // MARK: Accessibility
+
+    override var isAccessibilityElement: Bool { get { true } set {} }
+    override var accessibilityValue: String? { get { editor.inputText as String } set {} }
+    override func accessibilityActivate() -> Bool { becomeFirstResponder() }
+}
+
+/// The visible part of the page. The canvas is as tall as the document, far beyond what one backing
+/// store can hold, so only this screen-sized view draws, and it follows the scroll position.
+private final class PageSurface: UIView {
+    weak var canvas: MobileCanvas?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = true
+        contentMode = .redraw
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext(), let canvas else { return }
+        context.translateBy(x: -frame.minX, y: -frame.minY)
+        canvas.drawPage(rect.offsetBy(dx: frame.minX, dy: frame.minY), in: context)
+    }
+}

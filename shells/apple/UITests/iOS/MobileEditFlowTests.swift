@@ -1,0 +1,133 @@
+import XCTest
+
+/// Drives the app and the system file picker. scripts/test-ios.sh first puts sample.docx, table.docx
+/// and corrupt.docx in the app's own Documents folder, which Files shows as "NightWord".
+final class MobileEditFlowTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var canvas: XCUIElement { app.descendants(matching: .any)["document.canvas"].firstMatch }
+    private var text: String { canvas.value as? String ?? "" }
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-NLDiscardDraft"]
+        app.launch()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 20))
+    }
+
+    private func attach(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func file(_ item: String) {
+        app.buttons["file.menu"].firstMatch.tap()
+        let button = app.buttons[item].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), item)
+        button.tap()
+    }
+
+    /// Taps the canvas until it has focus. VoiceOver's label is what finds it.
+    private func focus() {
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        // First use shows the keyboard's own tip about sliding to type.
+        let tip = app.buttons["Continue"]
+        if tip.exists { tip.tap() }
+    }
+
+    private func pickFromFiles(_ name: String) {
+        let cell = app.cells.containing(NSPredicate(format: "label CONTAINS %@ OR identifier CONTAINS %@", name, name)).firstMatch
+        if !cell.waitForExistence(timeout: 6) {
+            for step in ["Browse", "On My iPhone", "On My iPad", "NightWord"] {
+                let target = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", step, step + ",")).firstMatch
+                if target.waitForExistence(timeout: 2), target.isHittable { target.tap() }
+                if cell.waitForExistence(timeout: 1) { break }
+            }
+        }
+        if !cell.exists { attach("picker-without-\(name)") }
+        XCTAssertTrue(cell.exists, name)
+        cell.tap()
+    }
+
+    func testTypeBoldUndoRedo() {
+        focus()
+        app.typeText("Hello night")
+        XCTAssertEqual(text, "Hello night")
+        app.buttons["format.bold"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["format.bold"].firstMatch.isSelected)
+        app.typeText(" sky")
+        XCTAssertEqual(text, "Hello night sky")
+        attach("01-typed-bold")
+        for _ in 0..<4 { app.buttons["edit.undo"].firstMatch.tap() }
+        XCTAssertEqual(text, "Hello night")
+        app.buttons["edit.redo"].firstMatch.tap()
+        XCTAssertEqual(text, "Hello night ")
+    }
+
+    func testOpenEditSaveReopen() {
+        file("menu.file.open")
+        pickFromFiles("sample")
+        let opened = NSPredicate { _, _ in self.text.hasPrefix("Night sky evenings") }
+        wait(for: [expectation(for: opened, evaluatedWith: nil)], timeout: 10)
+        attach("02-opened")
+        focus()
+        let word = "Zq"
+        app.typeText(word)
+        XCTAssertTrue(text.contains(word))
+        let edited = text
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Edited'")).firstMatch.exists)
+        file("menu.file.save")
+        let clean = NSPredicate(format: "exists == false")
+        wait(for: [expectation(for: clean, evaluatedWith: app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Edited'")).firstMatch)], timeout: 5)
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 20))
+        XCTAssertEqual(text, "")
+        file("menu.file.open")
+        pickFromFiles("sample")
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text == edited }, evaluatedWith: nil)], timeout: 10)
+        attach("03-reopened")
+    }
+
+    func testBannerAndDetails() {
+        file("menu.file.open")
+        pickFromFiles("table")
+        XCTAssertTrue(app.buttons["banner.details"].waitForExistence(timeout: 10))
+        attach("04-banner")
+        app.buttons["banner.details"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'w:tbl'")).firstMatch.waitForExistence(timeout: 5))
+        attach("05-details")
+    }
+
+    func testUnsavedChangesPrompt() {
+        focus()
+        app.typeText("x")
+        file("menu.file.new")
+        XCTAssertTrue(app.buttons["Discard Changes"].waitForExistence(timeout: 5))
+        attach("06-unsaved")
+        app.buttons["Discard Changes"].tap()
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text == "" }, evaluatedWith: nil)], timeout: 5)
+    }
+
+    func testSaveAsShowsThePicker() {
+        focus()
+        app.typeText("new file")
+        file("menu.file.save_as")
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 15))
+        attach("07-save-as")
+    }
+
+    func testCorruptFile() {
+        file("menu.file.open")
+        pickFromFiles("corrupt")
+        XCTAssertTrue(app.alerts["The document can’t be read."].waitForExistence(timeout: 10))
+        attach("08-corrupt")
+        app.alerts.buttons.firstMatch.tap()
+        XCTAssertTrue(canvas.exists)
+    }
+}

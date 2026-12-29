@@ -31,6 +31,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     private static let gutter: CGFloat = 24
     /// Tests substitute a private pasteboard so they never touch the user's.
     var pasteboard = NSPasteboard.general
+    var highContrastForTesting: Bool? { didSet { needsDisplay = true } }
 
     init(editor: EditorController) {
         self.editor = editor
@@ -40,6 +41,14 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         setAccessibilityIdentifier("document.canvas")
         editor.onTextDidChange = { [weak self] in self?.textChanged() }
         editor.onSelectionDidChange = { [weak self] in self?.selectionChanged() }
+        observeContrast()
+    }
+
+    private func observeContrast() {
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+            .sink { [weak self] _ in self?.needsDisplay = true }
+            .store(in: &subscriptions)
     }
 
     @available(*, unavailable)
@@ -79,11 +88,9 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     }
 
     private var renderer: PageRenderer {
-        // Increase Contrast swaps in the high-contrast appearances, so one lookup covers all four.
-        let match = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
-        return PageRenderer(displayList: editor.displayList, theme: .current(
-            dark: match == .darkAqua || match == .accessibilityHighContrastDarkAqua,
-            highContrast: match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua))
+        PageRenderer(displayList: editor.displayList, theme: .current(
+            dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua,
+            highContrast: highContrastForTesting ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast))
     }
 
     private var sheetOrigin: CGPoint {
