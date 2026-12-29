@@ -193,13 +193,16 @@ final class MobileEditFlowTests: XCTestCase {
         wait(for: [expectation(for: NSPredicate { _, _ in self.text.hasPrefix("Night sky") }, evaluatedWith: nil)], timeout: 10)
         let before = canvas.frame
         attach("18-before-pinch")
-        app.pinch(withScale: 2, velocity: 2)
+        // Not the whole app: fingers starting on its bars would miss the page.
+        let page = app.scrollViews.containing(.any, identifier: "document.canvas").firstMatch
+        page.pinch(withScale: 2, velocity: 2)
         sleep(1)
+        page.swipeDown() // back to the text
         attach("19-zoomed-in")
         let ratio = canvas.frame.height / before.height
         XCTAssertGreaterThan(ratio, 1.3)
         XCTAssertEqual(canvas.frame.width / before.width, ratio, accuracy: ratio * 0.2, "one factor both ways: lines did not re-break")
-        app.pinch(withScale: 0.1, velocity: -4)
+        page.pinch(withScale: 0.1, velocity: -4)
         sleep(1)
         XCTAssertLessThanOrEqual(canvas.frame.width, app.frame.width + 1, "at the smallest the whole page fits")
         attach("20-zoomed-out")

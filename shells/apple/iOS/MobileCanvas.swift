@@ -158,7 +158,7 @@ private final class Tokenizer: UITextInputStringTokenizer {
 
 /// The page on iOS. Full UITextInput: the system supplies caret, handles, loupe, edit menu and
 /// input methods through UITextInteraction. Offsets are UTF-16 in the text the input method sees.
-final class MobileCanvas: UIView, UITextInput {
+final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate {
     private let editor: EditorController
     private let surface = PageSurface()
     var changed: (() -> Void)?
@@ -181,6 +181,11 @@ final class MobileCanvas: UIView, UITextInput {
         let interaction = UITextInteraction(for: .editable)
         interaction.textInput = self
         addInteraction(interaction)
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(selectWord))
+        doubleTap.numberOfTapsRequired = 2
+        doubleTap.cancelsTouchesInView = false
+        doubleTap.delegate = self
+        addGestureRecognizer(doubleTap)
         accessibilityLabel = "Document"
         accessibilityIdentifier = "document.canvas"
         editor.onTextWillChange = { [weak self] in self?.tellKeyboard { $0.textWillChange($1) } }
@@ -203,6 +208,17 @@ final class MobileCanvas: UIView, UITextInput {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// The system selects a word on the second tap too, but the first tap has put the caret under the
+    /// finger, so its caret-dragging gesture takes the same touch and collapses the selection when the
+    /// finger lifts. It also takes a tap on a word's last half-letter to mean the space after it. This
+    /// runs after the system's gestures and selects the word at the point.
+    @objc private func selectWord(_ gesture: UITapGestureRecognizer) {
+        let point = sheetPoint(gesture.location(in: self))
+        DispatchQueue.main.async { [weak self] in self?.editor.selectWord(at: point) }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     private func updateSelectionDisplay() {
         for case let display as UITextSelectionDisplayInteraction in interactions { display.setNeedsSelectionUpdate() }
