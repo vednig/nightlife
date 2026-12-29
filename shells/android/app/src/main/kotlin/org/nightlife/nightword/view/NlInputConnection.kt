@@ -19,7 +19,10 @@ class NlInputConnection(private val view: DocumentView) : BaseInputConnection(vi
 
     private fun edit(block: (EditorSession) -> Unit): Boolean {
         val s = session ?: return false
-        return view.guard { block(s) }
+        val done = view.guard { block(s) }
+        // After a refused edit the input method's idea of the text is wrong: have it read it again.
+        if (!done) view.restartInput()
+        return done
     }
 
     override fun beginBatchEdit(): Boolean = edit { it.beginBatch() }

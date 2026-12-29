@@ -1,6 +1,8 @@
 package org.nightlife.nightword.editor
 
+import org.nightlife.nightword.bridge.Boundary
 import org.nightlife.nightword.bridge.NightlifeCore
+import org.nightlife.nightword.bridge.NightlifeError
 
 /**
  * View state for one open document: selection, pending typing format, IME composition, and a cache
@@ -22,7 +24,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     var caret = Pos.START
         private set
 
-    // What is on screen, and what was fetched around it (contract 1.2 only), in milli-points.
+    // What is on screen, and what was fetched around it, in milli-points.
     /** The page width asked of the core: 0 for the document's own, else what [reflow] worked out. */
     private var layoutWidth = DOCUMENT_WIDTH
     private var reflowColumn = 0
@@ -119,11 +121,11 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         relayout()
     }
 
-    // ---- the layout window (contract 1.2) ----
+    // ---- the layout window ----
 
     /** Tells the session what is on screen. True if other lines were fetched for it. */
     fun setViewport(top: Int, height: Int): Boolean {
-        if (!core.hasLayoutRange || height <= 0) return false
+        if (height <= 0) return false
         val resized = height != viewHeight
         viewHeight = height
         if (!resized && top >= windowFrom && top.toLong() + height <= windowTo) return false
@@ -131,9 +133,9 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         return true
     }
 
-    /** Makes sure the lines at and around [pos] are fetched. Nothing to do with a full layout. */
+    /** Makes sure the lines at and around [pos] are fetched. */
     fun reveal(pos: Pos = caret) {
-        if (!core.hasLayoutRange || shows(pos)) return
+        if (shows(pos)) return
         // The core can say which lines are at a height, not where a position is, so bisect. A window of
         // two pages at least cannot fall wholly into a gap before the end of the document.
         var low = 0
@@ -171,13 +173,21 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     /** [format] sees only the lines held; a toggle has to judge the whole selection. */
     private fun formatOfSelection(): Int {
         reveal(caret)
-        if (!core.hasLayoutRange || !hasSelection) return format
+        if (!hasSelection) return format
         reveal(start)
-        val top = geometry.caret(start).y
+        var from = geometry.caret(start).y.toLong()
         reveal(end)
-        val bottom = geometry.caret(end).let { it.y + it.height }
-        val whole = core.layoutRange(doc, layoutWidth, top.toLong(), bottom.toLong())
-        return (Geometry(DisplayList.parse(whole)).formatOf(start, end) and pendingMask.inv()) or pendingValues
+        val bottom = geometry.caret(end).let { it.y + it.height }.toLong()
+        // A couple of pages at a time: one range over a long selection would be the whole layout.
+        val step = 2L * geometry.list.pageHeight
+        var shared: Int? = null
+        while (from < bottom && shared != 0) {
+            val json = core.layoutRange(doc, layoutWidth, from, minOf(from + step, bottom))
+            val here = Geometry(DisplayList.parse(json)).sharedFormat(start, end)
+            if (here != null) shared = (shared ?: here) and here
+            from += step
+        }
+        return ((shared ?: 0) and pendingMask.inv()) or pendingValues
     }
 
     fun select(anchor: Pos, caret: Pos = anchor) {
@@ -192,23 +202,28 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
 
     fun selectWordAt(pos: Pos) {
         val at = index.clamp(pos)
-        val to = if (at.byte < index.byteLength(at.para)) nextStop(at, word = true) else at
-        select(if (to.byte > 0) previousStop(to, word = true) else to, to)
+        val to = if (at.byte < index.byteLength(at.para)) nextStop(at, Boundary.WORD) else at
+        select(if (to.byte > 0) previousStop(to, Boundary.WORD) else to, to)
     }
 
     // ---- boundaries ----
     // The core says where graphemes and words end (UAX #29); the shell only decides to cross into the
     // neighbouring paragraph.
 
-    private fun nextStop(pos: Pos, word: Boolean): Pos = when {
+    /** Moving by word goes to the end of a word going forward and to its start going back. */
+    private fun forwardUnit(word: Boolean) = if (word) Boundary.WORD_END else Boundary.GRAPHEME
+
+    private fun backwardUnit(word: Boolean) = if (word) Boundary.WORD_START else Boundary.GRAPHEME
+
+    private fun nextStop(pos: Pos, kind: Boundary): Pos = when {
         pos.byte < index.byteLength(pos.para) ->
-            Pos(pos.para, core.boundary(doc, pos.para, pos.byte, word, forward = true))
+            Pos(pos.para, core.boundary(doc, pos.para, pos.byte, kind, forward = true))
         pos.para < index.paragraphs.lastIndex -> Pos(pos.para + 1, 0)
         else -> pos
     }
 
-    private fun previousStop(pos: Pos, word: Boolean): Pos = when {
-        pos.byte > 0 -> Pos(pos.para, core.boundary(doc, pos.para, pos.byte, word, forward = false))
+    private fun previousStop(pos: Pos, kind: Boundary): Pos = when {
+        pos.byte > 0 -> Pos(pos.para, core.boundary(doc, pos.para, pos.byte, kind, forward = false))
         pos.para > 0 -> Pos(pos.para - 1, index.byteLength(pos.para - 1))
         else -> pos
     }
@@ -218,7 +233,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     fun moveHorizontal(forward: Boolean, extend: Boolean, word: Boolean = false) {
         val target = when {
             !extend && hasSelection -> if (forward) end else start
-            else -> if (forward) nextStop(caret, word) else previousStop(caret, word)
+            else -> if (forward) nextStop(caret, forwardUnit(word)) else previousStop(caret, backwardUnit(word))
         }
         select(if (extend) anchor else target, target)
     }
@@ -263,13 +278,13 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     fun backspace(word: Boolean = false) {
         finishComposing()
         if (hasSelection) return insert("")
-        delete(previousStop(caret, word), caret)
+        delete(previousStop(caret, backwardUnit(word)), caret)
     }
 
     fun deleteForward(word: Boolean = false) {
         finishComposing()
         if (hasSelection) return insert("")
-        delete(caret, nextStop(caret, word))
+        delete(caret, nextStop(caret, forwardUnit(word)))
     }
 
     /** IME delete: [before]/[after] are UTF-16 units around the selection, which is kept. */
@@ -326,8 +341,13 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     // undoes the previous step and applies a new one, so a composed word is one undo step.
 
     fun setComposing(text: String) {
-        val c = composition ?: Composition(start, end)
-        if (c.applied) {
+        val previous = composition
+        val c = previous ?: Composition(start, end)
+        val wasApplied = c.applied
+        val previousEnd = c.end
+        val previousAnchor = anchor
+        val previousCaret = caret
+        if (wasApplied) {
             core.undo(doc)
             c.applied = false
             c.end = c.to
@@ -338,7 +358,21 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
             c.end = c.from
             moveTo(c.from, c.from, keepPending = true)
         } else {
-            val after = replace(c.from, c.to, text)
+            val after = try {
+                replace(c.from, c.to, text)
+            } catch (e: NightlifeError.Unsupported) {
+                // Refused, and nothing changed: put back the step undone above.
+                if (wasApplied) {
+                    core.redo(doc)
+                    c.applied = true
+                    c.end = previousEnd
+                    mutated()
+                    anchor = previousAnchor
+                    caret = previousCaret
+                }
+                composition = previous
+                throw e
+            }
             c.applied = true
             c.end = after
             moveTo(after, after, keepPending = true)
@@ -478,12 +512,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     }
 
     private fun relayout() {
-        val json = if (core.hasLayoutRange) {
-            core.layoutRange(doc, layoutWidth, windowFrom, windowTo)
-        } else {
-            core.layout(doc, layoutWidth)
-        }
-        geometry = Geometry(DisplayList.parse(json))
+        geometry = Geometry(DisplayList.parse(core.layoutRange(doc, layoutWidth, windowFrom, windowTo)))
     }
 
     private fun changed(textChanged: Boolean) {

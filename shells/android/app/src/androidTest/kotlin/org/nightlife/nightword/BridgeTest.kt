@@ -18,7 +18,7 @@ class BridgeTest : CoreContractChecks() {
     @Test fun androidTextAdvancesMatchTheDisplayList() {
         val doc = core.openDocx(Fixtures.docx(Fixtures.paragraph("AVATAR Wavy fi fl To. 0123456789 minimum")))
         val fonts = PageFonts(InstrumentationRegistry.getInstrumentation().targetContext.assets)
-        val list = DisplayList.parse(core.layout(doc, 612_000))
+        val list = DisplayList.parse(core.layoutRange(doc, 612_000, 0, 1_000_000))
         val run = list.lines.first().runs.first()
         // With the em size set to the font size in milli-points, pixels are milli-points.
         val paint: Paint = fonts.paintFor(run.format, run.size.toFloat())

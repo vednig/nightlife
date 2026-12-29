@@ -3,6 +3,20 @@ package org.nightlife.nightword.bridge
 import java.util.Collections
 import java.util.IdentityHashMap
 
+/** NL_BOUNDARY_*. */
+enum class Boundary(val code: Int) {
+    GRAPHEME(1),
+
+    /** Every UAX #29 word boundary, on both sides of spaces and punctuation. */
+    WORD(2),
+
+    /** Where a word with a letter or digit starts; else the paragraph's edge. */
+    WORD_START(3),
+
+    /** Where such a word ends; else the paragraph's edge. */
+    WORD_END(4),
+}
+
 /**
  * Checked Kotlin face of nightlife.h. Every call goes through [call], which reads the Blood trap
  * record before trusting the status, because a trapped export returns 0 and 0 means success.
@@ -15,9 +29,6 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     private var ctx = 0L
     val abiMajor: Int
     val abiMinor: Int
-    /** Contract 1.2, when both the library and the header the glue was built with have it. */
-    val hasLayoutRange: Boolean
-
     init {
         trapped()?.let { throw it }
         // JVM threads are foreign to the Blood runtime and must register before calling in.
@@ -26,11 +37,9 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         check(0)
         abiMajor = version ushr 16
         abiMinor = version and 0xffff
-        val built = minOf(abiMinor, native.headerAbiMinor(), CLIENT_MINOR)
-        hasLayoutRange = abiMajor == CLIENT_MAJOR && built >= 2
         val out = LongArray(1)
-        // 1.1 is the least this shell works with; an older core refuses the request.
-        call { native.ctxNew(CLIENT_MAJOR, maxOf(built, 1), out) }
+        // Range layout and the word boundary kinds are needed; an older core refuses the request.
+        call { native.ctxNew(CLIENT_MAJOR, CLIENT_MINOR, out) }
         ctx = out[0]
     }
 
@@ -114,10 +123,10 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         return out[0] != 0
     }
 
-    fun layout(doc: Long, widthMilliPt: Int): String =
-        buffer { native.docLayout(ctx, doc, widthMilliPt, it) }.decodeToString()
-
-    /** The lines and blocks that intersect [yFrom, yTo), in the coordinates of [layout]. Needs [hasLayoutRange]. */
+    /**
+     * The lines and blocks that intersect [yFrom, yTo), in milli-points down the stacked pages. The
+     * shell never asks for a whole layout.
+     */
     fun layoutRange(doc: Long, widthMilliPt: Int, yFrom: Long, yTo: Long): String =
         buffer { native.docLayoutRange(ctx, doc, widthMilliPt, yFrom, yTo, it) }.decodeToString()
 
@@ -126,11 +135,10 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     /** Call once the bytes of the latest [saveDocx] are durably written; only this clears dirty. */
     fun markSaved(doc: Long) = call { native.docMarkSaved(ctx, doc) }
 
-    /** The next or previous grapheme or word boundary inside [para]. */
-    fun boundary(doc: Long, para: Int, byteOffset: Int, word: Boolean, forward: Boolean): Int {
-        val kind = if (word) BOUNDARY_WORD else BOUNDARY_GRAPHEME
+    /** The next or previous boundary of the given kind inside [para]. */
+    fun boundary(doc: Long, para: Int, byteOffset: Int, kind: Boundary, forward: Boolean): Int {
         val dir = if (forward) DIR_NEXT else DIR_PREV
-        return Math.toIntExact(handle { native.docBoundary(ctx, doc, para.toLong(), byteOffset.toLong(), kind, dir, it) })
+        return Math.toIntExact(handle { native.docBoundary(ctx, doc, para.toLong(), byteOffset.toLong(), kind.code, dir, it) })
     }
 
     private fun trapped(): NightlifeError.Trap? = traps[native]
@@ -233,9 +241,7 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         const val STATUS_TRAP = 10
         /** NL_E_FORMAT, NL_E_UNSUPPORTED, NL_E_INTERNAL. */
         val USER_SENTENCE = setOf(4, 5, 11)
-        const val CLIENT_MINOR = 2
-        const val BOUNDARY_GRAPHEME = 1
-        const val BOUNDARY_WORD = 2
+        const val CLIENT_MINOR = 3
         const val DIR_PREV = 0
         const val DIR_NEXT = 1
     }

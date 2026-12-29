@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.nightlife.nightword.bridge.Boundary
 import org.nightlife.nightword.bridge.FidelityReport
 import org.nightlife.nightword.bridge.NightlifeCore
 import org.nightlife.nightword.bridge.NightlifeError
@@ -128,28 +129,24 @@ class NightlifeCoreTest {
         assertTrue("docNew" !in calls)
     }
 
-    @Test fun rangeLayoutNeedsBothTheLibraryAndTheHeaderAt12() {
-        version = 0x00010002
-        status["headerAbiMinor"] = 1
-        assertTrue(!NightlifeCore(native).hasLayoutRange)
-        assertEquals("[1, 1]", lastArgs.take(2).toString())
-        status["headerAbiMinor"] = 2
-        assertTrue(NightlifeCore(native).hasLayoutRange)
-        assertEquals("[1, 2]", lastArgs.take(2).toString())
+    @Test fun theShellAsksForContract13() {
+        NightlifeCore(native)
+        assertEquals("[1, 3]", lastArgs.take(2).toString())
     }
 
-    @Test fun theShellAsksForContract11() {
-        NightlifeCore(native)
-        assertEquals("[1, 1]", lastArgs.take(2).toString())
+    @Test fun anOlderCoreIsRefusedWithASentence() {
+        status["ctxNew"] = 8 // NL_E_VERSION
+        val error = assertThrows(NightlifeError.Version::class.java) { NightlifeCore(native) }
+        assertEquals("status 8", error.message)
     }
 
     @Test fun boundariesAreAskedOfTheCore() {
         val core = NightlifeCore(native)
         core.markSaved(1)
         assertTrue("docMarkSaved" in calls)
-        core.boundary(1, para = 2, byteOffset = 3, word = true, forward = false)
-        // ctx, doc, para, offset, kind = word, dir = previous
-        assertEquals("[9, 1, 2, 3, 2, 0]", lastArgs.take(6).toString())
+        core.boundary(1, para = 2, byteOffset = 3, kind = Boundary.WORD_START, forward = false)
+        // ctx, doc, para, offset, kind = word start, dir = previous
+        assertEquals("[9, 1, 2, 3, 3, 0]", lastArgs.take(6).toString())
     }
 
     @Test fun placeholderBlocksAreRead() {

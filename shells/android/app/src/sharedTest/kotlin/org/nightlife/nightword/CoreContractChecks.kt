@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
+import org.nightlife.nightword.bridge.Boundary
 import org.nightlife.nightword.bridge.JniNative
 import org.nightlife.nightword.bridge.NightlifeCore
 import org.nightlife.nightword.bridge.NightlifeError
@@ -95,12 +96,139 @@ abstract class CoreContractChecks {
 
     @Test fun boundariesMoveByCharacterAndWordInsideAParagraph() {
         val doc = core.openDocx(Fixtures.docx(Fixtures.paragraph("né  two")))
-        assertEquals(3, core.boundary(doc, 0, 1, word = false, forward = true)) // é is two bytes
-        assertEquals(1, core.boundary(doc, 0, 3, word = false, forward = false))
-        assertEquals(3, core.boundary(doc, 0, 0, word = true, forward = true))
-        assertEquals(5, core.boundary(doc, 0, 8, word = true, forward = false))
-        assertEquals(0, core.boundary(doc, 0, 0, word = false, forward = false))
-        assertEquals(8, core.boundary(doc, 0, 8, word = true, forward = true))
+        fun at(from: Int, kind: Boundary, forward: Boolean) = core.boundary(doc, 0, from, kind, forward)
+        assertEquals(3, at(1, Boundary.GRAPHEME, true)) // é is two bytes
+        assertEquals(1, at(3, Boundary.GRAPHEME, false))
+        assertEquals(0, at(0, Boundary.GRAPHEME, false))
+        assertEquals(3, at(0, Boundary.WORD, true))
+        assertEquals(5, at(8, Boundary.WORD, false))
+        assertEquals(8, at(8, Boundary.WORD, true))
+    }
+
+    @Test fun wordStartsAndEndsSkipSpacesAndPunctuation() {
+        val doc = core.openDocx(Fixtures.docx(Fixtures.paragraph("One,  two -- three.")))
+        fun walk(from: Int, kind: Boundary, forward: Boolean) =
+            generateSequence(from) { core.boundary(doc, 0, it, kind, forward).takeIf { next -> next != it } }.toList()
+        // Past the last word the result is the paragraph's end or start.
+        assertEquals(listOf(0, 3, 9, 18, 19), walk(0, Boundary.WORD_END, forward = true))
+        assertEquals(listOf(19, 13, 6, 0), walk(19, Boundary.WORD_START, forward = false))
+        assertEquals(listOf(0, 6, 13, 19), walk(0, Boundary.WORD_START, forward = true))
+        assertEquals(listOf(19, 18, 9, 3, 0), walk(19, Boundary.WORD_END, forward = false))
+    }
+
+    /** What Ctrl+Left, Ctrl+Right, Ctrl+Backspace and Ctrl+Delete do. */
+    @Test fun movingByWordCrossesParagraphsAndDeletesWholeWords() {
+        val body = Fixtures.paragraph("alpha beta.") + Fixtures.paragraph("gamma")
+        val session = EditorSession(core, core.openDocx(Fixtures.docx(body)))
+        fun step(forward: Boolean): Pos {
+            session.moveHorizontal(forward, extend = false, word = true)
+            return session.caret
+        }
+        assertEquals(listOf(Pos(0, 5), Pos(0, 10), Pos(0, 11), Pos(1, 0), Pos(1, 5)), List(5) { step(true) })
+        assertEquals(listOf(Pos(1, 0), Pos(0, 11), Pos(0, 6), Pos(0, 0)), List(4) { step(false) })
+
+        session.deleteForward(word = true)
+        assertEquals(" beta.\ngamma", session.index.text)
+        session.select(Pos(0, 6))
+        session.backspace(word = true)
+        assertEquals(" \ngamma", session.index.text)
+
+        // A double tap still takes the word under it.
+        session.selectWordAt(Pos(1, 2))
+        assertEquals(Pos(1, 0) to Pos(1, 5), session.start to session.end)
+    }
+
+    /**
+     * NL_E_UNSUPPORTED from an edit: the user gets a sentence and the document is as it was. The
+     * refusal is injected here so that both cores can be asked; see the next test for a real one.
+     */
+    @Test fun aRefusedEditChangesNothingAndTheDocumentStaysUsable() {
+        var refuse = false
+        val spy = object : NlNative by JniNative {
+            override fun txnInsertText(ctx: Long, txn: Long, para: Long, offset: Long, text: ByteArray): Int =
+                if (refuse) 5 else JniNative.txnInsertText(ctx, txn, para, offset, text)
+
+            override fun txnDeleteText(ctx: Long, txn: Long, para: Long, offset: Long, length: Long): Int =
+                if (refuse) 5 else JniNative.txnDeleteText(ctx, txn, para, offset, length)
+
+            override fun txnSetFormat(ctx: Long, txn: Long, para: Long, offset: Long, length: Long, mask: Int, values: Int): Int =
+                if (refuse) 5 else JniNative.txnSetFormat(ctx, txn, para, offset, length, mask, values)
+        }
+        NightlifeCore(spy).use { spied ->
+            val session = EditorSession(spied, spied.openDocx(Fixtures.docx(Fixtures.paragraph("keep"))))
+            fun assertRefused(edit: () -> Unit) {
+                val text = session.index.text
+                val selection = session.anchor to session.caret
+                val saved = Fixtures.documentXml(spied.saveDocx(session.doc))
+                refuse = true
+                val error = assertThrows(NightlifeError.Unsupported::class.java) { edit() }
+                refuse = false
+                assertTrue(error.message!!.isNotEmpty())
+                assertEquals(text, session.index.text)
+                assertEquals(selection, session.anchor to session.caret)
+                assertEquals(saved, Fixtures.documentXml(spied.saveDocx(session.doc)))
+            }
+
+            session.select(Pos(0, 4))
+            assertRefused { session.insert("!") }
+            assertRefused { session.backspace() }
+            session.select(Pos(0, 0), Pos(0, 4))
+            assertRefused { session.toggle(1) }
+            assertRefused { session.insert("gone") }
+
+            // A composed word: the refused update must not take the earlier one with it.
+            session.select(Pos(0, 4))
+            session.setComposing(" mo")
+            val composing = session.composingRange
+            assertRefused { session.setComposing(" more") }
+            assertEquals("keep mo", session.index.text)
+            assertEquals(composing, session.composingRange)
+            session.setComposing(" mine")
+            session.finishComposing()
+            assertEquals("keep mine", session.index.text)
+            assertTrue(session.undo())
+            assertEquals("The word is still one undo step", "keep", session.index.text)
+        }
+    }
+
+    @Test fun anEditTooBigForTheCoreIsRefusedInASentenceAndChangesNothing() {
+        assumeTrue("The test double has no limits", !fakeCore)
+        val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep"))))
+        session.select(Pos(0, 4))
+        session.setComposing(" me")
+        val error = assertThrows(NightlifeError.Unsupported::class.java) { session.setComposing("x".repeat(4 shl 20)) }
+        // The core's own sentence, not the status text, which speaks of an unsupported kind of document.
+        assertNotEquals("This kind of document is not supported.", error.message)
+        println("Refused edit: ${error.message}")
+        assertEquals("keep me", session.index.text)
+        session.finishComposing()
+        session.insert("!")
+        assertEquals("keep me!", session.index.text)
+    }
+
+    /** Bold must judge the whole selection, fetching it a few pages at a time. */
+    @Test fun aToggleOverManyPagesLooksAtAllOfThem() {
+        val asked = ArrayList<Long>()
+        val spy = object : NlNative by JniNative {
+            override fun docLayoutRange(ctx: Long, doc: Long, width: Int, yFrom: Long, yTo: Long, out: LongArray): Int {
+                asked += yTo - yFrom
+                return JniNative.docLayoutRange(ctx, doc, width, yFrom, yTo, out)
+            }
+        }
+        NightlifeCore(spy).use { spied ->
+            val bold = "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>bold</w:t></w:r></w:p>"
+            val body = bold.repeat(150) + Fixtures.paragraph("plain") + Fixtures.paragraph("") + bold.repeat(150)
+            val session = EditorSession(spied, spied.openDocx(Fixtures.docx(body)))
+            val pageHeight = session.geometry.list.pageHeight
+            asked.clear()
+            session.selectAll()
+            session.toggle(1)
+            val boldRuns = { Regex("<w:b\\s*/>").findAll(Fixtures.documentXml(spied.saveDocx(session.doc))).count() }
+            assertEquals("One plain run in the middle, so bold goes on", 301, boldRuns())
+            assertTrue("A range of ${asked.max()}", asked.max() <= maxOf(2L * pageHeight, 1_600_000L))
+            session.toggle(1)
+            assertEquals("All bold, so it comes off", 0, boldRuns())
+        }
     }
 
     @Test fun anEditAfterSavingStaysDirtyWhenTheSaveIsMarked() {
@@ -146,11 +274,6 @@ abstract class CoreContractChecks {
     @Test fun theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping() {
         val asked = ArrayList<Int>()
         val spy = object : NlNative by JniNative {
-            override fun docLayout(ctx: Long, doc: Long, width: Int, out: LongArray): Int {
-                asked += width
-                return JniNative.docLayout(ctx, doc, width, out)
-            }
-
             override fun docLayoutRange(ctx: Long, doc: Long, width: Int, yFrom: Long, yTo: Long, out: LongArray): Int {
                 asked += width
                 return JniNative.docLayoutRange(ctx, doc, width, yFrom, yTo, out)
@@ -265,21 +388,14 @@ abstract class CoreContractChecks {
     }
 
     @Test fun rangeLayoutFetchesTheViewportAndFollowsTheCaret() {
-        var full = 0
         var ranged = 0
         val spy = object : NlNative by JniNative {
-            override fun docLayout(ctx: Long, doc: Long, width: Int, out: LongArray): Int {
-                full++
-                return JniNative.docLayout(ctx, doc, width, out)
-            }
-
             override fun docLayoutRange(ctx: Long, doc: Long, width: Int, yFrom: Long, yTo: Long, out: LongArray): Int {
                 ranged++
                 return JniNative.docLayoutRange(ctx, doc, width, yFrom, yTo, out)
             }
         }
         NightlifeCore(spy).use { spied ->
-            assertTrue(spied.hasLayoutRange)
             val body = (0 until 300).joinToString("") { Fixtures.paragraph("line $it") }
             val session = EditorSession(spied, spied.openDocx(Fixtures.docx(body)))
             fun paragraphsHeld() = session.geometry.list.lines.map { it.para }
@@ -308,7 +424,6 @@ abstract class CoreContractChecks {
             session.toggle(1)
             assertEquals(300, boldRuns())
 
-            assertEquals(0, full)
             assertTrue(ranged > 0)
         }
     }

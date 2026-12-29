@@ -125,7 +125,10 @@ class Geometry(val list: DisplayList) {
     }
 
     /** Format bits shared by every character of [from, to), or of the character before a caret. */
-    fun formatOf(from: Pos, to: Pos): Int {
+    fun formatOf(from: Pos, to: Pos): Int = sharedFormat(from, to) ?: 0
+
+    /** As [formatOf], but null if none of the lines held has such a character. */
+    fun sharedFormat(from: Pos, to: Pos): Int? {
         var shared = 7
         var seen = false
         for (line in list.lines) {
@@ -133,7 +136,8 @@ class Geometry(val list: DisplayList) {
                 val runFrom = Pos(line.para, run.byteStart)
                 val runTo = Pos(line.para, run.byteEnd)
                 val hit = if (from < to) {
-                    runTo > from && runFrom < to
+                    // An empty paragraph's run holds no character, so it has no say.
+                    run.byteEnd > run.byteStart && runTo > from && runFrom < to
                 } else {
                     line.para == from.para &&
                         (from.byte > run.byteStart && from.byte <= run.byteEnd || from.byte == 0 && run.byteStart == 0)
@@ -144,6 +148,6 @@ class Geometry(val list: DisplayList) {
                 }
             }
         }
-        return if (seen) shared else 0
+        return if (seen) shared else null
     }
 }

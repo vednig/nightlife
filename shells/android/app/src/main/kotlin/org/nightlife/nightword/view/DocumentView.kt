@@ -136,6 +136,8 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         defaultFocusHighlightEnabled = false
     }
 
+    fun restartInput() = inputManager.restartInput(this)
+
     /** Runs a bridge-touching action and reports failures instead of crashing. */
     fun guard(block: () -> Unit): Boolean = try {
         block()

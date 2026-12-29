@@ -9,6 +9,7 @@
  * runs, b/i/u, tab); saving writes a three-part package and drops everything else; layout is
  * greedy wrapping with ASCII advances; there is one "unsupported" rule (tables).
  */
+#include <ctype.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -185,11 +186,11 @@ static uint64_t buf_new(uint64_t ctx, Str s) {
 
 /* ---------- context and buffers ---------- */
 
-uint32_t nl_abi_version(void) { trap_code = 0; return 0x00010002; }
+uint32_t nl_abi_version(void) { trap_code = 0; return 0x00010003; }
 
 int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) {
     trap_code = 0;
-    if (major != 1 || minor > 2) return NL_E_VERSION;
+    if (major != 1 || minor > 3) return NL_E_VERSION;
     Ctx *c = calloc(1, sizeof *c);
     c->thread = pthread_self();
     *out = handle_new(H_CTX, 0, c);
@@ -538,7 +539,16 @@ int32_t nl_doc_mark_saved(uint64_t ctx, uint64_t doc) {
     return NL_OK;
 }
 
-/* Crude on purpose: a "grapheme" is one code point and a "word" is a run of spaces or of non-spaces. */
+/* For WORD_START and WORD_END a letter or digit is an ASCII one or any non-ASCII byte. */
+static int word_byte(uint8_t b) { return b >= 0x80 || isalnum(b); }
+
+static int word_edge(const Para *p, size_t at, uint32_t kind) {
+    int before = at > 0 && word_byte((uint8_t)p->text[at - 1]);
+    int after = at < p->n && word_byte((uint8_t)p->text[at]);
+    return kind == NL_BOUNDARY_WORD_START ? after && !before : before && !after;
+}
+
+/* Crude on purpose: a "grapheme" is one code point and a WORD is a run of spaces or of non-spaces. */
 int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t off, uint32_t kind, uint32_t dir, uint64_t *out) {
     CTX(c);
     DOC(d);
@@ -546,6 +556,16 @@ int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t off,
     if (para >= d->model.n || off > d->model.p[para].n) return fail(c, NL_E_RANGE, "Position out of range");
     const Para *p = &d->model.p[para];
     size_t at = off;
+    if (kind == NL_BOUNDARY_WORD_START || kind == NL_BOUNDARY_WORD_END) {
+        if (dir == NL_DIR_NEXT) {
+            do at++; while (at < p->n && !word_edge(p, at, kind));
+            if (at > p->n) at = p->n;
+        } else if (at > 0) {
+            do at--; while (at > 0 && !word_edge(p, at, kind));
+        }
+        *out = at;
+        return NL_OK;
+    }
     for (;;) {
         if (dir == NL_DIR_NEXT) {
             if (at >= p->n) break;

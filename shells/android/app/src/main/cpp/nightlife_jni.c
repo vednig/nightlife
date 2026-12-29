@@ -8,6 +8,10 @@
 
 #include "nightlife.h"
 
+#if NL_ABI_MAJOR != 1 || NL_ABI_MINOR < 3
+#error "The shell needs the nightlife.h of contract 1.3 or later"
+#endif
+
 JNIEXPORT jint JNICALL
 Java_org_nightlife_nightword_bridge_JniNative_ctxNew(JNIEnv *env, jobject self, jint major, jint minor, jlongArray out)
 {
@@ -214,16 +218,6 @@ Java_org_nightlife_nightword_bridge_JniNative_docRedo(JNIEnv *env, jobject self,
 }
 
 JNIEXPORT jint JNICALL
-Java_org_nightlife_nightword_bridge_JniNative_docLayout(JNIEnv *env, jobject self, jlong ctx, jlong doc, jint width, jlongArray out)
-{
-    uint64_t out_v = 0;
-    int32_t status = nl_doc_layout((uint64_t)ctx, (uint64_t)doc, (uint32_t)width, &out_v);
-    jlong out_j = (jlong)out_v;
-    (*env)->SetLongArrayRegion(env, out, 0, 1, &out_j);
-    return status;
-}
-
-JNIEXPORT jint JNICALL
 Java_org_nightlife_nightword_bridge_JniNative_commandList(JNIEnv *env, jobject self, jlong ctx, jlongArray out)
 {
     uint64_t out_v = 0;
@@ -282,37 +276,22 @@ Java_org_nightlife_nightword_bridge_JniNative_docBoundary(JNIEnv *env, jobject s
 }
 
 JNIEXPORT jint JNICALL
-Java_org_nightlife_nightword_bridge_JniNative_headerAbiMinor(JNIEnv *env, jobject self)
-{
-    return NL_ABI_MINOR;
-}
-
-/* Contract 1.2. Against an older header this is a refusal, and NightlifeCore never calls it. */
-JNIEXPORT jint JNICALL
 Java_org_nightlife_nightword_bridge_JniNative_docLayoutRange(JNIEnv *env, jobject self, jlong ctx, jlong doc, jint width,
                                                              jlong y_from, jlong y_to, jlongArray out)
 {
-#if NL_ABI_MINOR >= 2
     uint64_t out_v = 0;
     int32_t status = nl_doc_layout_range((uint64_t)ctx, (uint64_t)doc, (uint32_t)width, (uint64_t)y_from,
                                          (uint64_t)y_to, &out_v);
     jlong out_j = (jlong)out_v;
     (*env)->SetLongArrayRegion(env, out, 0, 1, &out_j);
     return status;
-#else
-    return NL_E_UNSUPPORTED;
-#endif
 }
 
 /* The header's own English sentence for a status; used where nl_ctx_last_error has nothing for the user. */
 JNIEXPORT jbyteArray JNICALL
 Java_org_nightlife_nightword_bridge_JniNative_statusText(JNIEnv *env, jobject self, jint status)
 {
-#if NL_ABI_MINOR >= 2
     const char *text = nl_status_text((int32_t)status);
-#else
-    const char *text = "";
-#endif
     jsize n = (jsize)strlen(text);
     jbyteArray out = (*env)->NewByteArray(env, n);
     if (out != NULL) (*env)->SetByteArrayRegion(env, out, 0, n, (const jbyte *)text);
