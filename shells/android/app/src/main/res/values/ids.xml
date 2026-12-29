@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="a11y_bold" type="id" />
+    <item name="a11y_italic" type="id" />
+    <item name="a11y_underline" type="id" />
+    <item name="a11y_undo" type="id" />
+    <item name="a11y_redo" type="id" />
+    <item name="a11y_select_all" type="id" />
+    <item name="document_view" type="id" />
+</resources>

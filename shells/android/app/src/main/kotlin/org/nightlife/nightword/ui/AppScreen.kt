@@ -1,0 +1,423 @@
+package org.nightlife.nightword.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import org.nightlife.nightword.BuildConfig
+import org.nightlife.nightword.EditorViewModel
+import org.nightlife.nightword.R
+import org.nightlife.nightword.commands.CommandRegistry
+import org.nightlife.nightword.files.DocumentIo
+import org.nightlife.nightword.view.DocumentView
+import org.nightlife.nightword.view.PageColors
+
+private const val TABLET_WIDTH_DP = 600
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) {
+    val tablet = LocalConfiguration.current.screenWidthDp >= TABLET_WIDTH_DP
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val view = remember { DocumentView(context).apply { onError = vm::showError } }
+    val snackbar = remember { SnackbarHostState() }
+
+    FilePickers(vm)
+    BackHandler(enabled = vm.dirty) { vm.unlessDirty(onClose) }
+
+    val notice = vm.notice?.let { stringResource(it) }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            vm.notice = null
+            snackbar.showSnackbar(notice)
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            TopAppBar(
+                title = { DocumentTitle(vm) },
+                actions = {
+                    if (tablet) QuickAccess(vm)
+                    CommandButton(
+                        R.drawable.ic_fluent_save_20_regular, stringResource(R.string.file_save),
+                        vm.commands.shortcut(CommandRegistry.SAVE), "save",
+                    ) { vm.requestSave() }
+                    if (!tablet) {
+                        TextButton(onClick = { sheetOpen = true }, modifier = Modifier.focusRing().testTag("file")) {
+                            Text(stringResource(R.string.tab_file))
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (!tablet) CommandBar(vm)
+        },
+        contentWindowInsets = WindowInsets.navigationBars,
+    ) { insets ->
+        Column(Modifier.fillMaxSize().padding(insets).imePadding()) {
+            if (BuildConfig.USING_FAKE_CORE) FakeCoreBanner()
+            if (tablet) Ribbon(vm) { sheetOpen = true }
+            FidelityBanner(vm) { sheetOpen = true }
+            AndroidView(
+                factory = { view },
+                modifier = Modifier.fillMaxWidth().weight(1f).testTag("document"),
+                update = {
+                    it.colors = pageColors
+                    it.session = vm.session
+                },
+            )
+        }
+    }
+
+    if (sheetOpen) {
+        FileSheet(vm) {
+            sheetOpen = false
+            view.requestFocus()
+        }
+    }
+    Dialogs(vm)
+}
+
+@Composable
+private fun FilePickers(vm: EditorViewModel) {
+    var pendingCreate by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.open(uri)
+    }
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(DocumentIo.DOCX_MIME)) { uri ->
+        val then = pendingCreate
+        pendingCreate = null
+        if (uri != null) vm.write(uri, then ?: {})
+    }
+    val picker = vm.picker
+    LaunchedEffect(picker) {
+        if (picker == null) return@LaunchedEffect
+        vm.picker = null
+        when (picker) {
+            // Some providers report DOCX as a generic type, so those are offered too.
+            EditorViewModel.Picker.Open -> open.launch(arrayOf(DocumentIo.DOCX_MIME, "application/octet-stream"))
+            is EditorViewModel.Picker.Create -> {
+                pendingCreate = picker.then
+                create.launch(picker.suggestedName)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocumentTitle(vm: EditorViewModel) {
+    val name = vm.fileName ?: stringResource(R.string.untitled)
+    val dirty = vm.dirty
+    val unsaved = stringResource(R.string.unsaved_marker)
+    Text(
+        text = if (dirty) "• $name" else name,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.testTag("title").semantics {
+            heading()
+            if (dirty) contentDescription = "$name, $unsaved"
+        },
+    )
+}
+
+@Composable
+private fun QuickAccess(vm: EditorViewModel) {
+    CommandButton(
+        R.drawable.ic_fluent_arrow_undo_20_regular, stringResource(R.string.undo),
+        vm.commands.shortcut(CommandRegistry.UNDO), "undo",
+    ) { vm.guard { vm.session?.undo() } }
+    CommandButton(
+        R.drawable.ic_fluent_arrow_redo_20_regular, stringResource(R.string.redo),
+        vm.commands.shortcut(CommandRegistry.REDO), "redo",
+    ) { vm.guard { vm.session?.redo() } }
+}
+
+@Composable
+private fun FontGroup(vm: EditorViewModel) {
+    vm.tick // Toggle state follows the selection.
+    val format = vm.session?.format ?: 0
+    FormatToggle(
+        R.drawable.ic_fluent_text_bold_20_regular, R.drawable.ic_fluent_text_bold_20_filled,
+        stringResource(R.string.bold), vm.commands.shortcut(CommandRegistry.BOLD), "bold", format and 1 != 0,
+    ) { vm.guard { vm.session?.toggle(1) } }
+    FormatToggle(
+        R.drawable.ic_fluent_text_italic_20_regular, R.drawable.ic_fluent_text_italic_20_filled,
+        stringResource(R.string.italic), vm.commands.shortcut(CommandRegistry.ITALIC), "italic", format and 2 != 0,
+    ) { vm.guard { vm.session?.toggle(2) } }
+    FormatToggle(
+        R.drawable.ic_fluent_text_underline_20_regular, R.drawable.ic_fluent_text_underline_20_filled,
+        stringResource(R.string.underline), vm.commands.shortcut(CommandRegistry.UNDERLINE), "underline", format and 4 != 0,
+    ) { vm.guard { vm.session?.toggle(4) } }
+}
+
+/** Tablet ribbon: a tab strip over one row of labelled groups. */
+@Composable
+private fun Ribbon(vm: EditorViewModel, onFile: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onFile, modifier = Modifier.focusRing().testTag("file")) {
+                    Text(stringResource(R.string.tab_file))
+                }
+                // Home is the only other tab in this phase, so it is always the selected one.
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    TextButton(onClick = {}, modifier = Modifier.focusRing().testTag("home").semantics { role = Role.Tab }) {
+                        Text(stringResource(R.string.tab_home))
+                    }
+                    Surface(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp, 3.dp)) {}
+                }
+            }
+            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row { FontGroup(vm) }
+                    Text(stringResource(R.string.group_font), style = MaterialTheme.typography.labelSmall)
+                }
+                VerticalDivider(Modifier.padding(horizontal = 8.dp).height(48.dp))
+            }
+        }
+    }
+}
+
+/** Phone command bar. */
+@Composable
+private fun CommandBar(vm: EditorViewModel) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FontGroup(vm)
+            VerticalDivider(Modifier.height(24.dp))
+            QuickAccess(vm)
+        }
+    }
+}
+
+@Composable
+private fun FakeCoreBanner() {
+    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.fake_core_banner),
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** Non-modal notice for constructs the core cannot fully represent. */
+@Composable
+private fun FidelityBanner(vm: EditorViewModel, onDetails: () -> Unit) {
+    val report = vm.report
+    if (report.unsupported.isEmpty() && !report.contentLoss || vm.bannerDismissed) return
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().testTag("banner")) {
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_fluent_warning_20_regular), contentDescription = null)
+            Text(
+                stringResource(if (report.contentLoss) R.string.fidelity_banner_loss else R.string.fidelity_banner),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            )
+            TextButton(onClick = onDetails, modifier = Modifier.focusRing().testTag("details")) {
+                Text(stringResource(R.string.details))
+            }
+            CommandButton(R.drawable.ic_fluent_dismiss_20_regular, stringResource(R.string.dismiss), null, "dismiss") {
+                vm.bannerDismissed = true
+            }
+        }
+    }
+}
+
+/** Backstage-lite: New, Open, Save, Save As and Info. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FileSheet(vm: EditorViewModel, onDismiss: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var info by rememberSaveable { mutableStateOf(!vm.bannerDismissed && vm.report.unsupported.isNotEmpty()) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            fun run(action: () -> Unit): () -> Unit = {
+                onDismiss()
+                action()
+            }
+            SheetItem(R.drawable.ic_fluent_document_add_20_regular, stringResource(R.string.file_new),
+                vm.commands.shortcut(CommandRegistry.NEW), "new", run { vm.requestNew() })
+            SheetItem(R.drawable.ic_fluent_folder_open_20_regular, stringResource(R.string.file_open),
+                vm.commands.shortcut(CommandRegistry.OPEN), "open", run { vm.requestOpen() })
+            SheetItem(R.drawable.ic_fluent_save_20_regular, stringResource(R.string.file_save),
+                vm.commands.shortcut(CommandRegistry.SAVE), "sheet_save", run { vm.requestSave() })
+            SheetItem(R.drawable.ic_fluent_save_edit_20_regular, stringResource(R.string.file_save_as),
+                vm.commands.shortcut(CommandRegistry.SAVE_AS), "save_as", run { vm.requestSaveAs() })
+            SheetItem(R.drawable.ic_fluent_info_20_regular, stringResource(R.string.file_info), null, "info") {
+                info = !info
+            }
+            if (info) InfoPanel(vm)
+        }
+    }
+}
+
+@Composable
+private fun SheetItem(icon: Int, label: String, shortcut: String?, tag: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth().focusRing().testTag(tag)) {
+        ListItem(
+            headlineContent = { Text(label) },
+            leadingContent = { Icon(painterResource(icon), contentDescription = null) },
+            trailingContent = shortcut?.let { { Text(it, style = MaterialTheme.typography.labelMedium) } },
+            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+        )
+    }
+}
+
+@Composable
+private fun InfoPanel(vm: EditorViewModel) {
+    Column(Modifier.padding(horizontal = 28.dp).testTag("info_panel")) {
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        val core = vm.core
+        InfoRow(stringResource(R.string.info_name), vm.fileName ?: stringResource(R.string.untitled))
+        InfoRow(stringResource(R.string.info_paragraphs), (vm.session?.index?.paragraphs?.size ?: 0).toString())
+        if (core != null) {
+            val engine = if (BuildConfig.USING_FAKE_CORE) R.string.info_engine_fake else R.string.info_engine_real
+            InfoRow(stringResource(R.string.info_engine), stringResource(engine, core.abiMajor, core.abiMinor))
+        }
+        Text(
+            stringResource(R.string.info_fidelity),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 12.dp).semantics { heading() },
+        )
+        if (vm.report.unsupported.isEmpty()) {
+            Text(stringResource(R.string.fidelity_none), style = MaterialTheme.typography.bodySmall)
+        }
+        for (item in vm.report.unsupported) {
+            Text(
+                stringResource(R.string.fidelity_item, item.construct, item.count, item.handling, item.location),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(2f))
+    }
+}
+
+@Composable
+private fun Dialogs(vm: EditorViewModel) {
+    when (val dialog = vm.dialog) {
+        null -> Unit
+        is EditorViewModel.Dialog.Error -> AlertDialog(
+            onDismissRequest = { vm.dialog = null },
+            title = { Text(stringResource(R.string.error_title)) },
+            text = { Text(dialog.message) },
+            confirmButton = { DialogButton(R.string.ok, "ok") { vm.dialog = null } },
+        )
+        is EditorViewModel.Dialog.Dirty -> AlertDialog(
+            onDismissRequest = { vm.dialog = null },
+            title = { Text(stringResource(R.string.dirty_title)) },
+            text = {
+                Text(stringResource(R.string.dirty_message, vm.fileName ?: stringResource(R.string.untitled)))
+            },
+            confirmButton = {
+                DialogButton(R.string.save, "dirty_save") {
+                    vm.dialog = null
+                    vm.requestSave(dialog.then)
+                }
+            },
+            dismissButton = {
+                Row {
+                    DialogButton(R.string.discard, "discard") {
+                        vm.dialog = null
+                        dialog.then()
+                    }
+                    DialogButton(R.string.cancel, "cancel") { vm.dialog = null }
+                }
+            },
+        )
+        is EditorViewModel.Dialog.Loss -> AlertDialog(
+            onDismissRequest = { vm.dialog = null },
+            title = { Text(stringResource(R.string.loss_title)) },
+            text = { Text(stringResource(R.string.loss_message)) },
+            confirmButton = {
+                DialogButton(R.string.save_copy, "save_copy") {
+                    vm.dialog = null
+                    vm.requestSaveAs(dialog.then)
+                }
+            },
+            dismissButton = {
+                Row {
+                    DialogButton(R.string.save_anyway, "save_anyway") {
+                        vm.dialog = null
+                        vm.acceptLossAndSave(dialog.then)
+                    }
+                    DialogButton(R.string.cancel, "cancel") { vm.dialog = null }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DialogButton(label: Int, tag: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.focusRing().testTag(tag)) { Text(stringResource(label)) }
+}

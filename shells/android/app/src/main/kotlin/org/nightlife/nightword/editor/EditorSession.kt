@@ -1,0 +1,383 @@
+package org.nightlife.nightword.editor
+
+import org.nightlife.nightword.bridge.NightlifeCore
+
+/**
+ * View state for one open document: selection, pending typing format, IME composition, and a cache
+ * of what the core last reported. Every change to the document is a bridge transaction.
+ */
+class EditorSession(private val core: NightlifeCore, val doc: Long) {
+    fun interface Listener {
+        fun onEditorChanged(textChanged: Boolean)
+    }
+
+    private val listeners = ArrayList<Listener>()
+
+    var index = TextIndex(emptyList())
+        private set
+    var geometry = Geometry(DisplayList.EMPTY)
+        private set
+    var anchor = Pos.START
+        private set
+    var caret = Pos.START
+        private set
+
+    /** Bumped on every change to the document itself. */
+    var revision = 0L
+        private set
+
+    private var layoutWidth = 612_000
+    private var pendingMask = 0
+    private var pendingValues = 0
+    private var goalX: Int? = null
+    private var composition: Composition? = null
+    private var batch = 0
+    private var batchedChange = false
+    private var batchedText = false
+
+    /** [from]..[to] is the range the composition replaces in the document as it was before it began. */
+    private class Composition(val from: Pos, val to: Pos) {
+        var end = to
+        var applied = false
+    }
+
+    init {
+        reload()
+    }
+
+    val start: Pos get() = minOf(anchor, caret)
+    val end: Pos get() = maxOf(anchor, caret)
+    val hasSelection: Boolean get() = anchor != caret
+    val selectionStart: Int get() = index.toFlat(start)
+    val selectionEnd: Int get() = index.toFlat(end)
+
+    /** Flat offsets of the composing region, or null. */
+    val composingRange: Pair<Int, Int>?
+        get() = composition?.let { index.toFlat(it.from) to index.toFlat(it.end) }
+
+    /** Format bits to show as "on" for the current selection or caret. */
+    val format: Int
+        get() {
+            val f = geometry.formatOf(start, end)
+            return (f and pendingMask.inv()) or pendingValues
+        }
+
+    fun addListener(listener: Listener) {
+        listeners += listener
+    }
+
+    fun removeListener(listener: Listener) {
+        listeners -= listener
+    }
+
+    fun beginBatch() {
+        batch++
+    }
+
+    fun endBatch() {
+        if (batch > 0 && --batch == 0 && batchedChange) {
+            val text = batchedText
+            batchedChange = false
+            batchedText = false
+            changed(text)
+        }
+    }
+
+    fun setLayoutWidth(milliPt: Int) {
+        if (milliPt == layoutWidth) return
+        layoutWidth = milliPt
+        goalX = null
+        relayout()
+        changed(false)
+    }
+
+    fun select(anchor: Pos, caret: Pos = anchor) {
+        finishComposing()
+        moveTo(index.clamp(anchor), index.clamp(caret))
+        changed(false)
+    }
+
+    fun selectFlat(from: Int, to: Int) = select(index.toPos(from), index.toPos(to))
+
+    fun selectAll() = select(Pos.START, index.end)
+
+    fun selectWordAt(pos: Pos) {
+        val (a, b) = index.wordAt(pos)
+        select(a, b)
+    }
+
+    // ---- caret movement ----
+
+    fun moveHorizontal(forward: Boolean, extend: Boolean, word: Boolean = false) {
+        val target = when {
+            !extend && hasSelection -> if (forward) end else start
+            word -> if (forward) index.nextWord(caret) else index.previousWord(caret)
+            else -> if (forward) index.next(caret) else index.previous(caret)
+        }
+        select(if (extend) anchor else target, target)
+    }
+
+    fun moveVertical(lines: Int, extend: Boolean) {
+        val x = goalX ?: geometry.caret(caret).x
+        val step = if (lines > 0) 1 else -1
+        var target = caret
+        repeat(kotlin.math.abs(lines)) {
+            target = geometry.vertical(target, step, x) ?: if (step > 0) index.end else Pos.START
+        }
+        select(if (extend) anchor else target, target)
+        goalX = x
+    }
+
+    fun moveLineEdge(toEnd: Boolean, extend: Boolean) {
+        val target = if (toEnd) geometry.lineEnd(caret) else geometry.lineStart(caret)
+        select(if (extend) anchor else target, target)
+    }
+
+    fun moveDocumentEdge(toEnd: Boolean, extend: Boolean) {
+        val target = if (toEnd) index.end else Pos.START
+        select(if (extend) anchor else target, target)
+    }
+
+    // ---- editing ----
+
+    /** Replaces the selection with [text]; '\n' splits paragraphs. */
+    fun insert(text: String) {
+        finishComposing()
+        if (text.isEmpty() && !hasSelection) return
+        val from = start
+        val to = end
+        val after = replace(from, to, text)
+        moveTo(after, after, keepPending = true)
+        changed(true)
+    }
+
+    fun backspace(word: Boolean = false) {
+        finishComposing()
+        if (hasSelection) return insert("")
+        val from = if (word) index.previousWord(caret) else index.previous(caret)
+        delete(from, caret)
+    }
+
+    fun deleteForward(word: Boolean = false) {
+        finishComposing()
+        if (hasSelection) return insert("")
+        val to = if (word) index.nextWord(caret) else index.next(caret)
+        delete(caret, to)
+    }
+
+    /** IME delete: [before]/[after] are UTF-16 units around the selection, which is kept. */
+    fun deleteAround(before: Int, after: Int) {
+        finishComposing()
+        val selFrom = selectionStart
+        val selTo = selectionEnd
+        val from = index.toPos(selFrom - before.coerceAtLeast(0))
+        val to = index.toPos((selTo.toLong() + after.coerceAtLeast(0)).coerceAtMost(index.text.length.toLong()).toInt())
+        val head = start
+        val tail = end
+        if (from == head && to == tail) return
+        val beforeBytes = index.byteDistance(from, head)
+        val selectionBytes = index.byteDistance(head, tail)
+        val afterBytes = index.byteDistance(tail, to)
+        core.transaction(doc) {
+            if (afterBytes > 0) delete(tail.para, tail.byte, afterBytes)
+            if (beforeBytes > 0) delete(from.para, from.byte, beforeBytes)
+        }
+        mutated()
+        val newStart = from
+        val newEnd = advance(from, selectionBytes)
+        moveTo(newStart, newEnd)
+        changed(true)
+    }
+
+    fun toggle(bit: Int) {
+        finishComposing()
+        val value = if (format and bit != 0) 0 else bit
+        if (!hasSelection) {
+            pendingMask = pendingMask or bit
+            pendingValues = (pendingValues and bit.inv()) or value
+            changed(false)
+            return
+        }
+        val from = start
+        val to = end
+        core.transaction(doc) { formatRange(from, to, bit, value) }
+        mutated()
+        changed(false)
+    }
+
+    fun undo(): Boolean = history { core.undo(doc) }
+
+    fun redo(): Boolean = history { core.redo(doc) }
+
+    // ---- IME composition ----
+    // The composing text lives in the document so that it is laid out by the core. Each update
+    // undoes the previous step and applies a new one, so a composed word is one undo step.
+
+    fun setComposing(text: String) {
+        val c = composition ?: Composition(start, end)
+        if (c.applied) {
+            core.undo(doc)
+            c.applied = false
+            c.end = c.to
+            mutated()
+        }
+        composition = c
+        if (text.isEmpty() && c.from == c.to) {
+            c.end = c.from
+            moveTo(c.from, c.from, keepPending = true)
+        } else {
+            val after = replace(c.from, c.to, text)
+            c.applied = true
+            c.end = after
+            moveTo(after, after, keepPending = true)
+        }
+        changed(true)
+    }
+
+    fun setComposingRegion(from: Int, to: Int) {
+        finishComposing()
+        val a = index.toPos(minOf(from, to))
+        val b = index.toPos(maxOf(from, to))
+        if (a != b) composition = Composition(a, b)
+        changed(false)
+    }
+
+    fun finishComposing() {
+        if (composition == null) return
+        composition = null
+        changed(false)
+    }
+
+    /** IME commit: replaces the composing text if there is one, else the selection. */
+    fun commit(text: String) {
+        if (composition != null) {
+            setComposing(text)
+            finishComposing()
+        } else {
+            insert(text)
+        }
+    }
+
+    // ---- internals ----
+
+    private fun replace(from: Pos, to: Pos, text: String): Pos {
+        val clean = text.replace("\r\n", "\n").replace('\r', '\n')
+        val removed = index.byteDistance(from, to)
+        val after = advanceOver(from, clean)
+        core.transaction(doc) {
+            if (removed > 0) delete(from.para, from.byte, removed)
+            if (clean.isNotEmpty()) {
+                insert(from.para, from.byte, clean)
+                if (pendingMask != 0) formatInserted(from, clean)
+            }
+        }
+        mutated()
+        return after
+    }
+
+    private fun advanceOver(from: Pos, text: String): Pos {
+        val parts = text.split('\n')
+        return if (parts.size == 1) {
+            Pos(from.para, from.byte + utf8Length(text))
+        } else {
+            Pos(from.para + parts.size - 1, utf8Length(parts.last()))
+        }
+    }
+
+    private fun NightlifeCore.Transaction.formatInserted(from: Pos, text: String) {
+        text.split('\n').forEachIndexed { i, part ->
+            val length = utf8Length(part)
+            if (length > 0) setFormat(from.para + i, if (i == 0) from.byte else 0, length, pendingMask, pendingValues)
+        }
+    }
+
+    private fun NightlifeCore.Transaction.formatRange(from: Pos, to: Pos, mask: Int, values: Int) {
+        for (para in from.para..to.para) {
+            val a = if (para == from.para) from.byte else 0
+            val b = if (para == to.para) to.byte else index.byteLength(para)
+            if (b > a) setFormat(para, a, b - a, mask, values)
+        }
+    }
+
+    private fun delete(from: Pos, to: Pos) {
+        if (from >= to) return
+        val length = index.byteDistance(from, to)
+        core.transaction(doc) { delete(from.para, from.byte, length) }
+        mutated()
+        moveTo(from, from)
+        changed(true)
+    }
+
+    /** Position [bytes] after [from] in the reloaded text, counting paragraph breaks as one. */
+    private fun advance(from: Pos, bytes: Int): Pos {
+        var para = from.para
+        var at = from.byte
+        var left = bytes
+        while (para < index.paragraphs.lastIndex && at + left > index.byteLength(para)) {
+            left -= index.byteLength(para) - at + 1
+            para++
+            at = 0
+        }
+        return index.clamp(Pos(para, at + left))
+    }
+
+    private fun history(step: () -> Boolean): Boolean {
+        finishComposing()
+        val old = index.text
+        if (!step()) return false
+        mutated()
+        val new = index.text
+        if (old == new) {
+            moveTo(index.clamp(anchor), index.clamp(caret))
+        } else {
+            // The core does not report where it changed; put the caret after the differing span.
+            var head = 0
+            while (head < old.length && head < new.length && old[head] == new[head]) head++
+            var tail = 0
+            while (tail < old.length - head && tail < new.length - head &&
+                old[old.length - 1 - tail] == new[new.length - 1 - tail]
+            ) {
+                tail++
+            }
+            val at = index.toPos(new.length - tail)
+            moveTo(at, at)
+        }
+        changed(old != new)
+        return true
+    }
+
+    private fun moveTo(newAnchor: Pos, newCaret: Pos, keepPending: Boolean = false) {
+        anchor = newAnchor
+        caret = newCaret
+        goalX = null
+        if (!keepPending) {
+            pendingMask = 0
+            pendingValues = 0
+        }
+    }
+
+    private fun mutated() {
+        revision++
+        reload()
+    }
+
+    private fun reload() {
+        index = TextIndex(core.paragraphs(doc))
+        relayout()
+        anchor = index.clamp(anchor)
+        caret = index.clamp(caret)
+    }
+
+    private fun relayout() {
+        geometry = Geometry(DisplayList.parse(core.layout(doc, layoutWidth)))
+    }
+
+    private fun changed(textChanged: Boolean) {
+        if (batch > 0) {
+            batchedChange = true
+            batchedText = batchedText || textChanged
+            return
+        }
+        listeners.toList().forEach { it.onEditorChanged(textChanged) }
+    }
+}

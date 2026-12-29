@@ -1,0 +1,240 @@
+package org.nightlife.nightword
+
+import android.app.Application
+import android.net.Uri
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.nightlife.nightword.bridge.FidelityReport
+import org.nightlife.nightword.bridge.JniNative
+import org.nightlife.nightword.bridge.NightlifeCore
+import org.nightlife.nightword.bridge.NightlifeError
+import org.nightlife.nightword.commands.CommandRegistry
+import org.nightlife.nightword.editor.EditorSession
+import org.nightlife.nightword.files.DocumentIo
+import java.io.IOException
+
+/**
+ * Owns the bridge context (bound to the main thread), the open document and the file state.
+ * It survives configuration changes, so unsaved edits do too.
+ */
+class EditorViewModel(application: Application) : AndroidViewModel(application) {
+    sealed interface Dialog {
+        class Dirty(val then: () -> Unit) : Dialog
+        class Loss(val then: () -> Unit) : Dialog
+        class Error(val message: String) : Dialog
+    }
+
+    sealed interface Picker {
+        data object Open : Picker
+        class Create(val suggestedName: String, val then: () -> Unit) : Picker
+    }
+
+    private val io = DocumentIo(application.contentResolver, application.filesDir)
+    private val writeLock = Mutex()
+
+    var core: NightlifeCore? = null
+        private set
+    var session by mutableStateOf<EditorSession?>(null)
+        private set
+    var commands = CommandRegistry.EMPTY
+        private set
+
+    /** Bumped on every editor change so Compose re-reads selection and dirty state. */
+    var tick by mutableLongStateOf(0L)
+        private set
+
+    var fileUri by mutableStateOf<Uri?>(null)
+        private set
+    var fileName by mutableStateOf<String?>(null)
+        private set
+    var report by mutableStateOf(FidelityReport.EMPTY)
+        private set
+    var bannerDismissed by mutableStateOf(false)
+    var dialog by mutableStateOf<Dialog?>(null)
+    var picker by mutableStateOf<Picker?>(null)
+    var notice by mutableStateOf<Int?>(null)
+
+    private var savedRevision = 0L
+
+    /** Set when the core has serialised (and so forgotten it was dirty) but the file was not written. */
+    private var unwritten by mutableStateOf(false)
+    private var lossAcceptedFor: Uri? = null
+    private val listener = EditorSession.Listener { tick++ }
+
+    init {
+        guard {
+            val engine = NightlifeCore(JniNative)
+            core = engine
+            commands = CommandRegistry.parse(engine.commandList())
+            commands.conflicts.forEach { Log.w(TAG, "Shortcut conflict: $it") }
+            install(engine, engine.newDocument(), null, null)
+        }
+    }
+
+    val dirty: Boolean
+        get() {
+            tick // Recompose when the document changes.
+            val s = session ?: return false
+            if (unwritten) return true
+            var result = false
+            guard { result = s.revision != savedRevision && core!!.isDirty(s.doc) }
+            return result
+        }
+
+    /** Reports an engine failure in a dialog instead of crashing. */
+    fun guard(block: () -> Unit): Boolean = try {
+        block()
+        true
+    } catch (e: NightlifeError) {
+        showError(e)
+        false
+    }
+
+    fun showError(e: Throwable) {
+        Log.w(TAG, "Operation failed", e)
+        dialog = Dialog.Error(e.message ?: e.javaClass.simpleName)
+    }
+
+    fun requestNew() = unlessDirty {
+        val engine = core ?: return@unlessDirty
+        guard { install(engine, engine.newDocument(), null, null) }
+    }
+
+    fun requestOpen() = unlessDirty { picker = Picker.Open }
+
+    /** Runs [action] now, or after the user has saved or discarded unsaved changes. */
+    fun unlessDirty(action: () -> Unit) {
+        if (dirty) dialog = Dialog.Dirty(action) else action()
+    }
+
+    fun requestSave(then: () -> Unit = {}) {
+        val uri = fileUri
+        when {
+            session == null -> Unit
+            uri == null -> requestSaveAs(then)
+            report.contentLoss && lossAcceptedFor != uri -> dialog = Dialog.Loss(then)
+            else -> write(uri, then)
+        }
+    }
+
+    /** Saving a copy leaves the original intact, so it needs no loss confirmation. */
+    fun requestSaveAs(then: () -> Unit = {}) {
+        if (session == null) return
+        val name = fileName ?: (getApplication<Application>().getString(R.string.untitled) + ".docx")
+        picker = Picker.Create(name, then)
+    }
+
+    fun acceptLossAndSave(then: () -> Unit) {
+        lossAcceptedFor = fileUri
+        requestSave(then)
+    }
+
+    fun open(uri: Uri) {
+        val engine = core ?: return
+        viewModelScope.launch {
+            try {
+                val (bytes, name) = withContext(Dispatchers.IO) { io.read(uri) to io.displayName(uri) }
+                // The bridge is single-threaded: parse on the main thread (ABI v1.0 has no async open).
+                install(engine, engine.openDocx(bytes), uri, name)
+            } catch (e: DocumentIo.TooLarge) {
+                dialog = Dialog.Error(string(R.string.file_too_large))
+            } catch (e: IOException) {
+                dialog = Dialog.Error(string(R.string.open_failed, e.message ?: ""))
+            } catch (e: SecurityException) {
+                dialog = Dialog.Error(string(R.string.open_failed, e.message ?: ""))
+            } catch (e: NightlifeError) {
+                dialog = Dialog.Error(string(R.string.open_failed, e.message ?: ""))
+            }
+        }
+    }
+
+    /** Writes the current document to [uri] and adopts it as the document's file. */
+    fun write(uri: Uri, then: () -> Unit) {
+        val engine = core ?: return
+        val s = session ?: return
+        val bytes: ByteArray
+        val revision: Long
+        try {
+            s.finishComposing()
+            bytes = engine.saveDocx(s.doc)
+            revision = s.revision
+        } catch (e: NightlifeError) {
+            showError(e)
+            return
+        }
+        // Until the provider accepts the bytes the document counts as unsaved.
+        unwritten = true
+        viewModelScope.launch {
+            writeLock.withLock {
+                try {
+                    val name = withContext(Dispatchers.IO) {
+                        io.write(uri, bytes)
+                        io.displayName(uri)
+                    }
+                    if (session !== s) return@withLock
+                    unwritten = false
+                    savedRevision = revision
+                    fileUri = uri
+                    fileName = name
+                    notice = R.string.saved_notice
+                    tick++
+                    then()
+                } catch (e: IOException) {
+                    dialog = Dialog.Error(string(R.string.save_failed, e.message ?: ""))
+                } catch (e: SecurityException) {
+                    dialog = Dialog.Error(string(R.string.save_failed, e.message ?: ""))
+                } catch (e: UnsupportedOperationException) {
+                    dialog = Dialog.Error(string(R.string.save_failed, e.message ?: ""))
+                } catch (e: IllegalArgumentException) {
+                    dialog = Dialog.Error(string(R.string.save_failed, e.message ?: ""))
+                }
+            }
+        }
+    }
+
+    /** Swaps in a newly opened document; the old handle is closed only once the new one is usable. */
+    private fun install(engine: NightlifeCore, doc: Long, uri: Uri?, name: String?) {
+        val next: EditorSession
+        val fidelity: FidelityReport
+        try {
+            next = EditorSession(engine, doc)
+            fidelity = engine.fidelityReport(doc)
+        } catch (e: NightlifeError) {
+            runCatching { engine.closeDocument(doc) }
+            throw e
+        }
+        val old = session
+        old?.removeListener(listener)
+        next.addListener(listener)
+        session = next
+        report = fidelity
+        bannerDismissed = false
+        fileUri = uri
+        fileName = name
+        unwritten = false
+        lossAcceptedFor = null
+        savedRevision = next.revision
+        tick++
+        if (old != null) guard { engine.closeDocument(old.doc) }
+    }
+
+    private fun string(id: Int, vararg args: Any) = getApplication<Application>().getString(id, *args)
+
+    override fun onCleared() {
+        runCatching { core?.close() }
+    }
+
+    private companion object {
+        const val TAG = "NightWord"
+    }
+}

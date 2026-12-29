@@ -1,0 +1,597 @@
+package org.nightlife.nightword.view
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.os.Bundle
+import android.text.InputType
+import android.util.Log
+import android.view.GestureDetector
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import android.widget.OverScroller
+import org.nightlife.nightword.R
+import org.nightlife.nightword.bridge.NightlifeError
+import org.nightlife.nightword.editor.EditorSession
+import org.nightlife.nightword.editor.Pos
+
+/**
+ * The page canvas: draws the core's display list with Android text and 2D, and turns touch, mouse,
+ * keyboard, IME and accessibility input into [EditorSession] calls. It holds no document state.
+ */
+class DocumentView(context: Context) : View(context), EditorSession.Listener {
+    var onError: (NightlifeError) -> Unit = {}
+
+    var session: EditorSession? = null
+        set(value) {
+            if (field === value) return
+            field?.removeListener(this)
+            field = value
+            value?.addListener(this)
+            scrollPx = 0f
+            lastText = value?.index?.text ?: ""
+            updateMetrics()
+            inputManager.restartInput(this)
+            announceTextChange("")
+            invalidate()
+        }
+
+    var colors = PageColors.LIGHT
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    private val fonts = PageFonts(context.assets)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val density = resources.displayMetrics.density
+    private val inputManager = context.getSystemService(InputMethodManager::class.java)
+    private val accessibility = context.getSystemService(AccessibilityManager::class.java)
+
+    /** Pixels per milli-point, and the pixel position of the page's left edge. */
+    private var scale = 1f
+    private var originX = 0f
+    private var scrollPx = 0f
+    private val topGap = 12f * density
+
+    private val scroller = OverScroller(context)
+    private var caretVisible = true
+    private var deadKey = 0
+    private var lastText = ""
+    private var dragAnchor: Pos? = null
+
+    private val blink = object : Runnable {
+        override fun run() {
+            caretVisible = !caretVisible
+            invalidate()
+            postDelayed(this, 530)
+        }
+    }
+
+    init {
+        id = R.id.document_view
+        isFocusable = true
+        isFocusableInTouchMode = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        // The focus ring is drawn here (2dp, >= 3:1), so the platform highlight is not wanted.
+        defaultFocusHighlightEnabled = false
+    }
+
+    /** Runs a bridge-touching action and reports failures instead of crashing. */
+    fun guard(block: () -> Unit): Boolean = try {
+        block()
+        true
+    } catch (e: NightlifeError) {
+        Log.w(TAG, "Engine call failed", e)
+        onError(e)
+        false
+    }
+
+    // ---- layout and drawing ----
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        updateMetrics()
+        if (w == oldw && h < oldh) post { scrollToCaret() }
+    }
+
+    /**
+     * Chooses the page width to ask the core for. Wide windows get the full Letter page; narrow ones
+     * get a narrower page whose side margins are cropped, so text reflows to the screen.
+     */
+    private fun updateMetrics() {
+        val s = session ?: return
+        if (width == 0) return
+        val fontScale = resources.configuration.fontScale.coerceIn(1f, 2f)
+        val pxPerPoint = BASE_DP_PER_POINT * fontScale * density
+        scale = pxPerPoint / 1000f
+        val margin = s.geometry.list.margin
+        val visible = ((width - 16 * density) / scale).toInt()
+        val wanted = minOf(FULL_PAGE, visible + 2 * margin).coerceAtLeast(2 * margin + 72_000)
+        guard { s.setLayoutWidth(wanted) }
+        originX = (width - s.geometry.list.pageWidth * scale) / 2f
+        clampScroll()
+        invalidate()
+    }
+
+    private val contentHeight: Float
+        get() {
+            val list = session?.geometry?.list ?: return 0f
+            val bottom = list.lines.lastOrNull()?.let { it.y + it.height + list.margin } ?: 0
+            return maxOf(list.pageHeight, bottom) * scale + 2 * topGap
+        }
+
+    private fun clampScroll() {
+        scrollPx = scrollPx.coerceIn(0f, maxOf(0f, contentHeight - height))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(colors.canvas)
+        val s = session ?: return
+        val list = s.geometry.list
+        val top = topGap - scrollPx
+
+        fill.style = Paint.Style.FILL
+        fill.color = colors.page
+        val pageBottom = top + contentHeight - 2 * topGap
+        canvas.drawRect(originX, top, originX + list.pageWidth * scale, pageBottom, fill)
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = density
+        fill.color = colors.pageEdge
+        canvas.drawRect(originX, top, originX + list.pageWidth * scale, pageBottom, fill)
+        fill.style = Paint.Style.FILL
+
+        fill.color = colors.selection
+        for (box in s.geometry.selectionBoxes(s.start, s.end)) {
+            canvas.drawRect(px(box.left), py(box.top), px(box.right), py(box.bottom), fill)
+        }
+
+        for (line in list.lines) {
+            if (py(line.y + line.height) < 0 || py(line.y) > height) continue
+            for (run in line.runs) {
+                val paint = fonts.paintFor(run.format, run.size * scale)
+                paint.color = colors.text
+                // Tabs have no glyph to draw; their width is already in the following run positions.
+                drawRunText(canvas, run.text, run.x, run.advances, line.baseline, paint)
+                if (run.format and 4 != 0) {
+                    fill.color = colors.text
+                    val y = py(line.baseline) + run.size * scale * 0.10f
+                    canvas.drawRect(px(run.x), y, px(run.x + run.width), y + maxOf(density, run.size * scale / 18f), fill)
+                }
+            }
+        }
+
+        drawComposingUnderline(canvas, s)
+
+        if (!s.hasSelection && caretVisible && hasFocus()) {
+            val caret = s.geometry.caret(s.caret)
+            fill.color = colors.caret
+            val x = px(caret.x)
+            canvas.drawRect(x - density, py(caret.y), x + density, py(caret.y + caret.height), fill)
+        }
+
+        if (isFocused) {
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 2 * density
+            fill.color = colors.focus
+            canvas.drawRect(density, density, width - density, height - density, fill)
+            fill.style = Paint.Style.FILL
+        }
+    }
+
+    private fun drawRunText(canvas: Canvas, text: String, x: Int, advances: IntArray, baseline: Int, paint: Paint) {
+        if ('\t' !in text) {
+            canvas.drawText(text, px(x), py(baseline), paint)
+            return
+        }
+        var at = x
+        var i = 0
+        var cp = 0
+        while (i < text.length) {
+            val tab = text.indexOf('\t', i).let { if (it < 0) text.length else it }
+            if (tab > i) canvas.drawText(text, i, tab, px(at), py(baseline), paint)
+            while (i <= tab && i < text.length) {
+                at += advances[cp++]
+                i += Character.charCount(text.codePointAt(i))
+            }
+        }
+    }
+
+    private fun drawComposingUnderline(canvas: Canvas, s: EditorSession) {
+        val (from, to) = s.composingRange ?: return
+        fill.color = colors.caret
+        for (box in s.geometry.selectionBoxes(s.index.toPos(from), s.index.toPos(to))) {
+            canvas.drawRect(px(box.left), py(box.bottom) - 2 * density, px(box.right), py(box.bottom), fill)
+        }
+    }
+
+    private fun px(milliPt: Int): Float = originX + milliPt * scale
+    private fun py(milliPt: Int): Float = topGap - scrollPx + milliPt * scale
+
+    private fun positionAt(x: Float, y: Float): Pos? {
+        val s = session ?: return null
+        return s.geometry.hitTest(((x - originX) / scale).toInt(), ((y + scrollPx - topGap) / scale).toInt())
+    }
+
+    // ---- session changes ----
+
+    override fun onEditorChanged(textChanged: Boolean) {
+        val s = session ?: return
+        val composing = s.composingRange
+        inputManager.updateSelection(
+            this, s.selectionStart, s.selectionEnd, composing?.first ?: -1, composing?.second ?: -1,
+        )
+        if (textChanged) {
+            val old = lastText
+            lastText = s.index.text
+            announceTextChange(old)
+        }
+        announceSelection()
+        clampScroll()
+        scrollToCaret()
+        restartBlink()
+        invalidate()
+    }
+
+    fun scrollToCaret() {
+        val s = session ?: return
+        if (height == 0) return
+        val caret = s.geometry.caret(s.caret)
+        val top = topGap + caret.y * scale
+        val bottom = top + caret.height * scale
+        if (top - scrollPx < 0) scrollPx = top - topGap
+        else if (bottom - scrollPx > height) scrollPx = bottom - height + topGap
+        clampScroll()
+        invalidate()
+    }
+
+    private fun restartBlink() {
+        removeCallbacks(blink)
+        caretVisible = true
+        if (hasFocus() && isAttachedToWindow) postDelayed(blink, 530)
+    }
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        if (!gainFocus) guard { session?.finishComposing() }
+        restartBlink()
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(blink)
+        super.onDetachedFromWindow()
+    }
+
+    fun showKeyboard() {
+        requestFocus()
+        inputManager.showSoftInput(this, 0)
+    }
+
+    // ---- touch and mouse ----
+
+    private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean {
+            scroller.forceFinished(true)
+            return true
+        }
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val pos = positionAt(e.x, e.y) ?: return false
+            guard { session?.select(pos) }
+            showKeyboard()
+            performClick()
+            return true
+        }
+
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            val pos = positionAt(e.x, e.y) ?: return false
+            guard { session?.selectWordAt(pos) }
+            return true
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            val pos = positionAt(e.x, e.y) ?: return
+            requestFocus()
+            guard { session?.selectWordAt(pos) }
+            dragAnchor = session?.start
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        }
+
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+            scrollPx += distanceY
+            clampScroll()
+            invalidate()
+            return true
+        }
+
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+            scroller.fling(0, scrollPx.toInt(), 0, -velocityY.toInt(), 0, 0, 0, maxOf(0, (contentHeight - height).toInt()))
+            postInvalidateOnAnimation()
+            return true
+        }
+    })
+
+    override fun computeScroll() {
+        if (scroller.computeScrollOffset()) {
+            scrollPx = scroller.currY.toFloat()
+            postInvalidateOnAnimation()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) return onMouse(event)
+        val anchor = dragAnchor
+        if (anchor != null) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> positionAt(event.x, event.y)?.let { guard { session?.select(anchor, it) } }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragAnchor = null
+            }
+        }
+        val handled = gestures.onTouchEvent(event)
+        return handled || anchor != null
+    }
+
+    private fun onMouse(event: MotionEvent): Boolean {
+        val pos = positionAt(event.x, event.y) ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                requestFocus()
+                val shift = event.metaState and KeyEvent.META_SHIFT_ON != 0
+                val anchor = if (shift) session?.anchor ?: pos else pos
+                dragAnchor = anchor
+                guard { session?.select(anchor, pos) }
+            }
+            MotionEvent.ACTION_MOVE -> dragAnchor?.let { guard { session?.select(it, pos) } }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragAnchor = null
+        }
+        return true
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL && event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
+            scrollPx -= event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 48 * density
+            clampScroll()
+            invalidate()
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    // ---- hardware keys (command shortcuts are dispatched by the activity from the registry) ----
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val s = session ?: return super.onKeyDown(keyCode, event)
+        val shift = event.isShiftPressed
+        val ctrl = event.isCtrlPressed
+        val page = maxOf(1, (height / (17_000 * scale)).toInt() - 1)
+        val handled: (() -> Unit)? = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> ({ s.moveHorizontal(false, shift, ctrl) })
+            KeyEvent.KEYCODE_DPAD_RIGHT -> ({ s.moveHorizontal(true, shift, ctrl) })
+            KeyEvent.KEYCODE_DPAD_UP -> ({ s.moveVertical(-1, shift) })
+            KeyEvent.KEYCODE_DPAD_DOWN -> ({ s.moveVertical(1, shift) })
+            KeyEvent.KEYCODE_PAGE_UP -> ({ s.moveVertical(-page, shift) })
+            KeyEvent.KEYCODE_PAGE_DOWN -> ({ s.moveVertical(page, shift) })
+            KeyEvent.KEYCODE_MOVE_HOME -> ({ if (ctrl) s.moveDocumentEdge(false, shift) else s.moveLineEdge(false, shift) })
+            KeyEvent.KEYCODE_MOVE_END -> ({ if (ctrl) s.moveDocumentEdge(true, shift) else s.moveLineEdge(true, shift) })
+            KeyEvent.KEYCODE_DEL -> ({ s.backspace(word = ctrl) })
+            KeyEvent.KEYCODE_FORWARD_DEL -> ({ s.deleteForward(word = ctrl) })
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (ctrl) null else ({ s.insert("\n") })
+            else -> null
+        }
+        if (handled != null) {
+            guard(handled)
+            return true
+        }
+        // Tab and Escape are left to the system so keyboard users can move out of the page.
+        if (keyCode == KeyEvent.KEYCODE_TAB || ctrl || event.isMetaPressed) return super.onKeyDown(keyCode, event)
+        var code = event.unicodeChar
+        if (code == 0) return super.onKeyDown(keyCode, event)
+        if (code and KeyCharacterMap.COMBINING_ACCENT != 0) {
+            deadKey = code and KeyCharacterMap.COMBINING_ACCENT_MASK
+            return true
+        }
+        var prefix = ""
+        if (deadKey != 0) {
+            val combined = KeyCharacterMap.getDeadChar(deadKey, code)
+            if (combined != 0) code = combined else prefix = String(Character.toChars(deadKey))
+            deadKey = 0
+        }
+        guard { s.insert(prefix + String(Character.toChars(code))) }
+        return true
+    }
+
+    // ---- IME ----
+
+    override fun onCheckIsTextEditor(): Boolean = true
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN or
+            EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        session?.let {
+            outAttrs.initialSelStart = it.selectionStart
+            outAttrs.initialSelEnd = it.selectionEnd
+            outAttrs.initialCapsMode = android.text.TextUtils.getCapsMode(it.index.text, it.selectionStart, outAttrs.inputType)
+        }
+        return NlInputConnection(this)
+    }
+
+    // ---- accessibility: exposed as a native multi-line text field ----
+
+    override fun getAccessibilityClassName(): CharSequence = "android.widget.EditText"
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        val s = session ?: return
+        info.text = s.index.text
+        info.hintText = context.getString(R.string.document_body)
+        info.isEditable = true
+        info.isMultiLine = true
+        info.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        info.setTextSelection(s.selectionStart, s.selectionEnd)
+        info.movementGranularities = AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER or
+            AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD or
+            AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE or
+            AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_SELECTION)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_NEXT_AT_MOVEMENT_GRANULARITY)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+        for ((actionId, label) in CUSTOM_ACTIONS) {
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(actionId, context.getString(label)))
+        }
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        val s = session ?: return super.performAccessibilityAction(action, arguments)
+        return when (action) {
+            AccessibilityNodeInfo.ACTION_SET_SELECTION -> guard {
+                val from = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, -1) ?: -1
+                val to = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, -1) ?: -1
+                if (from >= 0 && to >= 0) s.selectFlat(from, to) else s.select(s.caret)
+            }
+            AccessibilityNodeInfo.ACTION_SET_TEXT -> guard {
+                val text = arguments?.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+                replaceChangedSpan(s, text?.toString() ?: "")
+            }
+            AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY -> traverse(s, arguments, forward = true)
+            AccessibilityNodeInfo.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY -> traverse(s, arguments, forward = false)
+            AccessibilityNodeInfo.ACTION_CLICK -> {
+                showKeyboard()
+                true
+            }
+            R.id.a11y_bold -> guard { s.toggle(1) }
+            R.id.a11y_italic -> guard { s.toggle(2) }
+            R.id.a11y_underline -> guard { s.toggle(4) }
+            R.id.a11y_undo -> guard { s.undo() }
+            R.id.a11y_redo -> guard { s.redo() }
+            R.id.a11y_select_all -> guard { s.selectAll() }
+            else -> super.performAccessibilityAction(action, arguments)
+        }
+    }
+
+    /** ACTION_SET_TEXT gives the whole new text; only the differing span is edited, keeping other formatting. */
+    private fun replaceChangedSpan(s: EditorSession, new: String) {
+        val old = s.index.text
+        var head = 0
+        while (head < old.length && head < new.length && old[head] == new[head]) head++
+        var tail = 0
+        while (tail < old.length - head && tail < new.length - head &&
+            old[old.length - 1 - tail] == new[new.length - 1 - tail]
+        ) {
+            tail++
+        }
+        if (head > 0 && head < old.length && Character.isLowSurrogate(old[head])) head--
+        if (tail > 0 && Character.isLowSurrogate(old[old.length - tail])) tail--
+        s.selectFlat(head, old.length - tail)
+        s.insert(new.substring(head, new.length - tail))
+    }
+
+    private fun traverse(s: EditorSession, arguments: Bundle?, forward: Boolean): Boolean {
+        val granularity = arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT) ?: return false
+        val extend = arguments.getBoolean(AccessibilityNodeInfo.ACTION_ARGUMENT_EXTEND_SELECTION_BOOLEAN)
+        if (granularity !in GRANULARITIES) return false
+        val before = s.index.toFlat(s.caret)
+        val moved = guard {
+            when (granularity) {
+                AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER -> s.moveHorizontal(forward, extend)
+                AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD -> s.moveHorizontal(forward, extend, word = true)
+                AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE -> s.moveVertical(if (forward) 1 else -1, extend)
+                else -> {
+                    val para = (s.caret.para + if (forward) 1 else -1).coerceIn(0, s.index.paragraphs.lastIndex)
+                    val target = Pos(para, 0)
+                    s.select(if (extend) s.anchor else target, target)
+                }
+            }
+        }
+        val after = s.index.toFlat(s.caret)
+        if (!moved || after == before) return false
+        sendTraversed(minOf(before, after), maxOf(before, after), granularity, forward)
+        return true
+    }
+
+    private fun sendTraversed(from: Int, to: Int, granularity: Int, forward: Boolean) = send(
+        AccessibilityEvent.TYPE_VIEW_TEXT_TRAVERSED_AT_MOVEMENT_GRANULARITY,
+    ) {
+        it.fromIndex = from
+        it.toIndex = to
+        it.movementGranularity = granularity
+        it.action = if (forward) AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY
+        else AccessibilityNodeInfo.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY
+        it.text.add(session?.index?.text ?: "")
+    }
+
+    private fun announceTextChange(old: String) = send(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+        val new = session?.index?.text ?: ""
+        var head = 0
+        while (head < old.length && head < new.length && old[head] == new[head]) head++
+        var tail = 0
+        while (tail < old.length - head && tail < new.length - head &&
+            old[old.length - 1 - tail] == new[new.length - 1 - tail]
+        ) {
+            tail++
+        }
+        it.fromIndex = head
+        it.removedCount = old.length - head - tail
+        it.addedCount = new.length - head - tail
+        it.beforeText = old
+        it.text.add(new)
+    }
+
+    private fun announceSelection() = send(AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
+        val s = session ?: return@send
+        it.fromIndex = s.selectionStart
+        it.toIndex = s.selectionEnd
+        it.itemCount = s.index.text.length
+        it.text.add(s.index.text)
+    }
+
+    @Suppress("DEPRECATION")
+    private inline fun send(type: Int, fillIn: (AccessibilityEvent) -> Unit) {
+        if (accessibility?.isEnabled != true || parent == null) return
+        val event = AccessibilityEvent.obtain(type)
+        onInitializeAccessibilityEvent(event)
+        fillIn(event)
+        parent.requestSendAccessibilityEvent(this, event)
+    }
+
+    private companion object {
+        const val TAG = "NightWord"
+        val GRANULARITIES = listOf(
+            AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER,
+            AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD,
+            AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE,
+            AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH,
+        )
+        const val FULL_PAGE = 612_000
+
+        /** One typographic point drawn as 4/3 dp, the usual 100% document zoom. */
+        const val BASE_DP_PER_POINT = 4f / 3f
+
+        val CUSTOM_ACTIONS = listOf(
+            R.id.a11y_bold to R.string.action_bold,
+            R.id.a11y_italic to R.string.action_italic,
+            R.id.a11y_underline to R.string.action_underline,
+            R.id.a11y_undo to R.string.action_undo,
+            R.id.a11y_redo to R.string.action_redo,
+            R.id.a11y_select_all to R.string.action_select_all,
+        )
+    }
+}
