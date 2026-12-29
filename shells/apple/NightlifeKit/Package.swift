@@ -6,7 +6,7 @@ import PackageDescription
 // between the real core and the test double and a release build cannot pick up the latter.
 let package = Package(
     name: "NightlifeKit",
-    platforms: [.macOS(.v15), .iOS("17.4")],
+    platforms: [.macOS("15.0"), .iOS("17.4")],
     products: [.library(name: "NightlifeKit", targets: ["NightlifeKit"])],
     targets: [
         .systemLibrary(name: "CNightlifeCore"),

@@ -10,4 +10,6 @@ case "${1:-real}" in
 esac
 export NL_CORE_UNDER_TEST="${1:-real}"
 exec xcrun swift test --package-path NightlifeKit --scratch-path "build/kit-${1:-real}" \
+    --disable-index-store -debug-info-format none \
+    -Xswiftc -module-cache-path -Xswiftc "$HOME/Library/Developer/Xcode/DerivedData/ModuleCache.noindex" \
     -Xlinker "-L$dir" -Xlinker "-l$lib" $extra
