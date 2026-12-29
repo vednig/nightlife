@@ -1,0 +1,159 @@
+{
+  "critic": "security-ip",
+  "round": 2,
+  "target": "t3/docx-core-bridge-slice@104c565",
+  "score": 41,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "SEC-11",
+      "severity": "blocker",
+      "area": "parser hardening / memory amplification (new)",
+      "evidence": "core/codecs/docx/read.blood:323 (cost = children * (attrs.len() + props.len()) leaves out the namespace prefix) and core/codecs/docx/read.blood:352 (every non-text run child is wrapped in <{prefix}r>...</{prefix}r>); command: /usr/bin/time -l probe, also reproduced with the prebuilt bridge/out/macos-arm64/libnightlife_core.a",
+      "expected": "Bounds applied (the charter gives none): open <= 2 s and peak RSS <= 512 MB for any input <= 10 MB. A file is refused, or costs memory in proportion to its size.",
+      "actual": "A 2,284-byte file (100,000-character prefix, 100,000 <x/> children in one run) opens with status 0 at 3.1-3.9 GB max RSS and 21.9 GB peak footprint in 2.5-3.0 s. A 1,029-byte file (10,000-character prefix, 20,000 children) opens at 947 MB; one edit cycle reaches 4.2 GB RSS / 5.4 GB footprint and save returns NL_E_INTERNAL. Control with prefix w: and 100,000 children: 22 MB. The same missing term hits write_text (core/codecs/docx/write.blood:80): a 1,857-byte file (3,000-character prefix, 1,000,000 literal tabs in one w:t) makes a 129 MB layout, a save that takes 4.3 GB RSS and then fails.",
+      "repro": "DOC = f'<{P}:document xmlns:{P}=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><{P}:body><{P}:p><{P}:r>' + '<x/>'*100000 + f'</{P}:r></{P}:p></{P}:body></{P}:document>' with P='q'*100000; put DOC as word/document.xml into a copy of the PKG('') zip; open it with nl_doc_open_docx under /usr/bin/time -l.",
+      "required_fix": "Count the wrapper bytes (2*prefix.len() plus markup) in the run budget, and cap prefix and element-name length (for example 256 bytes, else NL_E_UNSUPPORTED). Better, meter all bytes copied into the model against one budget proportional to the part size.",
+      "acceptance_test": "The three fixtures above are added to tests/corpus/hostile.py; each is refused or runs the whole LIMITS cycle under 512 MB, and save returns 0 for any that open."
+    },
+    {
+      "id": "SEC-12",
+      "severity": "blocker",
+      "area": "parser hardening / memory amplification (new)",
+      "evidence": "core/codecs/docx/read.blood:319 (children counts elements and non-blank content only) against core/codecs/docx/read.blood:342 (comments and processing instructions also get their own copy of the run properties); case tests/corpus/hostile.py has no such file",
+      "expected": "Bounds applied (the charter gives none): open <= 2 s and peak RSS <= 512 MB for any input <= 10 MB. Every node that repeats a run's properties is charged to the budget.",
+      "actual": "A 1,307-byte file (200 KB w:rStyle value, 20,000 empty comments in one run) costs 4.4 GB peak footprint at open, and with LIMITS 17.2 GB peak footprint (6.4 GB max RSS) before save fails with NL_E_INTERNAL, so the document can never be saved. A 1,075-byte file (100 KB x 10,000, comments or <?x?>) costs 1.26 GB at open. Control with <w:x/> elements instead of comments: under 5 MB, the budget works there. The cost is comments x properties, so a few more bytes exhaust any machine.",
+      "repro": "PKG('<w:p><w:r><w:rPr><w:rStyle w:val=\"'+'s'*200000+'\"/></w:rPr>'+'<!---->'*20000+'<w:t>a</w:t></w:r></w:p>'); Setup, from a checkout of 104c565: `. bridge/env.sh; sh bridge/tests/run_tests.sh` (builds bridge/out/test/libcore.a), then `cc -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c bridge/out/test/libcore.a -o /tmp/limits` (call it LIMITS: open, insert one letter, commit, layout, save, report). PKG(body, extra, overrides) is package() in tests/corpus/hostile.py (`import sys; sys.path.insert(0,'tests/corpus'); from hostile import package as PKG`). Run `/usr/bin/time -l /tmp/limits x.docx`. ",
+      "required_fix": "Use one predicate for both loops in read_run, so that comments and PIs count toward `children`; or do not copy run properties around comments and PIs at all.",
+      "acceptance_test": "Both comment fixtures and the PI fixture finish the LIMITS cycle under 512 MB with save status 0."
+    },
+    {
+      "id": "SEC-04",
+      "severity": "blocker",
+      "area": "parser hardening / CPU hang (round-1 repro fixed; reopened by a variant)",
+      "evidence": "core/codecs/docx/file.blood:144 (ContentTypes.of returns a clone of the content-type string) and core/codecs/docx/file.blood:206-207 (note_parts takes it for every entry and scans it); no size cap on [Content_Types].xml below the 64 MiB part limit; core/codecs/docx/file.blood:26",
+      "expected": "Bounds applied (the charter gives none): open <= 2 s and peak RSS <= 512 MB for any input <= 10 MB. Open time does not grow as entries x content-type length.",
+      "actual": "19,990 empty .bin entries with one Default whose ContentType is 8,000,000 characters (1.99 MB file): open takes 13.0-17.9 s CPU. With 60,000,000 characters (2.04 MB file) the open did not return: killed by a 100 s alarm (80 s user + 20 s system). Peak memory stays small, so this is a pure hang. The round-1 fixture (20,000 Overrides x 16,000 entries) now opens in 6 ms.",
+      "repro": "PKG('<w:p/>', [(f'e/{i}.bin', b'') for i in range(19990)], '<Default Extension=\"bin\" ContentType=\"'+'q'*60000000+'\"/>'); Setup, from a checkout of 104c565: `. bridge/env.sh; sh bridge/tests/run_tests.sh` (builds bridge/out/test/libcore.a), then `cc -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c bridge/out/test/libcore.a -o /tmp/limits` (call it LIMITS: open, insert one letter, commit, layout, save, report). PKG(body, extra, overrides) is package() in tests/corpus/hostile.py (`import sys; sys.path.insert(0,'tests/corpus'); from hostile import package as PKG`). Run `/usr/bin/time -l /tmp/limits x.docx`. ",
+      "required_fix": "Cap the length of a ContentType, PartName and Extension value (255 bytes is ample) and the size of [Content_Types].xml, as round 1 asked; hand out views or classify each distinct type once.",
+      "acceptance_test": "Both the 8,000,000 and 60,000,000 fixtures are refused or open in under 2 s of CPU."
+    },
+    {
+      "id": "SEC-13",
+      "severity": "blocker",
+      "area": "parser hardening / CPU hang (new)",
+      "evidence": "core/codecs/docx/facts.blood:35-36 and core/codecs/docx/facts.blood:45 (every note() formats and hashes a key that holds the whole part name, which may be 65,535 bytes); command: /usr/bin/time -l probe",
+      "expected": "Bounds applied (the charter gives none): open <= 2 s and peak RSS <= 512 MB for any input <= 10 MB. Recording a fact costs the same whatever the part is called.",
+      "actual": "A settings part with a 65,000-character name and 3,900,000 <trackRevisions/> elements (292 KB file): open takes 59-63 s CPU. The same with the main part under a 60,000-character name and 3,900,000 <x/> blocks (146 KB file): 59.8 s and 1.08 GB max RSS. 300,000 blocks (122 KB): 4.9 s.",
+      "repro": "m='word/'+'s'*65000+'.xml'; PKG('<w:p/>', [(m, '<x>'+'<trackRevisions/>'*3900000+'</x>')], f'<Override PartName=\"/{m}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>'); Setup, from a checkout of 104c565: `. bridge/env.sh; sh bridge/tests/run_tests.sh` (builds bridge/out/test/libcore.a), then `cc -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c bridge/out/test/libcore.a -o /tmp/limits` (call it LIMITS: open, insert one letter, commit, layout, save, report). PKG(body, extra, overrides) is package() in tests/corpus/hostile.py (`import sys; sys.path.insert(0,'tests/corpus'); from hostile import package as PKG`). Run `/usr/bin/time -l /tmp/limits x.docx`. ",
+      "required_fix": "Refuse part names longer than a few hundred bytes, and key the fact index on a small location id rather than the name.",
+      "acceptance_test": "The two long-name fixtures are refused or open in under 2 s of CPU."
+    },
+    {
+      "id": "SEC-14",
+      "severity": "major",
+      "area": "parser hardening / hang after an edit (new)",
+      "evidence": "core/codecs/docx/file.blood:304-306 (tracked_text clones, extends and reinserts the accumulated text for every text item); reached from core/codecs/docx/file.blood:349 in Docx.report",
+      "expected": "nl_doc_fidelity_report costs time linear in the document.",
+      "actual": "One w:ins holding 40,000 runs of 400 characters (66-93 KB file): after one typed letter nl_doc_fidelity_report takes 32.0-32.6 s (15 s user, 17 s system). 200,000 pairs of 4-character runs (50 KB): 25.4 s. Short runs show the square law: 20,000 pairs 0.16 s, 40,000 pairs 0.49 s. On a UI thread this is a freeze.",
+      "repro": "r='<w:r><w:rPr><w:b/></w:rPr><w:t>'+'a'*400+'</w:t></w:r><w:r><w:t>'+'a'*400+'</w:t></w:r>'; PKG('<w:p><w:ins w:id=\"1\">'+r*20000+'</w:ins></w:p>'); Setup, from a checkout of 104c565: `. bridge/env.sh; sh bridge/tests/run_tests.sh` (builds bridge/out/test/libcore.a), then `cc -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c bridge/out/test/libcore.a -o /tmp/limits` (call it LIMITS: open, insert one letter, commit, layout, save, report). PKG(body, extra, overrides) is package() in tests/corpus/hostile.py (`import sys; sys.path.insert(0,'tests/corpus'); from hostile import package as PKG`). Run `/usr/bin/time -l /tmp/limits x.docx`. Read report_ms.",
+      "required_fix": "Append into the map value in place (or collect pieces per insertion and compare once).",
+      "acceptance_test": "report_ms under 200 on this fixture and about linear when the run count doubles."
+    },
+    {
+      "id": "SEC-15",
+      "severity": "major",
+      "area": "parser hardening / hang on edit (new)",
+      "evidence": "core/model/paragraph.blood:296 (close_gap walks back over every empty text item collected so far, once per joined paragraph, when keep_last is false)",
+      "expected": "One delete call costs time linear in the range.",
+      "actual": "'a' followed by N empty paragraphs, delete from offset 1 to the end: 0.9 s at N=50,000, 3.4 s at 100,000, 15.3 s at 200,000 (2.5 KB file). Select-and-delete freezes the UI. Deleting from offset 0 is fast (103 ms at 499,000).",
+      "repro": "PKG('<w:p><w:r><w:t>a</w:t></w:r></w:p>'+'<w:p/>'*200000); nl_txn_begin; nl_txn_delete_text(ctx, txn, 0, 1, 200000).",
+      "required_fix": "Do not collect empty text items while joining, or remember the index of the last non-empty item.",
+      "acceptance_test": "The 200,000 case completes in under 200 ms; add it to the timing tests."
+    },
+    {
+      "id": "SEC-02",
+      "severity": "major",
+      "area": "parser hardening / memory exhaustion (round-1 repros fixed; limits still allow far over 512 MB)",
+      "evidence": "core/codecs/docx/tree.blood:40 (MAX_NODES 4,000,000), core/codecs/docx/read.blood:66-67, core/layout/layout.blood:168 (no ceiling on layout output); bridge/tests/limits.py allows 640 MB and only tests empty paragraphs",
+      "expected": "Bounds applied (the charter gives none): open <= 2 s and peak RSS <= 512 MB for any input <= 10 MB. Round 1 also asked for a layout output limit.",
+      "actual": "All under 10 MB and under every limit. <w:proofErr/> x 3,999,900 (102 KB): open 827 MB footprint / 1.1 GB RSS; full edit cycle 2.8 GB. <w:tbl/> x 3,900,000 (46 KB): open 803 MB / 1.06 GB; nl_doc_layout returns 445 MB of JSON; cycle 1.9-2.5 GB. 500,000 one-letter paragraphs (50 KB): 1.26 GB RSS. One 16 MiB paragraph (17 KB): 1.4 GB RSS. 1,000,000 <w:drawing/> runs (57 KB): 1.08 GB RSS. 2,000,000 shown anchors (47 KB): 661 MB RSS at open. The round-1 4M and 10M paragraph and 15-settings files are refused with NL_E_UNSUPPORTED.",
+      "repro": "PKG('<w:tbl/>'*3900000); Setup, from a checkout of 104c565: `. bridge/env.sh; sh bridge/tests/run_tests.sh` (builds bridge/out/test/libcore.a), then `cc -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c bridge/out/test/libcore.a -o /tmp/limits` (call it LIMITS: open, insert one letter, commit, layout, save, report). PKG(body, extra, overrides) is package() in tests/corpus/hostile.py (`import sys; sys.path.insert(0,'tests/corpus'); from hostile import package as PKG`). Run `/usr/bin/time -l /tmp/limits x.docx`. Also PKG('<w:p>'+'<w:proofErr/>'*3999900+'<w:r><w:t>a</w:t></w:r></w:p>').",
+      "required_fix": "Lower the node limit (around 1,000,000) or charge all node kinds to a memory budget; cap blocks, and cap or page the whole-document layout (nl_doc_layout) with NL_E_UNSUPPORTED.",
+      "acceptance_test": "Each listed fixture is refused, or completes the LIMITS cycle under 512 MB."
+    },
+    {
+      "id": "SEC-16",
+      "severity": "major",
+      "area": "resource exhaustion while editing (new)",
+      "evidence": "core/model/document.blood:153-162 (up to 100 undo steps, each holding a full copy of the old paragraph) and core/layout/layout.blood:168 (an edit re-breaks the whole paragraph)",
+      "expected": "Typing costs bounded memory and stays responsive.",
+      "actual": "200,000 <w:drawing> runs in one paragraph (57 KB file): open 121 MB, after 100 keystrokes 3.9 GB footprint (4.4 GB RSS). One 16 MiB paragraph (17 KB file): 1.6 GB after 100 keystrokes, 2.9 GB with layout_range, and each keystroke plus layout_range takes 608 ms. A 6 MB paragraph (7 KB file): 0.9 GB, 133 ms. The round-1 200k-run fixture is fine (164-238 MB, 50 ms).",
+      "repro": "PKG('<w:p>'+'<w:r><w:drawing><a n=\"0123456789012345678901234567890123456789\"/></w:drawing></w:r>'*200000+'<w:r><w:t>a</w:t></w:r></w:p>'); 100 transactions, each nl_txn_insert_text(0, 0, \"k\"); read peak footprint.",
+      "required_fix": "Bound the undo history by bytes as well as steps (or store deltas inside a paragraph), and limit paragraph length or anchor count at open.",
+      "acceptance_test": "100 keystrokes on both fixtures stay under 512 MB peak and under 100 ms per keystroke plus layout_range."
+    },
+    {
+      "id": "SEC-17",
+      "severity": "major",
+      "area": "memory amplification on paste (new)",
+      "evidence": "core/model/paragraph.blood:344 (with_line clones pPr, bindings and containers) called once per line at core/model/document.blood:248",
+      "expected": "Pasting plain text into an opened file costs memory in proportion to file plus text, or is refused with NL_E_UNSUPPORTED before anything is allocated.",
+      "actual": "A 1,807-byte file whose paragraph has a 1,000,000-character w:pStyle value: inserting 1,000 short lines reaches 990 MB, and save 2.9 GB footprint; 4,000 lines: 3.9 GB, then 11.6 GB (12.2 GB per /usr/bin/time) in save, which fails with NL_E_INTERNAL. The same with a 1,000,000-character w:sdtPr alias (1,827 bytes): 2.9 GB at 1,000 lines.",
+      "repro": "PKG('<w:p><w:pPr><w:pStyle w:val=\"'+'s'*1000000+'\"/></w:pPr><w:r><w:t>abcdef</w:t></w:r></w:p>'); nl_txn_insert_text(para 0, offset 3, 'x\\n'*4000); commit; nl_doc_save_docx.",
+      "required_fix": "Cap pPr, container start-tag and attribute sizes at open, or share them between paragraphs; check lines x copied bytes against a budget before inserting.",
+      "acceptance_test": "Both fixtures: the 4,000-line insert and save stay under 512 MB, or the insert returns NL_E_UNSUPPORTED and the document still saves."
+    },
+    {
+      "id": "SEC-18",
+      "severity": "major",
+      "area": "limit consistency / edits that cannot be saved (new)",
+      "evidence": "core/codecs/docx/file.blood:269 (read_back re-applies the open limits to the written part) with core/model/document.blood:218-225 (insertions up to 4,096 bytes skip the text limit); core/codecs/docx/read.blood:66; core/codecs/docx/tree.blood:38-40",
+      "expected": "Whatever opens can be edited and saved, or the edit that would break saving is refused when it is made.",
+      "actual": "Three files open with status 0, accept the edit, and then every save returns NL_E_INTERNAL: a single paragraph of exactly 16,777,216 characters (17 KB) after typing one letter; a main part of exactly 64 MiB (66 KB) after typing 200 characters; 3,999,988 <w:proofErr/> elements in one paragraph (102 KB) after bolding one letter. The message says the changes are still open, but there is no way to save them.",
+      "repro": "PKG('<w:p><w:r><w:t>'+'a'*16777216+'</w:t></w:r></w:p>'); Setup, from a checkout of 104c565: `. bridge/env.sh; sh bridge/tests/run_tests.sh` (builds bridge/out/test/libcore.a), then `cc -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c bridge/out/test/libcore.a -o /tmp/limits` (call it LIMITS: open, insert one letter, commit, layout, save, report). PKG(body, extra, overrides) is package() in tests/corpus/hostile.py (`import sys; sys.path.insert(0,'tests/corpus'); from hostile import package as PKG`). Run `/usr/bin/time -l /tmp/limits x.docx`. Observe save_status=11.",
+      "required_fix": "Open with headroom below what the writer accepts (or let read_back use higher limits) and check every insertion, however small, against the remaining headroom.",
+      "acceptance_test": "For each limit (text, part bytes, nodes, paragraphs), a fixture at the limit can be edited and saved and reopened, or the edit returns NL_E_UNSUPPORTED."
+    },
+    {
+      "id": "SEC-19",
+      "severity": "minor",
+      "area": "test gate (new)",
+      "evidence": "bridge/tests/run_tests.sh:43 (waits for contract.status to exist, but step() creates that file when the step starts); command: sh bridge/tests/run_tests.sh",
+      "expected": "The hostile-file gate runs, against the library just built.",
+      "actual": "On a clean checkout the suite exits 1: '== native: FAILED, clang: error: no such file or directory: .../libcore.a', so the 22 hostile files are not run. With a libcore.a left from an earlier run, the step would link that stale library. Run by hand after the build, all 22 pass.",
+      "repro": "git worktree add a fresh checkout of 104c565; sh bridge/tests/run_tests.sh 20000.",
+      "required_fix": "Run native after the contract job (wait on its PID), or build libcore.a before the parallel steps; delete old libraries at the start.",
+      "acceptance_test": "Two runs in a row from a clean checkout report native: ok, and the log shows limits linking after the library build."
+    },
+    {
+      "id": "SEC-20",
+      "severity": "nit",
+      "area": "parser hardening / OPC part names",
+      "evidence": "core/codecs/docx/file.blood:70-78 (segment rules); command: probe name-09/11/12",
+      "expected": "Names another tool could normalise into a different path are refused.",
+      "actual": "'word/.. /x' (segment with a trailing space), 'word/x\\n.xml' and 'C:/evil' are accepted. The core never writes parts to disk, so there is no local effect.",
+      "repro": "PKG('<w:p/>', [('word/.. /x','x')]); likewise 'word/x\\n.xml' and 'C:/evil'; nl_doc_open_docx returns 0.",
+      "required_fix": "Refuse control characters, segments ending in a space and a drive-letter first segment.",
+      "acceptance_test": "The three names return NL_E_FORMAT."
+    }
+  ],
+  "novel_probes": [
+    "STATUS SEC-01: closed. 4,000 xmlns x 100,000 breaks now opens in 14-17 ms at 30 MB RSS (was 11.5 GB); 32 and 33 declarations per paragraph stay at 45 MB. The same amplification class returns through other copied strings (SEC-11, SEC-12, SEC-17).",
+    "STATUS SEC-02: partially closed, kept open as major. 4M and 10M empty paragraphs and 15 settings parts are refused with NL_E_UNSUPPORTED (max 324 MB RSS); node and layout-output memory remain (finding SEC-02).",
+    "STATUS SEC-03: closed. 640,000 distinct elements open in 106-162 ms, 329 MB RSS (was over 120 s CPU). Facts are capped at 256 per location; see SEC-13 for a new cost in the same function.",
+    "STATUS SEC-04: original repro closed (6 ms); reopened as a blocker by the long-ContentType variant.",
+    "STATUS SEC-05: closed. 200k runs: insert 0.1 ms, keystroke plus layout_range 50 ms; 1,048,576 runs are refused with NL_E_UNSUPPORTED.",
+    "STATUS SEC-06: closed. ../, leading slash, backslash, dot and empty segments, case-variant, exact and trailing-slash duplicates, %2e, %5c, NUL and trailing-dot names all return NL_E_FORMAT. Residual nit SEC-20.",
+    "STATUS PERF-002: closed. 100,000 distinct unknown names open in 22 ms, 200,000 in 36 ms (was 14.3 s); linear.",
+    "Not re-reviewed, outside this core-only round: SEC-07 (closed by the later targeted re-check), SEC-08, SEC-09, SEC-10, IP-01 to IP-04 (shells and packaging).",
+    "Builder suite on a clean scratch checkout: corpus, header diff, 64 Blood tests, 772 contract checks, round trip, trap probe and ASan fuzz (20,000 ops x 3) pass; native fails on the harness race (SEC-19). Run by hand, limits.py passes all 22 hostile files.",
+    "Refusals, all with status 4 or 5 and a readable sentence, no trap or hang: 4,000,001 nodes; 500,001 paragraphs; 16,777,217 characters; part over 64 MiB; aggregate over 256 MiB; 20,001 and 70,000 entries; forged smaller and larger sizes; overlapping entries; bad CRC; truncation; 70,000 attributes; DTD in rels; UTF-16 content types; spreadsheet type; .. , external and 60 MB relationship targets; encrypted OLE; non-ZIP.",
+    "Boundary files that stay within bounds: nesting 63/64/65/66, 200k-500k nested ins/sdt/tbl, 60,000 root namespaces, 65,535 attributes x 60 elements, 60,000 long distinct names, 1,000,000 relationships, 900,000 Overrides, 14,000 settings parts, 3.9M-element sectPr, 256 MiB of media, CJK and combining-mark paragraphs.",
+    "Error strings: every message seen is a fixed sentence with no part name, path or secret; the only variable one is a byte offset for a developer error. Neither libcore.a nor the prebuilt library contains /Users/ or temporary paths.",
+    "Macros: a docm with vbaProject.bin and a DDEAUTO field was opened, edited, saved and reopened; vbaProject.bin and content types are byte-identical, the report lists it, the marker file the payload names was not created, and `nm -u` on the library shows no exec, system, spawn, fork or socket import. PASS.",
+    "IP and provenance (core): the four Carlito TTFs, OFL.txt and the two Unicode test files match the SHA-256 in core/fonts/PROVENANCE.md and core/unicode/data/PROVENANCE.md (local hashes; not re-downloaded). Mark grep over core/ and bridge/ hits only format identifiers. PASS.",
+    "Novel mutation fuzz: 8,000 structure-aware mutants of the 17 valid corpus files through open, edit, split, format, delete, undo, redo, layout, save, reopen and report; 936 opened; 0 traps, 0 save failures, 0 reopen failures, 0 timeouts.",
+    "Method: macOS arm64, release core built from 104c565, custom C harnesses plus /usr/bin/time -l; key results repeated against the prebuilt bridge/out/macos-arm64/libnightlife_core.a. The host was loaded (load average 5 to 27), so CPU time is the better figure. Nothing was run on Android, iOS, Windows or Linux."
+  ]
+}

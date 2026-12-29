@@ -219,6 +219,8 @@ Normative requirements:
   leaves the context and the document valid; shells MUST NOT replace the document or run trap recovery on it.
 - **User-visible strings:** core messages (`nl_status_text`, `nl_ctx_last_error`) must not name third-party products;
   say "DOCX document", never a trademark (SPEC IP guardrail).
+- **After a trap (core 0513a15, normative):** every later call on a trapped context returns `NL_E_TRAP`; `NL_E_INTERNAL`
+  never means a lost context. Shells still make no calls after a trap except `nl_ctx_free`.
 
 ## Builder notes for shells (core v1.2)
 
@@ -236,8 +238,6 @@ What the core assumes about drawing, and what it does not do (LR-001, LR-008):
 - **Soft hyphens** take no room and are no place to break a line.
 - **Limits.** A file of 256 MiB, 256 MiB unpacked, 64 MiB per part, 4,000,000 XML nodes, 16 MiB of text and 500,000 paragraphs open; more is
   `NL_E_UNSUPPORTED`. Insertions may grow a document to 8 MiB of text and 250,000 paragraphs.
-- **After a trap** every further call on that context returns `NL_E_TRAP`, also when that call itself did not trap. No other status means
-  that a context is lost. `nl_ctx_free` still works.
 - **Free a context on its own thread, before that thread ends.** Afterwards every thread gets `NL_E_THREAD` for it. Each context takes one
   thread-specific key of the system, of which Android has 128 per process.
 - **`nl_command_list`** is generated from `docs/registry/commands.tsv` by `core/tools/gen_commands.py`.
