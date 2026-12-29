@@ -1,0 +1,126 @@
+{
+  "critic": "bridge-abi",
+  "round": 2,
+  "target": "t3/docx-core-bridge-slice@0513a15",
+  "score": 90,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "BA-01",
+      "severity": "blocker",
+      "area": "trap/hostile input",
+      "evidence": "bridge/tests/limits.py:27; command: bridge/tests/run_tests.sh 10000 -> ba01-spaces-2m open_status=0 layout_status=0",
+      "expected": "Two million spaces, inserted or opened from DOCX, lay out without a trap at supported widths; a trap must not lose unrelated contexts.",
+      "actual": "PASS (resolved): the 2,000,000-space DOCX opened and completed layout, save, and fidelity report; contract trap probe verified a trapped context returns NL_E_TRAP afterwards, frees, and leaves another context working.",
+      "repro": "From the scratch worktree, source bridge/env.sh; run bridge/tests/run_tests.sh 10000. The limits fixture ba01-spaces-2m reports open_status=0 and layout_status=0. Trap probe reports contract_test 2085 checks, 0 failures.",
+      "required_fix": "None; the overflow path is fixed.",
+      "acceptance_test": "PASS: keep ba01-spaces-2m and the trapped-context/independent-context probe green in the contract suite."
+    },
+    {
+      "id": "BA-02",
+      "severity": "major",
+      "area": "fidelity/open-edit-save (FF-002)",
+      "evidence": "core/codecs/docx/docx_tests.blood:304; command: bridge/tests/run_tests.sh 10000 -> blood_test passed",
+      "expected": "Formatting a default-namespace DOCX without a prefixed alias preserves paragraph count and text after save and reopen.",
+      "actual": "PASS (resolved): the default-namespace formatting regression is covered by FF-002/BA-02 tests, and the complete Blood suite passed (71 passed, 0 failed). Roundtrip also passed all 18 corpus files.",
+      "repro": "From the scratch worktree, source bridge/env.sh; run bridge/tests/run_tests.sh 10000.",
+      "required_fix": "None; the namespace rebinding regression is fixed.",
+      "acceptance_test": "PASS: retain the FF-002 default-namespace round-trip test for bold, italic, and underline."
+    },
+    {
+      "id": "BA-03",
+      "severity": "major",
+      "area": "five-target contract tests",
+      "evidence": "bridge/BUILD_RESULTS.md (Targets); command: bridge/tests/run_tests.sh 10000",
+      "expected": "Run the contract test per function on macOS, Windows, Linux, Android, and iOS.",
+      "actual": "OPEN (CANNOT_RUN): macOS arm64 and x64, iOS simulator, and Android arm64 emulator ran successfully. Windows cannot build here because the MSVC CRT libraries (msvcrt.lib/ucrt.lib/vcruntime.lib) are missing; Linux staticlib builds, but no glibc sysroot or Linux machine is available to link and run the contract test. The measurable five-target threshold is still unmet.",
+      "repro": "In this macOS 15.8.3 arm64 environment: bridge/tests/run_tests.sh 10000 passed macOS arm64/x64 and iOS simulator. bridge/tests/android.sh passed on Android 16 arm64 (1379 checks). bridge/build_all.sh has no runnable Windows DLL or Linux shared test target; bridge/BUILD_RESULTS.md records the missing Windows CRT and Linux glibc sysroot. No Windows or Linux runtime is present.",
+      "required_fix": "Provide Windows and Linux runners with the required toolchains and run contract_test on each; retain the macOS, iOS simulator, and Android runs in CI.",
+      "acceptance_test": "CI logs show contract_test with zero failures on Windows, Linux, Android arm64 emulator, iOS simulator, and macOS."
+    },
+    {
+      "id": "BA-04",
+      "severity": "minor",
+      "area": "threading contention",
+      "evidence": "bridge/tests/contract_test.c:631; command: bridge/tests/run_tests.sh 10000 -> contract_test: 1979 checks, 0 failures",
+      "expected": "Foreign-thread calls return NL_E_THREAD without causing owner-thread calls to fail.",
+      "actual": "PASS (resolved): four foreign threads contended while the owner performed 1,000,000 paragraph-count calls and 200 create/close cycles; zero owner or foreign-thread failures.",
+      "repro": "Run bridge/tests/run_tests.sh 10000 in the scratch worktree; test_contention is included in contract_test.",
+      "required_fix": "None; contention regression test passes.",
+      "acceptance_test": "PASS: keep the four-thread, 1,000,000-owner-iteration contention check green."
+    },
+    {
+      "id": "BA-05",
+      "severity": "minor",
+      "area": "thread ownership after owner exit",
+      "evidence": "bridge/tests/contract_test.c:665; command: bridge/tests/run_tests.sh 10000 -> contract_test: 1979 checks, 0 failures",
+      "expected": "A different thread cannot inherit a context after its creating thread exits, even when OS thread ids are reused.",
+      "actual": "PASS (resolved): the ended-owner probe kept each owner context pinned to its creating thread; stranger calls and frees returned NL_E_THREAD.",
+      "repro": "Run bridge/tests/run_tests.sh 10000 in the scratch worktree; test_ended_owner repeats orphan/stranger thread pairs 200 times on macOS.",
+      "required_fix": "None; the thread-specific ownership token prevents reuse from transferring context ownership.",
+      "acceptance_test": "PASS: retain the ended-owner probe and assert NL_E_THREAD on stranger calls and frees."
+    },
+    {
+      "id": "BA-06",
+      "severity": "minor",
+      "area": "memory accounting/test gate",
+      "evidence": "bridge/tests/run_tests.sh (fuzz step); command: bridge/tests/run_tests.sh 10000 -> ASan cycle delta +0 bytes, end +148 bytes",
+      "expected": "The ASan/LSan leak gate fails on a planted leak and enforces bounded residual heap use.",
+      "actual": "PASS (resolved): the planted one-byte-per-save leak was detected; all three ASan fuzz seeds reported +0 bytes after 200 cycles and +148 bytes at end, within the enforced bounds.",
+      "repro": "Run bridge/tests/run_tests.sh 10000; inspect bridge/out/test/fuzz.leak and fuzz log output in the scratch worktree.",
+      "required_fix": "None; the ASan leak assertion is active and the planted leak is rejected.",
+      "acceptance_test": "PASS: verify planted leak rejection and the 200-cycle/end residual limits under ASan."
+    },
+    {
+      "id": "BA-07",
+      "severity": "minor",
+      "area": "fuzz coverage",
+      "evidence": "bridge/tests/fuzz_api.c:276; command: bridge/tests/run_tests.sh 10000 -> rearranged XML 1131 files, 763 edited, saved and read back",
+      "expected": "Fuzzing mutates XML inside valid ZIP containers and catches traps or save/reopen text mismatches.",
+      "actual": "PASS (resolved): the XML-level mutator delivered valid packages to the reader; the test run opened, edited, saved, and read back 763 rearranged XML files without fuzz failures.",
+      "repro": "Run bridge/tests/run_tests.sh 10000; the contract fuzz step prints rearranged XML and edited/saved/read-back counts.",
+      "required_fix": "None; valid-ZIP XML mutation is part of the fuzz harness.",
+      "acceptance_test": "PASS: retain XML mutation with valid ZIP CRCs and fail on trap or text mismatch."
+    },
+    {
+      "id": "BA-08",
+      "severity": "nit",
+      "area": "handle reference-checking",
+      "evidence": "bridge/tests/contract_test.c:181; command: bridge/tests/run_tests.sh 10000 -> contract_test: 1979 checks, 0 failures",
+      "expected": "Never-issued transaction handles return NL_E_INVALID_HANDLE.",
+      "actual": "PASS (resolved): arithmetic-derived handles around a live document handle, including doc+2, returned NL_E_INVALID_HANDLE for commit/abort.",
+      "repro": "Run bridge/tests/run_tests.sh 10000; test_handles_are_typed_and_scoped checks doc+k and doc-k for k=0..63.",
+      "required_fix": "None; forged-handle checks pass.",
+      "acceptance_test": "PASS: retain forged transaction handle checks for commit and abort."
+    },
+    {
+      "id": "BA-09",
+      "severity": "nit",
+      "area": "trap out-parameters",
+      "evidence": "bridge/include/nightlife.h:5; core/bridge/exports.blood:3; command: bridge/tests/run_tests.sh 10000 -> planted leak and contract probes passed",
+      "expected": "Out-parameters are zero on failure, including when a trap is mapped by nl_check to NL_E_TRAP.",
+      "actual": "PASS (resolved): the header now explicitly promises zero-on-failure including traps, and exports clear out-parameters before invoking operations. The fuzz harness asserts zeroed outputs after failure.",
+      "repro": "Inspect the header contract and exports, then run bridge/tests/run_tests.sh 10000.",
+      "required_fix": "None; header and wrapper behavior agree.",
+      "acceptance_test": "PASS: preserve zero-on-failure assertions, including trap paths with non-NULL out-pointers."
+    },
+    {
+      "id": "BA-10",
+      "severity": "nit",
+      "area": "command registry",
+      "evidence": "bridge/tests/run_tests.sh (commands step); command: python3 -I core/tools/gen_commands.py --check",
+      "expected": "nl_command_list matches the shared command registry and the test fails if either changes alone.",
+      "actual": "PASS (resolved): the command table check reported 14 commands, same as the registry.",
+      "repro": "Run bridge/tests/run_tests.sh 10000 in the scratch worktree.",
+      "required_fix": "None; command registry consistency is checked.",
+      "acceptance_test": "PASS: retain the generated command registry check in the bridge test suite."
+    }
+  ],
+  "novel_probes": [
+    "Rebuilt bridge outputs from 0513a15 with bridge/build_all.sh; SHA-256 matched each shipped artifact for macOS arm64/x64, iOS arm64/simulator, Android arm64 and Linux x64. Header SHA-256 also matched. The build script reported 28 exported nl_* symbols per binary, and the macOS, iOS simulator and Android contract executables asserted nl_abi_version()==0x00010002.",
+    "Android run: bridge/tests/android.sh against the already-running emulator (left it running) reported Android 16 arm64-v8a, contract_test 1379 checks/0 failures, and the same output digest as macOS.",
+    "iOS simulator run via bridge/tests/run_tests.sh 10000: 1979 contract checks, 0 failures, and byte-identical digest to macOS. macOS x64 under Rosetta also passed 1979 checks with the same digest.",
+    "Targeted v1.2 range-delete regression ran as part of contract_test: one nl_txn_delete_text call spanning paragraph breaks passed and preserved the expected joined text; y_from > y_to and out-of-range layout cases were checked by the contract suite.",
+    "ASan/LSan fuzz gate ran three seeds; the planted per-save leak was rejected and observed non-planted residuals remained within the checked limits."
+  ]
+}
