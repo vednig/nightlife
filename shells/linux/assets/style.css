@@ -1,0 +1,47 @@
+/* NightWord Linux shell stylesheet — uses Libadwaita named colors / CSS variables only. */
+
+.nl-tab-strip {
+  padding: 4px 12px;
+  background-color: @headerbar_bg_color;
+  border-bottom: 1px solid @borders;
+}
+
+.nl-ribbon-bar {
+  padding: 6px 12px;
+  background-color: @window_bg_color;
+}
+
+.nl-status-bar {
+  padding: 4px 12px;
+  background-color: @window_bg_color;
+  color: @window_fg_color;
+  font-size: 0.85em;
+}
+
+nightword-canvas {
+  background-color: shade(@window_bg_color, 0.94);
+  color: @view_fg_color;
+}
+
+nightword-canvas:focus,
+nightword-canvas:focus-visible {
+  outline: 2px solid @accent_color;
+  outline-offset: -2px;
+}
+
+/* Invisible theme probe classes resolved via gtk_widget_get_color() */
+.nl-probe-paper-bg {
+  color: @view_bg_color;
+}
+
+.nl-probe-paper-fg {
+  color: @view_fg_color;
+}
+
+.nl-probe-accent {
+  color: @accent_color;
+}
+
+.nl-probe-border {
+  color: @borders;
+}
