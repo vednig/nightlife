@@ -25,6 +25,24 @@ On a device or arm64 emulator: `./gradlew connectedDebugAndroidTest`.
 On the host JVM (JNI layer and editor logic on macOS, **not Android evidence**):
 `testsupport/host_tests.sh fake` or `testsupport/host_tests.sh real [REPO_ROOT]` (needs the Blood toolchain).
 
+## UI rationale: the page view
+
+The repository has no separate rationale document for the Android shell, so the decisions are recorded here.
+
+- **One layout width.** The core lays the page out at the document's own width (width 0). Zooming only scales it, so
+  line breaks match the document on every screen.
+- **Readable by default.** At zoom 1, 11 pt body text is drawn at 16 sp, following the system text size.
+- **Margins are never cut or squeezed.** The page is drawn whole. On a window narrower than the page it **starts
+  scrolled to the text column, so the side margins are off screen until you pan or zoom out.** "Fit page width" shows
+  the whole page with its margins. If the column is narrower than the window it is centred.
+- **Sideways panning.** A phone shows a little over half of a US Letter line at the readable size. The view follows
+  the caret, and returns to the start of the column for a new line. A visible caret never moves the page.
+- **Zoom.** Pinch (or Ctrl + mouse wheel), from the whole page up to 400 %. The File sheet has Zoom in, Zoom out, Fit
+  page width and Reset zoom, so no gesture is required.
+
+Builds up to `0a72fbb`, including every screenshot below, instead **cropped the side margins** to fit the text column
+to the window. That is why the text in them starts near the left edge of a phone.
+
 ## Test double: test-only
 
 `testsupport/nightlife_FAKE_core.c` (with `nightlife_FAKE_advances.h` and `testsupport/contract/nightlife.h`)
@@ -33,7 +51,8 @@ a release build.
 
 ## Evidence
 
-No physical device. Both runs use the **real core** `0513a15` (ABI 1.2, `libnightlife_core.so` SHA-256
+**The device results and screenshots here are from before pinch zoom and the readable default** (see "Since the last
+device run"). No physical device. Both runs use the **real core** `0513a15` (ABI 1.2, `libnightlife_core.so` SHA-256
 `5c7889fa01230d4f38ae79fee4984a40340eb0e5a69eda0898e0016c4e9d00cc`) on headless arm64 emulators, shell code `0a72fbb`.
 
 ### Instrumented suite (`am instrument`, 25 tests)
@@ -73,17 +92,34 @@ No physical device. Both runs use the **real core** `0513a15` (ABI 1.2, `libnigh
 
 In the UI tests only the system file picker is stubbed, with `file://` results.
 
-**The intermittent failure:** in the first tablet run after a cold boot, `aLongDocumentFollowsTheCaretFromEndToEnd`
+**The intermittent failure** (seen on `0a72fbb`): in the first tablet run after a cold boot, `aLongDocumentFollowsTheCaretFromEndToEnd`
 timed out waiting for the caret on the last line after Ctrl+End. It did not recur in 8 more full tablet runs (3 just
-after a reboot), 4 runs of the UI class or 2 runs of the test alone. **The cause is unknown**: it may be the test
-sending the key too early, or a fault in scrolling with range layout. The test now prints caret and focus state if it
-happens again. The phone run used the test APK from before that message was added.
+after a reboot), 4 runs of the UI class or 2 runs of the test alone. **The cause was not observed.** The likely one, found by reading the code:
+a newly opened document reached the page only at the next recomposition, after the old one was closed, so a key
+arriving in between was lost. The document is now handed to the page at once, and the test waits until the page holds
+it, is focused and is served by input. Neither change has run on a device. A scrolling fault is less likely: a new
+check holds the caret at both ends of a long document for window heights from a sliver to several pages, on the real
+core. The phone run used the test APK from before the failure message gained caret and focus state.
+
+### Since the last device run
+
+**Not run on a device or emulator:** pinch zoom, the readable default, sideways panning and following the caret, the
+zoom commands, the hand-over of a new document, and these instrumented tests:
+`theCaretStaysInViewAlongALineWiderThanTheWindow`, `pinchingZoomsAndSoDoTheZoomCommands`,
+`theCaretIsHeldAtBothEndsForAnyViewportHeight` (passed on the host) and the new waiting condition in the others.
+`assembleDebug assembleDebugAndroidTest` succeeds.
 
 ### Host tests (macOS JVM, not Android evidence)
 
-35 tests, 0 failures, both with the real core built for macOS from `0513a15` (with its DOCX corpus) and with the test
-double. Skipped by assumption: the trap test (real); loss by editing and the corpus walk (double). They ran without
-Gradle: Kotlin compiled with the cached compiler and Compose plugin (`R` and `BuildConfig` stubbed), then JUnit.
+`testsupport/host_tests.sh`, core `0513a15`:
+
+| Core | Tests | Failures | Skipped by assumption |
+|---|---|---|---|
+| Real, built for macOS, with its DOCX corpus | 48 | 0 | trap |
+| Test double | 48 | 0 | loss by editing; corpus walk |
+
+The zoom and panning arithmetic is in `PageViewport`, tested by `PageViewportTest` (12 tests). Gestures, drawing and
+the Android glue around it are not covered by host tests.
 
 ### Screenshots (`reports/g1/android/`)
 
@@ -110,6 +146,7 @@ Gradle: Kotlin compiled with the cached compiler and Compose plugin (`R` and `Bu
 | Fidelity banner, Info, placeholder box, loss warning | Verified |
 | Long document with range layout | Verified, apart from the intermittent failure above |
 | Page stays above an open on-screen keyboard | Verified on both AVDs |
+| Pinch zoom, zoom commands, readable default, panning | **Not run on a device** |
 | Tablet ribbon | Drawn and not painted over; its Bold button is clicked by a test |
 | Accessibility node and actions | Verified through the node API. **TalkBack not run** |
 | Forward Delete, unshifted arrows, word and page movement | Not verified on device |
@@ -118,8 +155,8 @@ Gradle: Kotlin compiled with the cached compiler and Compose plugin (`R` and `Bu
 
 ## Known defects and gaps
 
-- **Text on a phone is very small** (body text about 9 dp): the page is laid out at the document's own width, only
-  zoomed to fit, and there is no pinch zoom. Large text settings enlarge it but then the page pans sideways.
+- Reading on a phone needs sideways panning at the readable size; there is no reflowed "mobile view". Ctrl with + or
+  - does not zoom, because the command registry assigns zoom no shortcut.
 - On the tablet with the on-screen keyboard open, title bar, ribbon and keyboard leave about a quarter of the screen
   for the page.
 - Info lists the report in the core's own codes (`w:tbl`, `placeholder-rendered`).
