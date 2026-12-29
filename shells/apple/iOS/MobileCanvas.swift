@@ -205,7 +205,7 @@ final class MobileCanvas: UIView, UITextInput {
     }
 
     /// Heights on the sheet, in milli-points.
-    private func heights(_ rect: CGRect) -> Range<Int> {
+    private func heights(_ rect: CGRect) -> Swift.Range<Int> {
         let from = max(0, rect.minY - sheetOrigin.y), to = max(from, rect.maxY - sheetOrigin.y)
         return Int(from * 1000)..<Int(to * 1000) + 1
     }
