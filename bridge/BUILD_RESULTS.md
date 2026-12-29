@@ -124,7 +124,8 @@ fuzz_api: seed 3, 100000 ops, 338474 calls, 0 failures; statuses: 0:262055 1:318
   `malloc`. As a control, passing `nl_doc_open_docx` a length larger than its buffer is reported as a
   heap-buffer-overflow inside the core. UBSan covers only the C harness.
 - **Leaks.** With ASan's exact accounting, 200 open-edit-layout-save-free cycles over the corpus leave 0 bytes. Fuzzing leaves
-  148 bytes after 100,000 operations and 220 after 1,500,000 (seed 11, separate run); I did not trace those bytes.
+  148 or 220 bytes, which varies between runs of the same seed and is no larger after 1,500,000 operations (seed 11, separate run,
+  220) than after 100,000. Those bytes were not traced.
   In the build without ASan the system allocator reports 1 to 1.6 MB more in use after 0.5 to 3 million operations, while
   resident memory stays flat. macOS `leaks` could not inspect the process ("Found no malloc zones"), so it was not used.
 - **The contract test has no natural trap to test.** No call is known to trap, so the trap check uses a scratch copy of the core
