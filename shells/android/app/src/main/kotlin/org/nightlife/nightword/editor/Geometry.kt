@@ -109,14 +109,14 @@ class Geometry(val list: DisplayList) {
 
     fun selectionBoxes(from: Pos, to: Pos): List<Box> {
         if (from >= to) return emptyList()
-        return list.lines.mapNotNull { line ->
+        return list.lines.mapIndexedNotNull { i, line ->
             val lineFrom = Pos(line.para, line.start)
             val lineTo = Pos(line.para, line.end)
-            if (to <= lineFrom || from > lineTo) return@mapNotNull null
+            if (to <= lineFrom || from > lineTo) return@mapIndexedNotNull null
             val left = xAt(line, if (from > lineFrom) from.byte else line.start)
             var right = xAt(line, if (to < lineTo) to.byte else line.end)
-            // Show that the line break itself is selected.
-            if (to > lineTo) right += 4_000
+            // Show that the paragraph break itself is selected (a wrap is not a character).
+            if (to > lineTo && list.lines.getOrNull(i + 1)?.para != line.para) right += 4_000
             if (right <= left) null else Box(left, line.y, right, line.y + line.height)
         }
     }
