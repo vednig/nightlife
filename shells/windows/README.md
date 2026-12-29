@@ -20,7 +20,12 @@ The packaged app expects the real `nightlife_core` DLL beside the application. `
 | Open/edit/save/reopen wrapper round trip | `dotnet test shells/windows/Nightlife.Interop.Tests/Nightlife.Interop.Tests.csproj` | Fake dylib only; its payload is not a DOCX |
 | Invalid UTF-8, invalid handle status, transaction-state status | Same test command | Fake dylib; bridge status mapping verified, not core implementation |
 | Real-core table preservation, macro fidelity, corrupt/encrypted statuses | `dotnet test shells/windows/Nightlife.Interop.RealCore.Tests/Nightlife.Interop.RealCore.Tests.csproj -p:NightlifeCoreDylib=/tmp/libnightlife_core.dylib -p:CorpusDir=/Users/ved/.t3/worktrees/nightlife/t3-d3da2ee6-a0018fc4d3cbb472/tests/corpus/docx` | Verified on macOS arm64 against the real staticlib linked as a dylib; 4 tests passed |
-| WinUI UI, rendering, MSIX, accessibility, keyboard, TSF/IME | `dotnet build shells/windows/NightWord/NightWord.csproj --verbosity minimal` | Unverified on macOS; exact host error is in the work report below |
+| WinUI build/runtime/MSIX | `dotnet build shells/windows/NightWord/NightWord.csproj --verbosity minimal` | **Written, not compiled or run — needs Windows.** Host stops at NETSDK1100 before XAML compilation |
+| Canvas caret, click hit testing from run advances, Shift+arrow selection, delete/backspace/Enter transactions | `MainWindow.xaml.cs` | **Written, not compiled or run — needs Windows.** G1 selection/editing is paragraph-local; cross-paragraph selection editing is not implemented |
+| TSF `CoreTextEditContext` text/selection/format requests and composition completion | `MainWindow.xaml.cs` | **Written, not compiled or run — needs Windows.** Composition visuals are not separately rendered |
+| Custom TextPattern + ValuePattern automation peer | `DocumentAccessibilitySurface`, `DocumentAutomationPeer`, `DocumentTextRange` | **Written, not compiled or run — needs Windows.** Range bounds/point hit-testing remain basic |
+| `KeyboardAccelerator` bindings from `nl_command_list` | `InstallRegistryAccelerators` | **Written, not compiled or run — needs Windows.** Only recognized command IDs are currently dispatched |
+| New/Open/Save/Save As/Info backstage and close-time unsaved prompt | `ShowBackstageAsync`, `OnAppWindowClosing` | **Written, not compiled or run — needs Windows** |
 | Windows x64/ARM64 CI and Blood DLL | `.github/workflows/windows-winui.yml` | Unverified here; workflow now runs `blood build core --emit cdylib --target windows-x64`; Windows Blood is experimental upstream |
 
 WinUI cannot be built or run on this macOS host. The host build fails before XAML compilation (`NETSDK1100`, Windows targeting not enabled on macOS). No Windows-targeting override was applied; the XAML compiler / Windows App SDK behavior is therefore not evidenced here.
@@ -49,8 +54,9 @@ Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4, Duration:
 
 ## Known gaps
 
-- The WinUI source is a first-pass shell scaffold. Open and New are wired; Save/Save As picker flow is present. The File page is currently a compact dialog, not a full backstage surface. Menu items, full editing, selection, caret/hit testing, transactional typing/format application, command registry binding, and the unsaved-close prompt remain incomplete.
+- All newly added WinUI input, automation, accelerator, backstage, and close-prompt source remains uncompiled and unrun because this host cannot build WinUI. Review it on Windows before treating any row as verified.
 - Canvas drawing consumes bridge display-list coordinates and asks for Carlito, but the font is absent because this worktree has no `core/fonts` source. DirectWrite/Win2D rendering has not been validated.
+- Win2D typography disables DirectWrite `kern`, `liga`, and `clig` features to match core advance widths; visual width matching is unverified until the Windows build is available.
 - The TSF `CoreTextEditContext` scaffold does not yet commit text into transactions or implement composition/selection callbacks. Inline composition rendering is minimal / absent.
 - No custom AutomationPeer with TextPattern/ValuePattern, interaction-level keyboard coverage, focus-ring/contrast audit, or text scaling evidence exists.
 - Atomic save uses a temporary StorageFile followed by `MoveAndReplaceAsync`; Windows behavior is unverified.
