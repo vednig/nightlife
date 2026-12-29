@@ -690,17 +690,25 @@ static void ensure_caret_in_dl(NightWordCanvas *self) {
                          ? self->dl.total_h
                          : ((self->dl.pages > 0 ? self->dl.pages : 1u) * single_h);
   uint64_t cur_span = (self->dl_y_to > self->dl_y_from) ? (self->dl_y_to - self->dl_y_from) : single_h;
-  uint64_t approx_y = 0;
+  uint64_t y_from = 0;
+  uint64_t y_to = 0;
   if (self->caret_para + 1 >= self->n_paras) {
-    approx_y = total_h;
+    y_to = total_h;
+    y_from = (total_h > cur_span) ? (total_h - cur_span) : 0;
   } else {
     double frac = (double)self->caret_para / (double)self->n_paras;
-    approx_y = (uint64_t)llround(frac * (double)total_h);
+    uint64_t approx_y = (uint64_t)llround(frac * (double)total_h);
+    y_from = (approx_y > cur_span / 2) ? (approx_y - cur_span / 2) : 0;
+    y_to = y_from + cur_span;
   }
-  uint64_t y_from = (approx_y > cur_span / 2) ? (approx_y - cur_span / 2) : 0;
-  uint64_t y_to = y_from + cur_span;
+
   self->fetching_range = true;
   fetch_layout_range(self, y_from, y_to, false);
+  for (int step = 0; step < 4 && self->dl.n_lines == 0 && y_from > 0; step++) {
+    y_to = y_from;
+    y_from = (y_to > cur_span) ? (y_to - cur_span) : 0;
+    if (!fetch_layout_range(self, y_from, y_to, false)) break;
+  }
   self->fetching_range = false;
 }
 
@@ -1858,6 +1866,49 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
         pango_font_description_set_weight(desc, r->bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
         pango_font_description_set_style(desc, r->italic ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
         pango_layout_set_font_description(layout, desc);
+
+        /*
+         * If any combining mark is absent from the resolved font (Carlito), normalize
+         * the temporary draw string to NFC so precomposed glyphs render cleanly without
+         * altering r->text or r->advances (which stay indexed by original characters).
+         */
+        bool has_mark = false;
+        const char *scan = draw_txt;
+        const char *scan_end = draw_txt + draw_len;
+        while (scan < scan_end) {
+          if ((unsigned char)*scan >= 0xC0u) {
+            gunichar ch = g_utf8_get_char(scan);
+            if (g_unichar_ismark(ch)) {
+              has_mark = true;
+              break;
+            }
+          }
+          scan = g_utf8_next_char(scan);
+        }
+        char *nfc_buf = NULL;
+        if (has_mark) {
+          PangoFont *pfont = pango_context_load_font(pctx, desc);
+          if (pfont) {
+            bool missing_mark = false;
+            scan = draw_txt;
+            while (scan < scan_end) {
+              gunichar ch = g_utf8_get_char(scan);
+              if (g_unichar_ismark(ch) && !pango_font_has_char(pfont, ch)) {
+                missing_mark = true;
+                break;
+              }
+              scan = g_utf8_next_char(scan);
+            }
+            g_object_unref(pfont);
+            if (missing_mark) {
+              nfc_buf = g_utf8_normalize(draw_txt, (gssize)draw_len, G_NORMALIZE_NFC);
+              if (nfc_buf) {
+                draw_txt = nfc_buf;
+                draw_len = strlen(nfc_buf);
+              }
+            }
+          }
+        }
         pango_font_description_free(desc);
 
         PangoAttrList *attrs = pango_attr_list_new();
@@ -1869,6 +1920,7 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
         pango_attr_list_unref(attrs);
 
         pango_layout_set_text(layout, draw_txt, (int)draw_len);
+        g_free(nfc_buf);
         if (clean_buf) g_string_free(clean_buf, TRUE);
         double layout_baseline_px = (double)pango_layout_get_baseline(layout) / (double)PANGO_SCALE;
         double rx = ox + (double)r->x * s;
