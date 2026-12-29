@@ -29,6 +29,8 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     private var subscriptions: Set<AnyCancellable> = []
     private var dragAnchor: TextPosition?
     private static let gutter: CGFloat = 24
+    /// Tests substitute a private pasteboard so they never touch the user's.
+    var pasteboard = NSPasteboard.general
 
     init(editor: EditorController) {
         self.editor = editor
@@ -38,10 +40,6 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         setAccessibilityIdentifier("document.canvas")
         editor.onTextDidChange = { [weak self] in self?.textChanged() }
         editor.onSelectionDidChange = { [weak self] in self?.selectionChanged() }
-        NSWorkspace.shared.notificationCenter
-            .publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
-            .sink { [weak self] _ in self?.needsDisplay = true }
-            .store(in: &subscriptions)
     }
 
     @available(*, unavailable)
@@ -81,9 +79,11 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     }
 
     private var renderer: PageRenderer {
-        let match = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+        // Increase Contrast swaps in the high-contrast appearances, so one lookup covers all four.
+        let match = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
         return PageRenderer(displayList: editor.displayList, theme: .current(
-            dark: match == .darkAqua, highContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast))
+            dark: match == .darkAqua || match == .accessibilityHighContrastDarkAqua,
+            highContrast: match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua))
     }
 
     private var sheetOrigin: CGPoint {
@@ -255,8 +255,8 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
 
     @objc func copy(_ sender: Any?) {
         guard editor.hasSelection else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(editor.selectedText, forType: .string)
+        pasteboard.clearContents()
+        pasteboard.setString(editor.selectedText, forType: .string)
     }
 
     @objc func cut(_ sender: Any?) {
@@ -266,7 +266,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     }
 
     @objc func paste(_ sender: Any?) {
-        if let text = NSPasteboard.general.string(forType: .string) { editor.insert(text) }
+        if let text = pasteboard.string(forType: .string) { editor.insert(text) }
     }
 
     @objc func delete(_ sender: Any?) { editor.deleteSelection() }
@@ -274,7 +274,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
         case #selector(copy(_:)), #selector(cut(_:)), #selector(delete(_:)): return editor.hasSelection
-        case #selector(paste(_:)): return NSPasteboard.general.string(forType: .string) != nil
+        case #selector(paste(_:)): return pasteboard.string(forType: .string) != nil
         default: return true
         }
     }

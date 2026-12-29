@@ -1,0 +1,367 @@
+import AppKit
+import NightlifeKit
+import XCTest
+@testable import NightWord
+
+/// Drives the running app from inside: key and mouse events go through `NSApp.sendEvent`, so menus,
+/// key equivalents, the input context and the canvas all take part. The open and save panels run in
+/// another process and are not driven here; documents are opened and saved through NSDocument.
+@MainActor
+final class HostedTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    override func tearDown() async throws {
+        for document in NSDocumentController.shared.documents {
+            document.updateChangeCount(.changeCleared)
+            document.windowControllers.forEach { if let sheet = $0.window?.attachedSheet { $0.window?.endSheet(sheet) } }
+            document.close()
+        }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    // MARK: Helpers
+
+    private func wait(_ what: String, _ limit: TimeInterval = 5, until condition: () -> Bool) {
+        let deadline = Date(timeIntervalSinceNow: limit)
+        while !condition(), Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        XCTAssertTrue(condition(), what)
+    }
+
+    private func pause(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
+
+    private func fixture(_ name: String) throws -> URL {
+        let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures/\(name)", withExtension: nil))
+        let copy = folder.appendingPathComponent(name)
+        try FileManager.default.copyItem(at: source, to: copy)
+        return copy
+    }
+
+    private func open(_ url: URL) throws -> WordDocument {
+        var result: Result<NSDocument, Error>?
+        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { document, _, error in
+            result = document.map(Result.success) ?? .failure(error ?? CocoaError(.fileReadUnknown))
+        }
+        wait("open finished") { result != nil }
+        return try ready(XCTUnwrap(try result?.get() as? WordDocument))
+    }
+
+    private func newDocument() throws -> WordDocument {
+        let before = NSDocumentController.shared.documents.count
+        try press("n", .command)
+        wait("⌘N made a document") { NSDocumentController.shared.documents.count == before + 1 }
+        return try ready(XCTUnwrap(NSDocumentController.shared.documents.last as? WordDocument))
+    }
+
+    private func ready(_ document: WordDocument) throws -> WordDocument {
+        let window = try window(document)
+        window.makeKeyAndOrderFront(nil)
+        wait("canvas is focused") { window.firstResponder is CanvasView && window.isKeyWindow }
+        MenuModel.shared.update()
+        pause(0.1)
+        return document
+    }
+
+    private func window(_ document: NSDocument) throws -> NSWindow { try XCTUnwrap(document.windowControllers.first?.window) }
+    private func canvas(_ document: NSDocument) throws -> CanvasView { try XCTUnwrap(window(document).firstResponder as? CanvasView) }
+
+    private static let special: [String: (Int, UInt16)] = [
+        "left": (NSLeftArrowFunctionKey, 123), "right": (NSRightArrowFunctionKey, 124),
+        "down": (NSDownArrowFunctionKey, 125), "up": (NSUpArrowFunctionKey, 126),
+        "delete": (0x7F, 51), "forwardDelete": (NSDeleteFunctionKey, 117), "return": (0x0D, 36),
+    ]
+    private static let codes: [Character: UInt16] = ["a": 0, "s": 1, "z": 6, "b": 11, "w": 13, "o": 31, "u": 32, "i": 34, "n": 45]
+
+    private func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = []) throws {
+        var flags = modifiers, characters = key, code = key.first.flatMap { Self.codes[$0] } ?? 0
+        if let (scalar, special) = Self.special[key] {
+            characters = String(UnicodeScalar(scalar)!)
+            code = special
+            if scalar >= 0xF700 { flags.formUnion([.function, .numericPad]) }
+        }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            NSApp.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil,
+                characters: modifiers.contains(.shift) ? characters.uppercased() : characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)))
+        }
+        pause(0.03)
+    }
+
+    private func mouse(_ type: NSEvent.EventType, _ canvas: CanvasView, _ position: TextPosition, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) throws {
+        let range = NSRange(location: try editor(canvas).inputOffset(of: position), length: 0)
+        let screen = canvas.firstRect(forCharacterRange: range, actualRange: nil)
+        let window = try XCTUnwrap(canvas.window)
+        let point = window.convertPoint(fromScreen: NSPoint(x: screen.minX + 0.5, y: screen.midY))
+        NSApp.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)))
+    }
+
+    private func editor(_ canvas: CanvasView) throws -> EditorController {
+        try XCTUnwrap((canvas.window?.windowController?.document as? WordDocument)?.editor)
+    }
+
+    private func text(_ document: WordDocument) throws -> [String] {
+        try (0..<document.editor.document.paragraphCount()).map { try document.editor.document.paragraphText($0) }
+    }
+
+    /// Asks scripts/test-app.sh, which reads this log, to run `screencapture` on the window.
+    private func snap(_ name: String, _ document: NSDocument) throws {
+        pause(0.4)
+        FileHandle.standardError.write(Data("SNAP \(name) \(try window(document).windowNumber)\n".utf8))
+        pause(0.9)
+    }
+
+    private func save(_ document: WordDocument, to url: URL, _ operation: NSDocument.SaveOperationType) throws {
+        var done = false, failure: Error?
+        document.save(to: url, ofType: "org.openxmlformats.wordprocessingml.document", for: operation) { failure = $0; done = true }
+        wait("save finished") { done }
+        if let failure { throw failure }
+    }
+
+    // MARK: Tests
+
+    func testOpenTypeBoldUndoSaveAsReopen() throws {
+        let document = try open(fixture("sample.docx"))
+        XCTAssertEqual(try text(document)[0], "Night sky evenings")
+        XCTAssertEqual(try window(document).representedURL?.lastPathComponent, "sample.docx")
+        try snap("01-opened", document)
+
+        try press("down", .command)
+        try press("return")
+        for character in "bring tea" { try press(String(character)) }
+        XCTAssertEqual(try text(document).last, "bring tea")
+        XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertTrue(try window(document).isDocumentEdited)
+
+        try press("left", [.option, .shift])
+        XCTAssertEqual(document.editor.selectedText, "tea")
+        try press("b", .command)
+        XCTAssertEqual(document.editor.format, [.bold])
+        try snap("02-typed-bold", document)
+        try press("z", .command)
+        XCTAssertEqual(document.editor.format, [])
+        try press("z", [.command, .shift])
+        XCTAssertEqual(document.editor.format, [.bold])
+
+        let saved = folder.appendingPathComponent("edited.docx")
+        try save(document, to: saved, .saveAsOperation)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertEqual(document.fileURL?.lastPathComponent, "edited.docx")
+        document.close()
+
+        let again = try open(saved)
+        XCTAssertEqual(try text(again).last, "bring tea")
+        try press("down", .command)
+        try press("left", [.option, .shift])
+        XCTAssertEqual(again.editor.format, [.bold])
+        try snap("03-reopened", again)
+    }
+
+    func testSaveCommandWritesInPlace() throws {
+        let url = try fixture("sample.docx"), before = try Data(contentsOf: url)
+        let document = try open(url)
+        try press("x")
+        try press("s", .command)
+        wait("⌘S saved") { !document.isDocumentEdited }
+        XCTAssertNotEqual(try Data(contentsOf: url), before)
+        XCTAssertTrue(NSDocumentController.shared.recentDocumentURLs.contains { $0.lastPathComponent == "sample.docx" })
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["sample.docx"], "no temporary file left behind")
+    }
+
+    func testEditingKeys() throws {
+        let document = try newDocument()
+        for key in ["a", "b", "return", "c", "d"] { try press(key) }
+        XCTAssertEqual(try text(document), ["ab", "cd"])
+        try press("left"); try press("left"); try press("delete")
+        XCTAssertEqual(try text(document), ["abcd"])
+        try press("forwardDelete")
+        XCTAssertEqual(try text(document), ["abd"])
+        try press("left", .shift); try press("left", .shift)
+        try press("i", .command)
+        try press("u", .command)
+        XCTAssertEqual(document.editor.format, [.italic, .underline])
+        try press("a", .command)
+        XCTAssertEqual(document.editor.selectedText, "abd")
+        XCTAssertEqual(document.editor.format, [])
+        for _ in 0..<20 where document.editor.canUndo { try press("z", .command) }
+        XCTAssertEqual(try text(document), [""])
+        XCTAssertFalse(document.isDocumentEdited, "undoing every edit makes the document clean again")
+    }
+
+    func testClosingAnEditedDocumentAsks() throws {
+        let document = try newDocument()
+        try press("x")
+        try press("w", .command)
+        let window = try window(document)
+        wait("close prompt") { window.attachedSheet != nil }
+        try snap("04-close-prompt", document)
+        XCTAssertTrue(NSDocumentController.shared.documents.contains(document))
+    }
+
+    func testFidelityBannerDetailsAndLossWarning() throws {
+        let url = try fixture("table.docx"), before = try Data(contentsOf: url)
+        let document = try open(url)
+        XCTAssertTrue(document.editor.report.unsupported.contains { $0.construct == "w:tbl" })
+        try snap("05-fidelity-banner", document)
+        document.showInfo()
+        let window = try window(document)
+        wait("Info sheet") { window.attachedSheet != nil }
+        try snap("06-fidelity-details", document)
+        (window.windowController as? DocumentWindowController)?.state.showsInfo = false
+        wait("Info closed") { window.attachedSheet == nil }
+
+        guard document.editor.report.contentLoss else { return print("NOTE this core reports content_loss=false; warning path not exercised") }
+        try press("x")
+        try press("s", .command)
+        wait("loss warning") { window.attachedSheet != nil }
+        try snap("07-loss-warning", document)
+        window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: .alertFirstButtonReturn)
+        pause(0.3)
+        XCTAssertEqual(try Data(contentsOf: url), before, "Cancel leaves the file alone")
+        XCTAssertTrue(document.isDocumentEdited)
+    }
+
+    func testCorruptFileFailsWithTheEngineMessage() throws {
+        XCTAssertThrowsError(try open(fixture("corrupt.docx"))) { error in
+            print("CORRUPT", error.localizedDescription, (error as NSError).localizedFailureReason ?? "-")
+        }
+    }
+
+    func testMenuBarMirrorsTheRegistry() throws {
+        _ = try newDocument()
+        let registry = try XCTUnwrap(Engine.registry), bar = try XCTUnwrap(NSApp.mainMenu)
+        func items(_ menu: NSMenu) -> [NSMenuItem] {
+            menu.update()
+            return menu.items.flatMap { [$0] + ($0.submenu.map(items) ?? []) }
+        }
+        let all = items(bar)
+        XCTAssertTrue(Set(["File", "Edit", "Format", "Window", "Help"]).isSubset(of: Set(bar.items.map(\.title))), "\(bar.items.map(\.title))")
+        for id in CommandID.allCases {
+            let shortcut = try XCTUnwrap(registry.shortcut(id)), label = registry.label(id)
+            let item = try XCTUnwrap(all.first { $0.title == label || $0.title == label + "…" }, label)
+            XCTAssertEqual(item.keyEquivalent.lowercased(), String(shortcut.key), label)
+            XCTAssertEqual(item.keyEquivalentModifierMask.contains(.shift) || item.keyEquivalent != item.keyEquivalent.lowercased(), shortcut.shift, label)
+        }
+        let chords = all.filter { !$0.keyEquivalent.isEmpty && !$0.isAlternate }.map { "\($0.keyEquivalentModifierMask.rawValue) \($0.keyEquivalent)" }
+        let repeated = Dictionary(grouping: chords, by: { $0 }).filter { $0.value.count > 1 }.keys
+        XCTAssertTrue(repeated.isEmpty, "conflicting shortcuts: \(repeated)")
+        print("MENUS", all.map { "\($0.title)[\($0.keyEquivalent)]" }.joined(separator: " | "))
+    }
+
+    func testMouseSelection() throws {
+        let document = try open(fixture("sample.docx")), canvas = try canvas(document), editor = try editor(canvas)
+        let first = TextPosition(para: 0, byte: 6), last = TextPosition(para: 0, byte: 9)
+        // The window queue supplies mouse-up; AppKit's own tracking loops are not involved here.
+        try mouse(.leftMouseDown, canvas, first); try mouse(.leftMouseUp, canvas, first)
+        XCTAssertEqual(editor.head, first)
+        try mouse(.leftMouseDown, canvas, last, flags: .shift); try mouse(.leftMouseUp, canvas, last)
+        XCTAssertEqual(editor.selectedText, "sky")
+        try mouse(.leftMouseDown, canvas, first); try mouse(.leftMouseDragged, canvas, TextPosition(para: 0, byte: 18)); try mouse(.leftMouseUp, canvas, last)
+        XCTAssertEqual(editor.selectedText, "sky evenings")
+        try mouse(.leftMouseDown, canvas, first, clicks: 2); try mouse(.leftMouseUp, canvas, first, clicks: 2)
+        XCTAssertEqual(editor.selectedText, "sky")
+        try mouse(.leftMouseDown, canvas, first, clicks: 3); try mouse(.leftMouseUp, canvas, first, clicks: 3)
+        XCTAssertEqual(editor.selectedText, "Night sky evenings")
+        try snap("08-selection", document)
+    }
+
+    func testInputMethodComposition() throws {
+        let document = try newDocument(), canvas = try canvas(document)
+        let none = NSRange(location: NSNotFound, length: 0)
+        canvas.insertText("ab", replacementRange: none)
+        try press("left")
+        canvas.setMarkedText("にほんご", selectedRange: NSRange(location: 4, length: 0), replacementRange: none)
+        XCTAssertTrue(canvas.hasMarkedText())
+        XCTAssertEqual(canvas.markedRange(), NSRange(location: 1, length: 4))
+        XCTAssertEqual(canvas.selectedRange(), NSRange(location: 5, length: 0))
+        XCTAssertEqual(canvas.attributedSubstring(forProposedRange: canvas.markedRange(), actualRange: nil)?.string, "にほんご")
+        XCTAssertGreaterThan(canvas.firstRect(forCharacterRange: canvas.markedRange(), actualRange: nil).height, 0)
+        XCTAssertEqual(try text(document), ["ab"])
+        try snap("09-ime-composition", document)
+        canvas.insertText("日本語", replacementRange: none)
+        XCTAssertFalse(canvas.hasMarkedText())
+        XCTAssertEqual(try text(document), ["a日本語b"])
+        // Press-and-hold accents replace the letter already typed.
+        canvas.insertText("á", replacementRange: NSRange(location: 0, length: 1))
+        XCTAssertEqual(try text(document), ["á日本語b"])
+    }
+
+    func testAccessibility() throws {
+        let document = try open(fixture("sample.docx")), canvas = try canvas(document)
+        XCTAssertTrue(canvas.isAccessibilityElement())
+        XCTAssertEqual(canvas.accessibilityRole(), .textArea)
+        XCTAssertEqual(canvas.accessibilityValue() as? String, try text(document).joined(separator: "\n"))
+        XCTAssertTrue(canvas.isAccessibilityFocused())
+        canvas.setAccessibilitySelectedTextRange(NSRange(location: 6, length: 3))
+        XCTAssertEqual(canvas.accessibilitySelectedText(), "sky")
+        XCTAssertEqual(canvas.accessibilitySelectedTextRange(), NSRange(location: 6, length: 3))
+        XCTAssertEqual(canvas.accessibilityInsertionPointLineNumber(), 0)
+        let second = canvas.accessibilityRange(forLine: 1)
+        XCTAssertEqual(canvas.accessibilityLine(for: second.location), 1)
+        XCTAssertTrue(try XCTUnwrap(canvas.accessibilityString(for: second)).hasPrefix("The observatory"))
+        XCTAssertGreaterThan(canvas.accessibilityFrame(for: NSRange(location: 6, length: 3)).width, 5)
+        XCTAssertGreaterThan(canvas.accessibilityVisibleCharacterRange().length, 0)
+    }
+
+    func testToolbarFormatControl() throws {
+        let document = try newDocument()
+        try press("a")
+        try press("a", .command)
+        let group = try XCTUnwrap(window(document).toolbar?.items.compactMap { $0 as? NSToolbarItemGroup }.first)
+        XCTAssertEqual(group.subitems.map(\.label), ["Bold", "Italic", "Underline"])
+        group.setSelected(true, at: 1)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(group.action), to: group.target, from: group))
+        XCTAssertEqual(document.editor.format, [.italic])
+        try press("b", .command)
+        XCTAssertTrue(group.isSelected(at: 0), "the control follows the document")
+    }
+
+    func testPasteboard() throws {
+        let document = try open(fixture("sample.docx")), canvas = try canvas(document)
+        canvas.pasteboard = NSPasteboard(name: .init("NightWordHostedTests"))
+        document.editor.select(inputRange: NSRange(location: 0, length: 6))
+        canvas.cut(nil)
+        XCTAssertEqual(try text(document)[0], "sky evenings")
+        try press("down", .command)
+        canvas.paste(nil)
+        XCTAssertEqual(try text(document).last, "Café, naïve, 5 €Night ")
+    }
+
+    func testAppearancesAndResize() throws {
+        let document = try open(fixture("sample.docx")), window = try window(document)
+        let wide = document.editor.lineCount
+        for (name, appearance) in [("10-light", NSAppearance.Name.aqua), ("11-dark", .darkAqua),
+                                   ("12-contrast-light", .accessibilityHighContrastAqua), ("13-contrast-dark", .accessibilityHighContrastDarkAqua)] {
+            window.appearance = NSAppearance(named: appearance)
+            try snap(name, document)
+        }
+        window.appearance = nil
+        window.setContentSize(NSSize(width: 460, height: 600))
+        wait("text re-wrapped") { document.editor.lineCount > wide }
+        try snap("14-narrow", document)
+    }
+
+    /// Prints, rather than asserts, the time from key event to finished drawing.
+    func testReportsKeystrokeToPaint() throws {
+        for (name, count) in [("sample.docx", 20), ("long.docx", 5)] {
+            let document = try open(fixture(name)), canvas = try canvas(document)
+            canvas.displayIfNeeded()
+            let time = try ContinuousClock().measure {
+                for _ in 0..<count {
+                    canvas.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+                    canvas.displayIfNeeded()
+                }
+            }
+            print("TIMING keystroke-to-paint \(name) lines=\(document.editor.lineCount) \(time / count)")
+        }
+    }
+}

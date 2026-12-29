@@ -85,6 +85,13 @@ targets:
             CFBundleTypeRole: Editor
             LSHandlerRank: Alternate
             LSItemContentTypes: [org.openxmlformats.wordprocessingml.document]
+  # Runs inside NightWord.app and sends it real events; needs no Accessibility permission.
+  NightWordHostedTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [HostedTests/macOS, { path: UITests/Fixtures, type: folder, buildPhase: resources }]
+    dependencies: [{ target: NightWord }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
   NightWordUITests:
     type: bundle.ui-testing
     platform: macOS
@@ -99,10 +106,14 @@ targets:
     settings: { base: { GENERATE_INFOPLIST_FILE: YES, TEST_TARGET_NAME: NightWordMobile } }
 schemes:
   NightWord:
-    build: { targets: { NightWord: all, NightWordUITests: [test] } }
+    build: { targets: { NightWord: all, NightWordHostedTests: [test] } }
     run: { config: Debug }
-    test: { config: Debug, targets: [NightWordUITests] }
+    test: { config: Debug, targets: [NightWordHostedTests] }
     archive: { config: Release }
+  # Needs the user to authorise macOS Automation Mode.
+  NightWordUI:
+    build: { targets: { NightWord: all, NightWordUITests: [test] } }
+    test: { config: Debug, targets: [NightWordUITests] }
   NightWordMobile:
     build: { targets: { NightWordMobile: all, NightWordMobileUITests: [test] } }
     run: { config: Debug }
