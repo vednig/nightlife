@@ -1,4 +1,4 @@
-/* Verbatim copy of bridge/include/nightlife.h v1.2 (core 104c565), for building the test double. */
+/* Verbatim copy of bridge/include/nightlife.h v1.2 (core 0513a15), for building the test double. */
 /*
  * Nightlife core — C ABI v1.2. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
  * bridge/tests/header_diff.sh checks these prototypes against the ones the Blood compiler emits.
@@ -8,10 +8,13 @@
  *  - Every out-parameter is set to 0 first and stays 0 on failure, a trap included. A NULL out-parameter is NL_E_INVALID_ARG.
  *  - Handles are opaque and never 0. Freed, foreign or made-up handles give NL_E_INVALID_HANDLE.
  *  - The caller owns every handle it receives. Freeing a context frees all its children.
- *  - A context belongs to the thread that created it; other threads get NL_E_THREAD.
+ *  - A context belongs to the thread that created it; other threads get NL_E_THREAD, also once that
+ *    thread has ended. So free it there first: afterwards nobody can.
  *  - If the core traps (a bug in the core), the function returns 0 and blood_last_trap_code() is not 0.
- *    Wrap every call in nl_check(). After a trap the context is lost: its calls return
- *    NL_E_INTERNAL, and nl_ctx_free() still releases the handle.
+ *    Wrap every call in nl_check(). After a trap, and only then, the context is lost: its other calls
+ *    return NL_E_TRAP too, and nl_ctx_free() still releases the handle.
+ *  - Every other status, NL_E_INTERNAL included, leaves the context and its documents valid and as
+ *    they were before the call.
  *
  * Text
  *  - UTF-8 in and out. Offsets are bytes in a paragraph's text.
@@ -43,8 +46,8 @@ extern "C" {
 #define NL_E_RANGE 7
 #define NL_E_VERSION 8
 #define NL_E_THREAD 9
-#define NL_E_TRAP 10       /* produced by nl_check(), never by the core itself */
-#define NL_E_INTERNAL 11   /* out of resources, or the context was lost to an earlier trap */
+#define NL_E_TRAP 10       /* the core trapped in this call, or in an earlier one on this context: free it */
+#define NL_E_INTERNAL 11   /* e.g. a failed save, out of resources; the context and the document stay valid */
 
 #define NL_FORMAT_BOLD 1u
 #define NL_FORMAT_ITALIC 2u
@@ -159,7 +162,7 @@ static inline int32_t nl_check(int32_t status) {
 static inline const char *nl_status_text(int32_t status) {
     switch (status) {
     case NL_OK: return "";
-    case NL_E_FORMAT: return "This file is damaged or is not a Word document, so it cannot be opened.";
+    case NL_E_FORMAT: return "This file is damaged or is not a DOCX document, so it cannot be opened.";
     case NL_E_UNSUPPORTED: return "This kind of document is not supported.";
     case NL_E_UTF8: return "The text contains characters that cannot be read.";
     case NL_E_VERSION: return "Parts of the app do not fit together. Reinstall the app.";

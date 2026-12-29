@@ -91,6 +91,16 @@ class NightlifeCoreTest {
         assertThrows(NightlifeError.InvalidHandle::class.java) { core.closeDocument(1) }
     }
 
+    @Test fun theTrapStatusWithoutARecordAlsoEndsTheContext() {
+        val core = NightlifeCore(native)
+        status["docUndo"] = 10
+        assertThrows(NightlifeError.Trap::class.java) { core.undo(1) }
+        val after = calls.size
+        assertThrows(NightlifeError.Trap::class.java) { core.newDocument() }
+        core.close()
+        assertEquals("$calls", after, calls.size)
+    }
+
     @Test fun anInternalErrorWithoutATrapLeavesTheContextAlive() {
         val core = NightlifeCore(native)
         status["docSaveDocx"] = 11

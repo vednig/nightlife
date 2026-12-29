@@ -208,7 +208,12 @@ class EditorUiTest {
             session.caret.para == para && session.geometry.covers(session.caret)
         }
         key(KeyEvent.KEYCODE_MOVE_END, ctrl)
-        await("the caret on the last line") { caretIsHeldIn(299) }
+        try {
+            await("the caret on the last line") { caretIsHeldIn(299) }
+        } catch (e: AssertionError) {
+            val state = onView { v -> "para=${v.session!!.caret.para} held=${v.session!!.geometry.covers(v.session!!.caret)} focused=${v.isFocused} window=${v.hasWindowFocus()} height=${v.height}" }
+            throw AssertionError("DIAG $state", e)
+        }
         ime { it.commitText("!", 1) }
         assertTrue(text().endsWith("line 299!"))
         screenshot("13-long-document-end")

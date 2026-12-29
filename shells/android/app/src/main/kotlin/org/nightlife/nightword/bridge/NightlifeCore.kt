@@ -168,6 +168,8 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     /** Must run directly after the native call, on the same thread. */
     private fun check(status: Int) {
         latchTrap()?.let { throw it }
+        // A core that trapped earlier answers NL_E_TRAP without a new record.
+        if (status == STATUS_TRAP) throw latch(0, "an earlier call trapped")
         if (status != 0) throw failure(status)
     }
 
@@ -190,10 +192,13 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     private fun latchTrap(): NightlifeError.Trap? {
         val code = native.lastTrapCode()
         if (code == 0) return null
-        val message = native.lastTrapMessage().decodeToString()
+        return latch(code, native.lastTrapMessage().decodeToString())
+    }
+
+    private fun latch(code: Int, detail: String): NightlifeError.Trap {
         // Nothing calls the core again, so reopening alone would not help: say to restart.
         val error = NightlifeError.Trap(code, statusText(STATUS_TRAP) + " Restart NightWord to do that.")
-        error.initCause(IllegalStateException("Blood trap $code: $message"))
+        error.initCause(IllegalStateException("Blood trap $code: $detail"))
         traps[native] = error
         return error
     }
