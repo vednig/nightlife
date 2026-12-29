@@ -11,8 +11,9 @@ case $platform in
         export CODE_SIGNING_ALLOWED=NO ;; # signing for a device needs a developer team
     *) echo "unknown platform $platform" >&2; exit 64 ;;
 esac
-xcodegen generate --quiet
+mkdir -p build
+xcodegen generate --quiet --use-cache --cache-path build/xcodegen.cache
 exec xcodebuild -project NightWord.xcodeproj -scheme "$scheme" -configuration "$config" \
-    -destination "$destination" -derivedDataPath build/xcode \
+    -destination "$destination" -derivedDataPath "${NL_DERIVED_DATA:-build/xcode}" \
     MODULE_CACHE_DIR="$PWD/build/ModuleCache.noindex" \
     COMPILER_INDEX_STORE_ENABLE=NO ${CODE_SIGNING_ALLOWED:+CODE_SIGNING_ALLOWED=$CODE_SIGNING_ALLOWED} "$action"
