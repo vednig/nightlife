@@ -16,3 +16,7 @@ unchanged. `round: 0` is allowed for calibration.
 
 Addendum: the validator's failure message no longer prints the seed id, which leaked it (reported by the
 core-model calibration critic). Future calibrations spawn known-bad and known-good reviews as separate agents.
+
+Addendum 2: to fit the ≤8-agent concurrency limit, the remaining critics are calibrated with one fresh agent that
+reviews A and B in a single session, told explicitly to judge each on its merits. That's weaker independence than
+separate spawns, and it's marked per critic in SUMMARY.md.

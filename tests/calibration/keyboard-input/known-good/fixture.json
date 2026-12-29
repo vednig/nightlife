@@ -9,8 +9,53 @@
       "action": "save"
     },
     {
+      "key": "Ctrl+N",
+      "action": "new"
+    },
+    {
+      "key": "Ctrl+O",
+      "action": "open"
+    },
+    {
+      "key": "Ctrl+P",
+      "action": "print"
+    },
+    {
+      "key": "Ctrl+W",
+      "action": "close"
+    },
+    {
+      "key": "Ctrl+Z",
+      "action": "undo"
+    },
+    {
+      "key": "Ctrl+Y",
+      "action": "redo"
+    },
+    {
+      "key": "Ctrl+X",
+      "action": "cut"
+    },
+    {
+      "key": "Ctrl+C",
+      "action": "copy"
+    },
+    {
+      "key": "Ctrl+V",
+      "action": "paste"
+    },
+    {
+      "key": "Ctrl+F",
+      "action": "find"
+    },
+    {
+      "key": "Ctrl+H",
+      "action": "replace"
+    },
+    {
       "key": "F12",
       "action": "save_as"
     }
-  ]
+  ],
+  "conflicts": []
 }
