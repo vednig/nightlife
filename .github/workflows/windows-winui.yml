@@ -1,36 +1,110 @@
-name: Windows WinUI G1
+name: Windows WinUI Shell (NightWord)
+
+# Runs on the integration branch, which has core/, bridge/ and tests/corpus/ next to shells/.
 on:
   workflow_dispatch:
   push:
-    paths: ['shells/windows/**', '.github/workflows/windows-winui.yml']
+    paths:
+      - "shells/windows/**"
+      - "core/**"
+      - "bridge/**"
+      - "tests/corpus/**"
+      - ".github/workflows/windows-winui.yml"
+  pull_request:
+    paths:
+      - "shells/windows/**"
+      - "core/**"
+      - "bridge/**"
+      - "tests/corpus/**"
+      - ".github/workflows/windows-winui.yml"
+
+permissions:
+  contents: read
+
 jobs:
-  winui:
-    runs-on: windows-latest
+  portable:
+    name: Managed tests, type check and XAML lint
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '8.0.x' }
-      - name: Install verified Blood 0.0.26
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "8.0.x"
+      - run: dotnet test shells/windows/Nightlife.Interop.Tests
+      - run: dotnet build shells/windows/NightWord.TypeCheck
+      - run: dotnet run --project shells/windows/NightWord.XamlLint
+
+  windows:
+    name: Core, real-core tests and MSIX
+    runs-on: windows-2022
+    env:
+      BLOOD_CPU: generic # never tune a shipped library to the build machine
+    defaults:
+      run:
         shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Check that the core's sources are here
         run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'install.ps1'
-          Invoke-WebRequest 'https://raw.githubusercontent.com/anomalyco/blood/v0.0.26/tools/install/install.ps1' -OutFile $installer
-          pwsh -File $installer -Version 0.0.26
-          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          blood --version
-      - name: Build Blood Windows DLL
-        shell: pwsh
+          foreach ($path in 'core/package.blood', 'tests/corpus/docx') {
+            if (-not (Test-Path $path)) { throw "$path is missing: run this on the integration branch." }
+          }
+
+      - name: Install Blood 0.0.26 (every file checked against a pinned SHA-256)
         run: |
-          blood build core --emit cdylib --target windows-x64
-          $dll = Get-ChildItem bridge/out -Filter 'nightlife_core.dll' -Recurse | Select-Object -First 1
-          if (-not $dll) { throw 'Blood build did not produce nightlife_core.dll under bridge/out.' }
-          "NIGHTLIFE_CORE_DLL=$($dll.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Test real-core interop on Windows
-        run: dotnet test shells/windows/Nightlife.Interop.RealCore.Tests/Nightlife.Interop.RealCore.Tests.csproj -c Release -p:NightlifeCoreDylib="$env:NIGHTLIFE_CORE_DLL" -p:CorpusDir=tests/corpus/docx
-      - name: Build x64 and ARM64 packaged app
+          $dir = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'blood-dl')
+          function Get-Pinned($url, $sha256) {
+            $file = Join-Path $dir (Split-Path $url -Leaf)
+            Invoke-WebRequest $url -OutFile $file
+            $actual = (Get-FileHash $file -Algorithm SHA256).Hash
+            if ($actual -ne $sha256) { throw "$url has SHA-256 $actual, expected $sha256" }
+            $file
+          }
+          $release = 'https://github.com/anomalyco/blood/releases/download/v0.0.26'
+          $zip = Get-Pinned "$release/blood-0.0.26-windows-x86_64.zip" '99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb'
+          $sums = Get-Pinned "$release/SHA256SUMS.txt" '52d9e93dadad7a858957e3ec37fc831cbd6251f8b777c04eb5026dcd41285f61'
+          $installer = Get-Pinned 'https://raw.githubusercontent.com/anomalyco/blood/v0.0.26/tools/install/install.ps1' '1c80c4dfb0140b60b75ca2821d3651321e045806b4325b7913be9db40be9d156'
+          $root = Join-Path $env:RUNNER_TEMP 'blood'
+          pwsh -File $installer -Version 0.0.26 -ArchivePath $zip -ChecksumsPath $sums -InstallRoot $root -NoPathUpdate
+          if ($LASTEXITCODE -ne 0) { throw 'The Blood installer failed.' }
+          "$root\bin" | Out-File $env:GITHUB_PATH -Append
+          & "$root\bin\blood.exe" --version
+
+      - name: Build nightlife_core.dll for x64 and ARM64
         run: |
-          dotnet build shells/windows/NightWord/NightWord.csproj -c Release -p:Platform=x64
-          dotnet build shells/windows/NightWord/NightWord.csproj -c Release -p:Platform=ARM64
-      - name: Upload unsigned MSIX
-        uses: actions/upload-artifact@v4
-        with: { name: NightWord-unsigned-msix, path: 'shells/windows/NightWord/bin/**/AppPackages/**/*.msix' }
+          foreach ($arch in 'x64', 'arm64') {
+            $out = Join-Path $env:GITHUB_WORKSPACE "bridge/out/windows-$arch"
+            New-Item -ItemType Directory -Force $out | Out-Null
+            Push-Location core
+            blood build . --release --target "windows-$arch" --emit cdylib -o "$out/nightlife_core.dll"
+            $code = $LASTEXITCODE
+            Pop-Location
+            if ($code -ne 0 -or -not (Test-Path "$out/nightlife_core.dll")) { throw "The $arch core did not build." }
+          }
+
+      - name: Test the bridge and the editor against the real core
+        run: |
+          dotnet test shells/windows/Nightlife.Interop.RealCore.Tests -c Release -p:NightlifeCore=bridge/out/windows-x64/nightlife_core.dll -p:CorpusDir=tests/corpus/docx
+          if ($LASTEXITCODE -ne 0) { throw 'Real-core tests failed.' }
+
+      - name: Build and check the x64 and ARM64 packages
+        run: |
+          foreach ($arch in 'x64', 'arm64') {
+            $packages = Join-Path $env:RUNNER_TEMP "msix/$arch/"
+            dotnet build shells/windows/NightWord/NightWord.csproj -c Release -p:Platform=$($arch -replace 'arm', 'ARM') -p:AppxPackageDir=$packages
+            if ($LASTEXITCODE -ne 0) { throw "The $arch app did not build." }
+            $msix = @(Get-ChildItem $packages -Recurse -Filter 'NightWord*.msix')
+            if ($msix.Count -ne 1) { throw "Expected one $arch package, found $($msix.Count)." }
+            python shells/windows/check_msix.py $arch $msix[0].FullName
+            if ($LASTEXITCODE -ne 0) { throw "The $arch package is incomplete." }
+          }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: NightWord-unsigned-msix
+          path: ${{ runner.temp }}/msix/**/NightWord*.msix
+          if-no-files-found: error
