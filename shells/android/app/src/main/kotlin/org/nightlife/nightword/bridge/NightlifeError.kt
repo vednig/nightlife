@@ -1,6 +1,6 @@
 package org.nightlife.nightword.bridge
 
-/** A failed bridge call. [message] is the text from `nl_ctx_last_error` when the core supplied one. */
+/** A failed bridge call. [message] is fit to show to the user. */
 sealed class NightlifeError(message: String) : RuntimeException(message) {
     class InvalidHandle(message: String) : NightlifeError(message)
     class InvalidArgument(message: String) : NightlifeError(message)

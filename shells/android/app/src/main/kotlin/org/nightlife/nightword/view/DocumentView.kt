@@ -26,6 +26,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
+import java.text.Normalizer
 import org.nightlife.nightword.R
 import org.nightlife.nightword.bridge.NightlifeError
 import org.nightlife.nightword.editor.DisplayList
@@ -71,6 +72,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     /** Pixels per milli-point, and the pixel position of the page's left edge. */
     private var scale = 1f
     private var originX = 0f
+    private var panX = 0f
     private var scrollPx = 0f
     private val topGap = 12f * density
 
@@ -116,32 +118,32 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     }
 
     /**
-     * Chooses the page width to ask the core for. Wide windows get the full Letter page; narrow ones
-     * get a narrower page whose side margins are cropped, so text reflows to the screen.
+     * The page is always the document's own width; fitting it to the window is zoom, done here. A
+     * window narrower than the text column shows the column and crops the margins. Larger text zooms
+     * further and the page then pans sideways.
      */
     private fun updateMetrics() {
-        val s = session ?: return
+        val list = session?.geometry?.list ?: return
         if (width == 0) return
         val fontScale = resources.configuration.fontScale.coerceIn(1f, 2f)
-        val pxPerPoint = BASE_DP_PER_POINT * fontScale * density
-        scale = pxPerPoint / 1000f
-        val visible = ((width - 16 * density) / scale).toInt().coerceAtLeast(MIN_COLUMN)
-        guard {
-            // Margins are the core's choice and may shrink with the page, so ask, read them, and
-            // correct once if the text column would still be wider than the window.
-            // Width 0 is the document's own page.
-            s.setLayoutWidth(0)
-            val own = s.geometry.list
-            if (own.pageWidth - own.margin - own.marginRight > visible) {
-                s.setLayoutWidth(visible + own.margin + own.marginRight)
-            }
-            val list = s.geometry.list
-            val column = list.pageWidth - list.margin - list.marginRight
-            if (column > visible) s.setLayoutWidth((visible.toLong() * list.pageWidth / column).toInt())
-        }
-        originX = (width - s.geometry.list.pageWidth * scale) / 2f
+        val column = (list.pageWidth - list.margin - list.marginRight).coerceAtLeast(1)
+        val fit = (width - 16 * density) / column
+        scale = minOf(BASE_DP_PER_POINT * density / 1000f, fit) * fontScale
+        placePage()
         clampScroll()
         invalidate()
+    }
+
+    private fun placePage() {
+        val list = session?.geometry?.list ?: return
+        val column = (list.pageWidth - list.margin - list.marginRight) * scale
+        val gutter = 8 * density
+        panX = panX.coerceIn(0f, maxOf(0f, column + 2 * gutter - width))
+        originX = if (column + 2 * gutter <= width + 0.5f) {
+            (width - column) / 2f - list.margin * scale
+        } else {
+            gutter - list.margin * scale - panX
+        }
     }
 
     private val contentHeight: Float
@@ -233,9 +235,16 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         }
     }
 
+    /**
+     * Precomposed where Unicode has it, because the bundled font may lack a lone combining mark. Only
+     * what is drawn changes: advances stay indexed by the characters of the original text.
+     */
+    private fun composed(text: String) =
+        if (Normalizer.isNormalized(text, Normalizer.Form.NFC)) text else Normalizer.normalize(text, Normalizer.Form.NFC)
+
     private fun drawRunText(canvas: Canvas, text: String, x: Int, advances: IntArray, baseline: Int, paint: Paint) {
         if ('\t' !in text) {
-            canvas.drawText(text, px(x), py(baseline), paint)
+            canvas.drawText(composed(text), px(x), py(baseline), paint)
             return
         }
         var at = x
@@ -243,7 +252,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         var cp = 0
         while (i < text.length) {
             val tab = text.indexOf('\t', i).let { if (it < 0) text.length else it }
-            if (tab > i) canvas.drawText(text, i, tab, px(at), py(baseline), paint)
+            if (tab > i) canvas.drawText(composed(text.substring(i, tab)), px(at), py(baseline), paint)
             while (i <= tab && i < text.length) {
                 at += advances[cp++]
                 i += Character.charCount(text.codePointAt(i))
@@ -315,6 +324,10 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         val bottom = top + caret.height * scale
         if (top - scrollPx < 0) scrollPx = top - topGap
         else if (bottom - scrollPx > height) scrollPx = bottom - height + topGap
+        val x = px(caret.x)
+        val gutter = 8 * density
+        if (x < gutter) panX -= gutter - x else if (x > width - gutter) panX += x - (width - gutter)
+        placePage()
         clampScroll()
         invalidate()
     }
@@ -374,6 +387,8 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             scrollPx += distanceY
+            panX += distanceX
+            placePage()
             clampScroll()
             invalidate()
             return true
@@ -717,8 +732,6 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE,
             AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH,
         )
-        const val MIN_COLUMN = 72_000
-
         /** One typographic point drawn as 4/3 dp, the usual 100% document zoom. */
         const val BASE_DP_PER_POINT = 4f / 3f
 

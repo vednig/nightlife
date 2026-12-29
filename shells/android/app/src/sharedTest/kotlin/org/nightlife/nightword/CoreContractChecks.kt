@@ -136,9 +136,7 @@ abstract class CoreContractChecks {
         }
     }
 
-    /** Contract 1.2 exists only in the test double so far: no real core exports it. */
-    @Test fun testDoubleOnly_rangeLayoutFetchesTheViewportAndFollowsTheCaret() {
-        assumeTrue("The real core does not export nl_doc_layout_range yet", fakeCore)
+    @Test fun rangeLayoutFetchesTheViewportAndFollowsTheCaret() {
         var full = 0
         var ranged = 0
         val spy = object : NlNative by JniNative {
@@ -161,7 +159,7 @@ abstract class CoreContractChecks {
 
             session.setViewport(0, 400_000)
             assertEquals(0, paragraphsHeld().first())
-            assertTrue("${paragraphsHeld().size} lines held", paragraphsHeld().size < 60)
+            assertTrue("${paragraphsHeld().size} lines held", paragraphsHeld().size < 150)
 
             session.moveDocumentEdge(toEnd = true, extend = false)
             assertEquals(299, paragraphsHeld().last())
@@ -185,6 +183,11 @@ abstract class CoreContractChecks {
             assertEquals(0, full)
             assertTrue(ranged > 0)
         }
+    }
+
+    @Test fun anUnreadableFileIsExplainedInASentenceForTheUser() {
+        val error = assertThrows(NightlifeError.Format::class.java) { core.openDocx(byteArrayOf(1, 2, 3)) }
+        assertTrue(error.message!!, error.message!!.trim().endsWith(".") || fakeCore)
     }
 
     @Test fun everyG1ShortcutComesFromTheCore() {

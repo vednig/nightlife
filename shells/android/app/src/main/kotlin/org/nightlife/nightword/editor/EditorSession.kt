@@ -22,7 +22,6 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     var caret = Pos.START
         private set
 
-    private var layoutWidth = 612_000
     // What is on screen, and what was fetched around it (contract 1.2 only), in milli-points.
     private var viewHeight = 800_000
     private var windowFrom = 0L
@@ -83,14 +82,6 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         }
     }
 
-    fun setLayoutWidth(milliPt: Int) {
-        if (milliPt == layoutWidth) return
-        layoutWidth = milliPt
-        goalX = null
-        relayout()
-        changed(false)
-    }
-
     // ---- the layout window (contract 1.2) ----
 
     /** Tells the session what is on screen. True if other lines were fetched for it. */
@@ -148,7 +139,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         val top = geometry.caret(start).y
         reveal(end)
         val bottom = geometry.caret(end).let { it.y + it.height }
-        val whole = core.layoutRange(doc, layoutWidth, top.toLong(), bottom.toLong())
+        val whole = core.layoutRange(doc, DOCUMENT_WIDTH, top.toLong(), bottom.toLong())
         return (Geometry(DisplayList.parse(whole)).formatOf(start, end) and pendingMask.inv()) or pendingValues
     }
 
@@ -451,9 +442,9 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
 
     private fun relayout() {
         val json = if (core.hasLayoutRange) {
-            core.layoutRange(doc, layoutWidth, windowFrom, windowTo)
+            core.layoutRange(doc, DOCUMENT_WIDTH, windowFrom, windowTo)
         } else {
-            core.layout(doc, layoutWidth)
+            core.layout(doc, DOCUMENT_WIDTH)
         }
         geometry = Geometry(DisplayList.parse(json))
     }
@@ -466,5 +457,10 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         }
         reveal(caret)
         listeners.toList().forEach { it.onEditorChanged(textChanged) }
+    }
+
+    private companion object {
+        /** The document's own page width. The core keeps one layout, so the shell never asks for another. */
+        const val DOCUMENT_WIDTH = 0
     }
 }

@@ -168,23 +168,39 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     /** Must run directly after the native call, on the same thread. */
     private fun check(status: Int) {
         latchTrap()?.let { throw it }
-        if (status != 0) throw NightlifeError.of(status, lastError(status))
+        if (status != 0) throw failure(status)
     }
+
+    /**
+     * For an unreadable or unsupported file and for internal errors the core's message is a sentence
+     * for the user. The rest are shell mistakes: the user gets the status text, and the core's note
+     * travels as the cause, for the log.
+     */
+    private fun failure(status: Int): NightlifeError {
+        val detail = lastError(status)
+        val forUser = status in USER_SENTENCE && detail.isNotEmpty()
+        val error = NightlifeError.of(status, if (forUser) detail else statusText(status))
+        if (!forUser && detail.isNotEmpty()) error.initCause(IllegalStateException(detail))
+        return error
+    }
+
+    private fun statusText(status: Int): String =
+        native.statusText(status).decodeToString().ifEmpty { "Engine error $status" }
 
     private fun latchTrap(): NightlifeError.Trap? {
         val code = native.lastTrapCode()
         if (code == 0) return null
         val message = native.lastTrapMessage().decodeToString()
-        val error = NightlifeError.Trap(
-            code, "The document engine stopped (trap $code): $message. Restart the app to continue.",
-        )
+        // Nothing calls the core again, so reopening alone would not help: say to restart.
+        val error = NightlifeError.Trap(code, statusText(STATUS_TRAP) + " Restart NightWord to do that.")
+        error.initCause(IllegalStateException("Blood trap $code: $message"))
         traps[native] = error
         return error
     }
 
     /** Reads `nl_ctx_last_error` with raw calls so a second failure cannot recurse. */
     private fun lastError(status: Int): String {
-        val fallback = "Engine error $status"
+        val fallback = ""
         if (ctx == 0L) return fallback
         val buf = LongArray(1)
         val got = native.ctxLastError(ctx, buf)
@@ -209,6 +225,9 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         val traps: MutableMap<NlNative, NightlifeError.Trap> = Collections.synchronizedMap(IdentityHashMap())
 
         const val CLIENT_MAJOR = 1
+        const val STATUS_TRAP = 10
+        /** NL_E_FORMAT, NL_E_UNSUPPORTED, NL_E_INTERNAL. */
+        val USER_SENTENCE = setOf(4, 5, 11)
         const val CLIENT_MINOR = 2
         const val BOUNDARY_GRAPHEME = 1
         const val BOUNDARY_WORD = 2

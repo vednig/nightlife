@@ -29,6 +29,7 @@ class NightlifeCoreTest {
         val name = method.name
         when (name) {
             "lastTrapCode" -> trap
+            "statusText" -> "status ${args!![0]}".toByteArray()
             "lastTrapMessage" -> "index out of bounds".toByteArray()
             "abiVersion" -> { trap = 0; version }
             else -> {
@@ -50,7 +51,8 @@ class NightlifeCoreTest {
         trapOn = "docNew"
         val error = assertThrows(NightlifeError.Trap::class.java) { core.newDocument() }
         assertEquals(7, error.trapCode)
-        assertTrue(error.message!!.contains("index out of bounds"))
+        assertTrue(error.message!!.startsWith("status 10"))
+        assertTrue(error.cause!!.message!!.contains("index out of bounds"))
     }
 
     @Test fun afterATrapNothingCallsIntoTheCoreAgain() {
@@ -79,9 +81,25 @@ class NightlifeCoreTest {
         val core = NightlifeCore(native)
         status["docUndo"] = 6
         status["docClose"] = 1
+        status["docNew"] = 4
+        // A shell mistake shows the status text; the core's note is kept for the log.
         val txn = assertThrows(NightlifeError.TxnState::class.java) { core.undo(1) }
-        assertEquals(message, txn.message)
+        assertEquals("status 6", txn.message)
+        assertEquals(message, txn.cause!!.message)
+        // For a bad file the core's sentence is what the user sees.
+        assertEquals(message, assertThrows(NightlifeError.Format::class.java) { core.newDocument() }.message)
         assertThrows(NightlifeError.InvalidHandle::class.java) { core.closeDocument(1) }
+    }
+
+    @Test fun anInternalErrorWithoutATrapLeavesTheContextAlive() {
+        val core = NightlifeCore(native)
+        status["docSaveDocx"] = 11
+        assertEquals(message, assertThrows(NightlifeError.Internal::class.java) { core.saveDocx(1) }.message)
+        // Not a trap: the same context and document stay usable, and are still freed at the end.
+        core.transaction(1) { insert(0, 0, "x") }
+        assertTrue("txnCommit" in calls)
+        core.close()
+        assertEquals("ctxFree", calls.last())
     }
 
     @Test fun aFailureInsideATransactionAborts() {

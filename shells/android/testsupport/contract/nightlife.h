@@ -1,8 +1,6 @@
+/* Verbatim copy of bridge/include/nightlife.h v1.2 (core 104c565), for building the test double. */
 /*
- * TEST DOUBLE HEADER, not normative: the v1.1 header of core f81e2e7, plus the v1.2 nl_doc_layout_range
- * declaration transcribed from docs/BRIDGE.md, which no real core exports yet.
- *
- * Nightlife core — C ABI v1.1. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
+ * Nightlife core — C ABI v1.2. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
  * bridge/tests/header_diff.sh checks these prototypes against the ones the Blood compiler emits.
  *
  * Rules that hold for every function
@@ -59,13 +57,16 @@ extern "C" {
 
 /* ---- Version and context ---- */
 
-/* (major << 16) | minor; v1.1 is 0x00010001. */
+/* (major << 16) | minor; v1.2 is 0x00010002. */
 uint32_t nl_abi_version(void);
 /* NL_E_VERSION if the major version differs or client_minor is newer than the core's. */
 int32_t nl_ctx_new(uint32_t client_major, uint32_t client_minor, uint64_t *out_ctx);
 /* Frees the context with its documents, buffers and transactions. */
 int32_t nl_ctx_free(uint64_t ctx);
-/* UTF-8 message of the last failing call on ctx; empty if none failed. Not cleared by success. */
+/* UTF-8 message of the last failing call on ctx; empty if none failed. Not cleared by success.
+ * For NL_E_FORMAT, NL_E_UNSUPPORTED and NL_E_INTERNAL it is a sentence to show to the user. For the
+ * others, which only a mistake in the shell causes, it is a note for its developer: show
+ * nl_status_text() instead. After a trap there is none. */
 int32_t nl_ctx_last_error(uint64_t ctx, uint64_t *out_buf);
 
 /* ---- Buffers ---- */
@@ -89,10 +90,6 @@ int32_t nl_doc_save_docx(uint64_t ctx, uint64_t doc, uint64_t *out_buf);
  * clean state; edits made after that save keep the document dirty. NL_E_INVALID_ARG if the document
  * was never saved. */
 int32_t nl_doc_mark_saved(uint64_t ctx, uint64_t doc);
-
-/* v1.2: nl_doc_layout restricted to what intersects [y_from, y_to); adds "total_h" and "rev". */
-int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t y_from, uint64_t y_to,
-                            uint64_t *out_buf);
 /* Also discards the document's open transaction, if any. */
 int32_t nl_doc_close(uint64_t ctx, uint64_t doc);
 
@@ -116,7 +113,8 @@ int32_t nl_txn_begin(uint64_t ctx, uint64_t doc, uint64_t *out_txn);
 /* byte_offset must be a character boundary, else NL_E_RANGE. '\n', "\r\n" and '\r' start a new
  * paragraph. Other control characters except tab and U+000B are NL_E_INVALID_ARG. */
 int32_t nl_txn_insert_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, const uint8_t *text, size_t len);
-/* A paragraph break counts as one byte, so deleting past the end joins with the next paragraph.
+/* A paragraph break counts as one byte, so deleting past the end joins with the next paragraph, and one
+ * call deletes a selection over any number of paragraphs.
  * Images, fields and other anchors in the range are kept, as are tables between joined paragraphs. */
 int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, uint64_t byte_len);
 /* Sets the NL_FORMAT_* bits in mask to their value in values. The range stays in one paragraph. */
@@ -135,6 +133,11 @@ int32_t nl_doc_redo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
 /* Display list as JSON, docs/BRIDGE.md. width_milli_pt is the page width (36000..100000000), e.g.
  * 612000 for US Letter; 0 takes it from the document. Widths assume no kerning and no ligatures: draw with both turned off. */
 int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t *out_buf);
+/* The same, with only the lines and blocks that reach into [y_from, y_to) of the canvas, plus "total_h"
+ * and "rev". Use this one to draw: the core keeps the layout, so after an edit only the paragraphs it
+ * touched are broken into lines again. Asking for another width in between throws that away.
+ * NL_E_INVALID_ARG if y_from > y_to; nothing is an error about a range past the end. */
+int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t y_from, uint64_t y_to, uint64_t *out_buf);
 /* The shared command and shortcut registry, JSON. */
 int32_t nl_command_list(uint64_t ctx, uint64_t *out_buf);
 
@@ -150,6 +153,21 @@ extern const char *blood_last_trap_msg(void);
 /* Status of a call including traps: int32_t st = nl_check(nl_doc_new(ctx, &doc)); */
 static inline int32_t nl_check(int32_t status) {
     return blood_last_trap_code() != 0 ? NL_E_TRAP : status;
+}
+
+/* What to tell the user about a status when nl_ctx_last_error() has nothing better. English, G1. */
+static inline const char *nl_status_text(int32_t status) {
+    switch (status) {
+    case NL_OK: return "";
+    case NL_E_FORMAT: return "This file is damaged or is not a Word document, so it cannot be opened.";
+    case NL_E_UNSUPPORTED: return "This kind of document is not supported.";
+    case NL_E_UTF8: return "The text contains characters that cannot be read.";
+    case NL_E_VERSION: return "Parts of the app do not fit together. Reinstall the app.";
+    case NL_E_TXN_STATE: return "Another change is still in progress. Try again.";
+    case NL_E_TRAP: return "Something went wrong in this document. Close it and open it again; changes since the last save may be lost.";
+    case NL_E_INTERNAL: return "Something went wrong. Save your work under another name and restart the app.";
+    default: return "That did not work. Try again.";
+    }
 }
 
 #ifdef __cplusplus

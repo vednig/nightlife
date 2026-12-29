@@ -4,6 +4,7 @@
  */
 #include <jni.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "nightlife.h"
 
@@ -301,4 +302,19 @@ Java_org_nightlife_nightword_bridge_JniNative_docLayoutRange(JNIEnv *env, jobjec
 #else
     return NL_E_UNSUPPORTED;
 #endif
+}
+
+/* The header's own English sentence for a status; used where nl_ctx_last_error has nothing for the user. */
+JNIEXPORT jbyteArray JNICALL
+Java_org_nightlife_nightword_bridge_JniNative_statusText(JNIEnv *env, jobject self, jint status)
+{
+#if NL_ABI_MINOR >= 2
+    const char *text = nl_status_text((int32_t)status);
+#else
+    const char *text = "";
+#endif
+    jsize n = (jsize)strlen(text);
+    jbyteArray out = (*env)->NewByteArray(env, n);
+    if (out != NULL) (*env)->SetByteArrayRegion(env, out, 0, n, (const jbyte *)text);
+    return out;
 }

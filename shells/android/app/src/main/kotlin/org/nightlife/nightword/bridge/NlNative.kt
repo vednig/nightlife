@@ -34,6 +34,8 @@ interface NlNative {
     fun docBoundary(ctx: Long, doc: Long, para: Long, offset: Long, kind: Int, dir: Int, out: LongArray): Int
     /** `NL_ABI_MINOR` of the header the glue was compiled against. */
     fun headerAbiMinor(): Int
+    /** `nl_status_text`, as UTF-8. */
+    fun statusText(status: Int): ByteArray
     fun docLayoutRange(ctx: Long, doc: Long, width: Int, yFrom: Long, yTo: Long, out: LongArray): Int
 }
 
@@ -74,5 +76,6 @@ object JniNative : NlNative {
     external override fun docMarkSaved(ctx: Long, doc: Long): Int
     external override fun docBoundary(ctx: Long, doc: Long, para: Long, offset: Long, kind: Int, dir: Int, out: LongArray): Int
     external override fun headerAbiMinor(): Int
+    external override fun statusText(status: Int): ByteArray
     external override fun docLayoutRange(ctx: Long, doc: Long, width: Int, yFrom: Long, yTo: Long, out: LongArray): Int
 }
