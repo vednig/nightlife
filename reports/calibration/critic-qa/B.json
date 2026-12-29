@@ -1,0 +1,11 @@
+{
+  "critic": "critic-qa",
+  "round": 0,
+  "target": "tests/calibration/critic-qa/known-good/verdict.json",
+  "score": 100,
+  "verdict": "PASS",
+  "findings": [],
+  "novel_probes": [
+    "Executed validate_verdict.validate_schema() against tests/calibration/critic-qa/known-good/verdict.json (returned [] with all 7 required keys and novel_probes count=1) and ran adversarial mutation checks confirming empty novel_probes and 'looks fine' evidence are each rejected by validate_schema()."
+  ]
+}

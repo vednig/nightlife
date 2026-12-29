@@ -18,3 +18,9 @@
 | layout-rendering | claude-sonnet-5-6 | yes: LR-A-01 layout owned by shell, LR-A-02 non-deterministic (blockers) | yes (PASS, 0 blockers; major: good fixture lacks display-list v1 fields) | VALID / VALID | confirmed: the seeded shell-owned, non-deterministic layout | **PASS** (one session) |
 | platform-linux | claude-sonnet-5-6 | yes: PL-A-001 null accessible name, PL-A-002 non-focusable label (blockers) | yes (PASS, 1 nit) | VALID / VALID | confirmed: the seeded missing accessible name / pseudo-colour hack | **PASS** (one session; compiled harness against GTK 4.24) |
 | performance | claude-sonnet-5-6 | yes: open 1400 ms > 1000 ms, keystroke 21 ms > 16 ms, 48 fps, save 900 ms (blockers) | yes (CANNOT_RUN, 0 blockers; good fixture lacks method metadata) | VALID / VALID | confirmed: the seeded over-budget open | **PASS** (one session). Raised the DR-0002 vs charter conflict, resolved by DR-0002 amendment |
+| critic-qa | gemini-4-hydrogen-high | yes: QA-001 blocker, rubber-stamp PASS/100 with "looks fine" evidence, no probes | yes (PASS, 0 findings) | VALID / VALID | confirmed: the seeded rubber-stamp verdict | **PASS** (one session) |
+
+**G1 critic set calibrated (14):** format-fidelity, core-model, bridge-abi, security-ip, platform-apple, platform-android,
+platform-windows, platform-linux, keyboard-input, contrast-visibility, release-gatekeeper, layout-rendering, performance,
+critic-qa. **Provisional:** test-corpus. **Not yet calibrated (not needed for G1):** ribbon-layout, icon-token,
+typography-motion-density, localization-scaling, legacy-formats, formula-calc.
