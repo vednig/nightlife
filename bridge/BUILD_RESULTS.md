@@ -1,6 +1,6 @@
 # Core build and test results
 
-Measured on 2026-12-30 at commit `39dc5ab`, on macOS 15.8.3 arm64 (Apple M4) with Blood 0.0.26. The output blocks are what
+Measured on 2026-12-30 at commit `41e4fc2`, on macOS 15.8.3 arm64 (Apple M4) with Blood 0.0.26. The output blocks are what
 `bridge/build_all.sh`, `bridge/tests/run_tests.sh`, `bridge/tests/android.sh` and `bridge/tests/perf/run.sh` printed, without the checkout path,
 linker warnings and the line for each hostile file.
 
@@ -21,39 +21,45 @@ linker warnings and the line for each hostile file.
 The iOS objects are built for iOS 17.4, so an app with an older deployment target gets linker warnings.
 
 ```
-== macos-arm64: OK (0 s)
+== macos-arm64: OK (1 s)
 ok: built nightlife_core -> bridge/out/macos-arm64/libnightlife_core.a
 bridge/out/macos-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
-== macos-x64: OK (0 s)
+names: OK, 32 files, 1 libraries
+== macos-x64: OK (7 s)
 ok: built nightlife_core -> bridge/out/macos-x64/libnightlife_core.dylib
 bridge/out/macos-x64/libnightlife_core.dylib: Mach-O 64-bit dynamically linked shared library x86_64
 exports: 28 nl_* functions, same as nightlife.h
+names: OK, 32 files, 1 libraries
 @rpath/libnightlife_core.dylib
-== ios-arm64: OK (0 s)
+== ios-arm64: OK (9 s)
 ok: built nightlife_core -> bridge/out/ios-arm64/libnightlife_core.a
 bridge/out/ios-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
-== ios-sim-arm64: OK (0 s)
+names: OK, 32 files, 1 libraries
+== ios-sim-arm64: OK (7 s)
 ok: built nightlife_core -> bridge/out/ios-sim-arm64/libnightlife_core.a
 bridge/out/ios-sim-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
-== android-arm64: OK (1 s)
+names: OK, 32 files, 1 libraries
+== android-arm64: OK (13 s)
 ok: built nightlife_core -> bridge/out/android-arm64/libnightlife_core.so
 bridge/out/android-arm64/libnightlife_core.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, stripped
 exports: 28 nl_* functions, same as nightlife.h
-  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x0dd320 0x0dd320 R E 0x4000
-  LOAD           0x0dd320 0x00000000000e1320 0x00000000000e1320 0x001170 0x001ce0 RW  0x4000
-  LOAD           0x0de490 0x00000000000e6490 0x00000000000e6490 0x0002e0 0x000779 RW  0x4000
+names: OK, 32 files, 1 libraries
+  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x0e50d0 0x0e50d0 R E 0x4000
+  LOAD           0x0e50d0 0x00000000000e90d0 0x00000000000e90d0 0x001170 0x001f30 RW  0x4000
+  LOAD           0x0e6240 0x00000000000ee240 0x00000000000ee240 0x0002e0 0x000751 RW  0x4000
   0x0000000000000001 (NEEDED)          Shared library: [libdl.so]
   0x0000000000000001 (NEEDED)          Shared library: [libc.so]
   0x000000000000000e (SONAME)          Library soname: [libnightlife_core.so]
 copied to shells/android/app/src/main/jniLibs/arm64-v8a
-== linux-x64: OK (0 s)
+== linux-x64: OK (8 s)
 ok: built nightlife_core -> bridge/out/linux-x64/libnightlife_core.a
 bridge/out/linux-x64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
-== xcframework: OK (0 s)
+names: OK, 32 files, 1 libraries
+== xcframework: OK (1 s)
 xcframework successfully written out to: bridge/out/NightlifeCore.xcframework
 Info.plist
 ios-arm64
@@ -82,52 +88,58 @@ clang: error: linker command failed with exit code 1 (use -v to see invocation)
 == corpus: ok
 corpus up to date
 == names: ok
-names: OK, 30 files
+names: OK, 32 files, 1 libraries
 == commands: ok
 command table: 14 commands, same as the registry
 == header_diff: ok
 header_diff: OK, 28 prototypes identical in BRIDGE.md, nightlife.h and the generated header
 == blood_test: ok
 query-v2 test scope=workspace
+nightlife.docx.SEC-18: namespaces that joining brings together stay in the budget (depth 0, Direct) native
+  pass cases=8
+nightlife.docx.SEC-18: what an edit is accepted into saves and opens within the same budget (depth 0, Direct) native
+  pass cases=8
 nightlife.docx.random edits of corpus files always save, reopen and keep their text and parts (depth 0, Direct) native
   pass cases=8
 nightlife.layout.PERF-001: a kept view follows random edits exactly (depth 0, Direct) native
+  pass cases=8
+nightlife.layout.PERF-007: lines broken again after an edit are those of a new layout (depth 0, Direct) native
   pass cases=8
 nightlife.layout.any text lays out consistently at any width (depth 0, Direct) native
   pass cases=8
 nightlife.model.random edits match a string oracle, and undo-all restores the original exactly (depth 0, Direct) native
   pass cases=8
-ok listed=0 picked=71 executed=23 passed=71 failed=0 skipped=0 refused=0 cached=48
+ok listed=0 picked=85 executed=24 passed=85 failed=0 skipped=0 refused=0 cached=61
 == library: ok
 ok: built nightlife_core -> bridge/out/test/libcore.a
 == contract: ok
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 1979 checks, 0 failures
+contract_test: 2027 checks, 0 failures
 roundtrip: 18 files, 68 parts byte-identical when saved unedited; an edit changes only the main part and loses no element;
 splitting, joining and formatting keep the XML valid, the text whole and ids unique
-live heap: 302576 bytes, 19568 more with a context and an empty document
-live heap after 200 open-edit-save-free cycles over the corpus: +851664 bytes
-seed 5, resident MB: 25 25 25 25 25 25 25 26 26 26 end 26
-live heap at the end, everything freed: +1067680 bytes
+live heap: 403248 bytes, 23760 more with a context and an empty document
+live heap after 200 open-edit-save-free cycles over the corpus: +698768 bytes
+seed 5, resident MB: 24 24 25 25 25 25 25 25 15 16 end 17
+live heap at the end, everything freed: +1023184 bytes
 rearranged XML: 11605 files, 7850 opened, edited, saved and read back
 fuzz_api: seed 5, 500000 ops, 2362685 calls, 0 failures; statuses: 0:1907998 1:153687 2:4405 3:6968 4:9898 5:1878 6:56113 7:221738
 == trap_probe: ok
 ok: built nightlife_core -> bridge/out/test/libprobe.a
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 trap probe: status 0, trap code 4, message "trap: bounds_check in nightlife_core:nightlife.bridge.out_of_bounds at bridge/trap_probe.blood:13: index 5 out of bounds for len 1"
-contract_test: 2085 checks, 0 failures
+contract_test: 2133 checks, 0 failures
 == dylib: ok
 ok: built nightlife_core -> bridge/out/test/macos-arm64/libcore.dylib
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 1979 checks, 0 failures
+contract_test: 2027 checks, 0 failures
 == macos_x64: ok
 ok: built nightlife_core -> bridge/out/test/macos-x64/libcore.dylib
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 1979 checks, 0 failures
+contract_test: 2027 checks, 0 failures
 == ios_sim: ok
 ok: built nightlife_core -> bridge/out/test/ios/libcore.a
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 1979 checks, 0 failures
+contract_test: 2027 checks, 0 failures
 == same_bytes: ok
 contract.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 trap_probe.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
@@ -137,34 +149,34 @@ ios_sim.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 
 == fuzz: ok
 ok: built nightlife_core -> bridge/out/test/libcore_asan.a
 planted leak found: FUZZ FAILURE seed=1 op=0: the heap grows with every open-edit-save cycle (status 0, trap 0: -)
-live heap: 45006 bytes, 24936 more with a context and an empty document
+live heap: 45006 bytes, 28672 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 1, resident MB: 395 439 480 519 520 520 520 520 522 523 end 525
-live heap at the end, everything freed: +220 bytes
+seed 1, resident MB: 396 440 482 520 524 523 523 524 528 524 end 525
+live heap at the end, everything freed: +148 bytes
 rearranged XML: 2264 files, 1526 opened, edited, saved and read back
 fuzz_api: seed 1, 100000 ops, 491646 calls, 0 failures; statuses: 0:399518 1:30761 2:898 3:1396 4:2490 5:659 6:11230 7:44694
-live heap: 45006 bytes, 24936 more with a context and an empty document
+live heap: 45006 bytes, 28672 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 2, resident MB: 395 431 474 515 517 519 520 521 521 521 end 522
+seed 2, resident MB: 396 432 473 516 524 525 527 527 530 524 end 523
 live heap at the end, everything freed: +148 bytes
 rearranged XML: 2357 files, 1558 opened, edited, saved and read back
 fuzz_api: seed 2, 100000 ops, 490018 calls, 0 failures; statuses: 0:398269 1:30492 2:901 3:1385 4:2543 5:707 6:11399 7:44322
-live heap: 45006 bytes, 24936 more with a context and an empty document
+live heap: 45006 bytes, 28672 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 3, resident MB: 395 431 476 515 519 520 521 521 522 522 end 522
+seed 3, resident MB: 396 432 472 516 525 527 528 529 530 524 end 523
 live heap at the end, everything freed: +148 bytes
 rearranged XML: 2349 files, 1569 opened, edited, saved and read back
 fuzz_api: seed 3, 100000 ops, 484304 calls, 0 failures; statuses: 0:392682 1:31192 2:905 3:1388 4:2507 5:692 6:11246 7:43692
 == native: ok
 native_width: 40 widths, 0 outside 0.5 pt and 0.5%, largest difference 0.002 pt (2.348 pt if not composed first)
-limits: 22 hostile files, all within bounds
+limits: 63 hostile files, 78 runs, all within bounds
 ```
 
 In the Android emulator:
 
 ```
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 1379 checks, 0 failures
+contract_test: 1427 checks, 0 failures
 same bytes as on this Mac
 Android 16, arm64-v8a, sdk_gphone64_arm64
 ```
@@ -180,28 +192,44 @@ Android 16, arm64-v8a, sdk_gphone64_arm64
   `save_probe.blood`): one reads out of bounds, the other makes a save produce a file that would not open. They are not in the shipped libraries.
 - **ASan sees Blood's memory**: the fuzzed core is built with `blood build --asan`. UBSan covers only the C harness.
 
+- **Hostile files.** `tests/corpus/hostile.py` makes 63 small files that would exhaust a reader, those of the security review among them.
+  Each must open or be refused within 2 s and 512 MB of memory; after an edit it must save and open again. The slowest open took 0.6 s and the
+  largest peak was 399 MB, on this Mac.
+
 ## Speed
 
 ```
-Apple M4, macOS 15.8.3, bdefd82, AC Power, load 6.28 7.32 8.47
-ms: median / p95 / max                 11 pages              101 pages              202 pages
-open                         0.69 /  0.92 /  1.07     5.04 /  5.13 /  5.23    10.77 / 11.32 / 11.38
-open_and_first_view          1.62 /  2.17 /  2.45    11.14 / 11.27 / 11.38    22.99 / 23.79 / 27.56
-key_edit                     0.00 /  0.00 /  0.00     0.00 /  0.00 /  0.01     0.00 /  0.00 /  0.01
-key                          0.04 /  0.04 /  0.05     0.06 /  0.06 /  0.07     0.07 /  0.16 /  0.34
-enter                        0.02 /  0.02 /  0.03     0.04 /  0.04 /  0.06     0.06 /  0.10 /  0.19
-full_layout                  1.43 /  1.45 /  1.45    12.23 / 12.40 / 12.43    23.96 / 24.19 / 24.19
-save                         1.02 /  1.09 /  1.14     9.54 /  9.81 /  9.94    19.22 / 19.44 / 19.49
-viewport JSON, bytes                      43407                  46279                  45676
+Apple M4, macOS 15.8.3, 41e4fc2, AC Power, load 9.17 20.52 21.28
+ms: median / p95 / max                 11 pages              101 pages              202 pages              219 pages             2084 pages
+                                           011p                   101p                   202p                   long                   many
+open                         0.73 /  0.91 /  0.94     5.02 /  5.12 /  5.26    10.26 / 10.73 / 11.09     0.98 /  1.90 /  2.19    35.44 / 36.92 / 38.18
+open_and_first_view          1.15 /  1.44 /  1.48     7.13 /  7.24 /  7.38    14.41 / 14.99 / 15.41     5.86 / 10.30 / 10.85    39.87 / 43.13 / 53.18
+key_edit                     0.00 /  0.00 /  0.01     0.00 /  0.00 /  0.01     0.00 /  0.00 /  0.03     1.20 /  1.36 /  1.78     0.00 /  0.01 /  0.02
+key                          0.10 /  0.12 /  0.14     0.12 /  0.12 /  0.13     0.14 /  0.18 /  0.32     1.31 /  1.51 /  2.26     0.60 /  0.73 / 11.43
+enter                        0.10 /  0.11 /  0.12     0.12 /  0.12 /  0.16     0.15 /  0.16 /  0.17     5.92 /  7.06 /  8.75     1.76 /  2.45 /  4.88
+join                         0.10 /  0.10 /  0.11     0.12 /  0.12 /  0.13     0.13 /  0.14 /  0.16     5.76 /  6.60 /  8.65     1.73 /  2.50 /  6.73
+undo                         0.10 /  0.10 /  0.11     0.12 /  0.12 /  0.13     0.15 /  0.15 /  0.16     4.62 /  5.27 /  6.27     1.74 /  2.45 /  4.98
+scroll                       0.12 /  0.12 /  0.14     0.13 /  0.17 /  0.29     0.13 /  0.14 /  0.15     0.09 /  0.10 /  0.10     0.58 /  0.71 /  1.25
+full_layout                  0.94 /  0.95 /  0.99     8.97 /  9.07 /  9.35    17.95 / 21.33 / 21.82    15.25 / 16.57 / 17.72    24.52 / 28.95 / 30.12
+copy_out                     0.01 /  0.01 /  0.01     0.07 /  0.08 /  0.12     0.14 /  0.23 /  0.25     0.17 /  0.24 /  0.26     0.66 /  0.72 /  0.84
+save                         0.90 /  0.96 /  0.99     9.09 /  9.38 /  9.70    18.31 / 22.68 / 22.72     6.70 /  7.62 /  8.15    32.03 / 38.52 / 38.81
+viewport JSON, bytes                      43517                  45701                  45107                  45990                  15420
+full layout JSON, bytes                  402386                3737414                7502251                8278306               20758442
 ok   keystroke p95 on 101 pages <= 4 ms
-FAIL keystroke p95 on 202 pages <= 2 x 11 pages
+ok   keystroke p95 on 202 pages <= 2 x 11 pages
 ok   Enter p95 on 101 pages <= 4 ms
+ok   join and undo p95 on 101 pages <= 4 ms
+ok   scroll p95 on 202 pages <= 4 ms
+ok   copying the full layout of 101 pages out p95 <= 0.5 ms
+ok   keystroke p95 in a paragraph of 1 MB <= 4 ms
+ok   Enter, join and undo p95 in 100000 paragraphs <= 4 ms
 ok   open 101 pages p95 <= 1000 ms (B-02, core part)
 ok   save 101 pages p95 <= 800 ms (B-07, core part)
 ```
 
 These are times inside the core. Nothing here includes drawing, so B-02, B-05 and B-07 in `docs/BENCHMARKS.md` stay unmeasured. The documents come from
-`bridge/tests/perf/fixtures.py`.
+`bridge/tests/perf/fixtures.py`; "long" is one paragraph of 1 MB, "many" is 100,000 paragraphs of one letter. Splitting or joining the 1 MB paragraph
+breaks all its lines again and takes about 6 ms, more than the 4 ms the other edits stay under.
 
 ## Contract
 
@@ -214,6 +242,7 @@ These are times inside the core. Nothing here includes drawing, so B-02, B-05 an
 
 ## Known gaps
 
+- One memory budget bounds a document (`docs/BRIDGE.md`, "Limits"). An edit that would go over it is refused. A paragraph of more than 3 MiB can only be split.
 - Text in tables, content controls between paragraphs, headers, footers and notes is kept, but cannot be edited and is not laid out.
 - Formatting that comes from styles is not resolved; layout draws direct bold, italic and underline in Carlito 11 pt only.
 - Characters Carlito lacks (CJK, emoji, Arabic) get estimated widths. There is no shaping and no bidirectional layout; the fidelity report says so.
