@@ -1,0 +1,92 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// The real core is dropped here by the core build. Without it, debug builds use the FAKE test double.
+val realCore = file("src/main/jniLibs/arm64-v8a/libnightlife_core.so")
+val usingFakeCore = !realCore.exists()
+
+android {
+    namespace = "org.nightlife.nightword"
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    buildToolsVersion = "37.0.0"
+    ndkVersion = "29.0.13846066"
+
+    defaultConfig {
+        applicationId = "org.nightlife.nightword"
+        minSdk = 28
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0-g1"
+        ndk { abiFilters += "arm64-v8a" }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        externalNativeBuild { cmake { arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON" } }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    buildTypes {
+        debug {
+            externalNativeBuild { cmake { arguments += "-DNL_ALLOW_FAKE=ON" } }
+            buildConfigField("boolean", "USING_FAKE_CORE", "$usingFakeCore")
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            buildConfigField("boolean", "USING_FAKE_CORE", "false")
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+// Layout measures with the core's Carlito, so the shell must draw with the very same files.
+val checkCarlito by tasks.registering {
+    val coreFonts = rootDir.resolve("../../core/fonts")
+    val ours = file("src/main/assets/fonts")
+    doLast {
+        coreFonts.listFiles { f -> f.name.endsWith(".ttf") }?.forEach { core ->
+            val mine = ours.resolve(core.name)
+            check(mine.exists() && mine.readBytes().contentEquals(core.readBytes())) {
+                "${core.name} differs from core/fonts; copy the core's file into app/src/main/assets/fonts"
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkCarlito) }
+
+dependencies {
+    val compose = platform("androidx.compose:compose-bom:2026.12.00")
+    implementation(compose)
+    androidTestImplementation(compose)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.core:core-ktx:1.20.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
+
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}

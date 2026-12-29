@@ -1,0 +1,9 @@
+.gradle/
+build/
+.cxx/
+local.properties
+*.iml
+.idea/
+.kotlin/
+# Placed here by the core build (bridge/build_all.sh); never committed from the shell.
+app/src/main/jniLibs/

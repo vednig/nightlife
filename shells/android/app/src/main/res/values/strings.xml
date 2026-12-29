@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NightWord</string>
+    <string name="untitled">Untitled</string>
+    <string name="unsaved_marker">Unsaved changes</string>
+    <string name="fake_core_banner">Test double core: not the real engine. Do not use for real documents.</string>
+
+    <string name="tab_file">File</string>
+    <string name="tab_home">Home</string>
+    <string name="group_font">Font</string>
+    <string name="bold">Bold</string>
+    <string name="italic">Italic</string>
+    <string name="underline">Underline</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
+
+    <string name="file_new">New</string>
+    <string name="file_open">Open</string>
+    <string name="file_save">Save</string>
+    <string name="file_save_as">Save As</string>
+    <string name="file_info">Info</string>
+
+    <string name="info_name">Name</string>
+    <string name="info_paragraphs">Paragraphs</string>
+    <string name="info_engine">Engine</string>
+    <string name="info_engine_real">Nightlife core, ABI %1$d.%2$d</string>
+    <string name="info_engine_fake">Test double, ABI %1$d.%2$d</string>
+    <string name="info_fidelity">Fidelity report</string>
+    <string name="fidelity_none">Nothing unsupported was found in this document.</string>
+    <string name="fidelity_banner">Some content in this file is not fully supported.</string>
+    <string name="fidelity_banner_loss">Some content in this file will be lost if you save.</string>
+    <string name="details">Details</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="fidelity_item">%1$s × %2$d: %3$s (%4$s)</string>
+
+    <string name="dirty_title">Save changes?</string>
+    <string name="dirty_message">%1$s has unsaved changes.</string>
+    <string name="save">Save</string>
+    <string name="discard">Discard</string>
+    <string name="cancel">Cancel</string>
+    <string name="loss_title">Saving will lose content</string>
+    <string name="loss_message">The fidelity report lists content that cannot be written back. Save a copy to keep the original file intact.</string>
+    <string name="save_anyway">Save anyway</string>
+    <string name="save_copy">Save a copy</string>
+    <string name="error_title">Something went wrong</string>
+    <string name="ok">OK</string>
+    <string name="saved_notice">Saved</string>
+    <string name="save_failed">The file could not be written. Your changes are still open. %1$s</string>
+    <string name="open_failed">The file could not be opened. %1$s</string>
+    <string name="file_too_large">The file is larger than this version can open.</string>
+
+    <string name="document_body">Document body</string>
+    <string name="action_bold">Toggle bold</string>
+    <string name="action_italic">Toggle italic</string>
+    <string name="action_underline">Toggle underline</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="action_select_all">Select all</string>
+    <string name="shortcut_hint">%1$s (%2$s)</string>
+</resources>
