@@ -8,6 +8,7 @@ import org.nightlife.nightword.bridge.FidelityReport
 import org.nightlife.nightword.bridge.NightlifeCore
 import org.nightlife.nightword.bridge.NightlifeError
 import org.nightlife.nightword.bridge.NlNative
+import org.nightlife.nightword.editor.DisplayList
 import java.lang.reflect.Proxy
 
 /** Status and trap mapping, against a scripted stand-in for the JNI layer. No native code runs. */
@@ -16,6 +17,8 @@ class NightlifeCoreTest {
     private var status = HashMap<String, Int>()
     private var trapOn: String? = null
     private var trap = 0
+    private var version = 0x00010000
+    private var lastArgs: List<Any?> = emptyList()
     private val message = "offset is inside a UTF-8 character"
 
     private val native = Proxy.newProxyInstance(
@@ -25,9 +28,10 @@ class NightlifeCoreTest {
         when (name) {
             "lastTrapCode" -> trap
             "lastTrapMessage" -> "index out of bounds".toByteArray()
-            "abiVersion" -> { trap = 0; 0x00010000 }
+            "abiVersion" -> { trap = 0; version }
             else -> {
                 calls += name
+                lastArgs = args.orEmpty().toList()
                 trap = if (name == trapOn) 7 else 0
                 when (name) {
                     "bufLen" -> (args!![2] as LongArray)[0] = message.length.toLong()
@@ -70,6 +74,29 @@ class NightlifeCoreTest {
         Thread { caught = runCatching { core.newDocument() }.exceptionOrNull() }.apply { start(); join() }
         assertTrue(caught is NightlifeError.WrongThread)
         assertTrue("docNew" !in calls)
+    }
+
+    @Test fun aVersion10CoreIsNeverAskedToMarkSaved() {
+        NightlifeCore(native).markSaved(1)
+        assertTrue("docMarkSaved" !in calls)
+    }
+
+    @Test fun aVersion11CoreMarksSavedAndAnswersBoundaries() {
+        version = 0x00010001
+        val core = NightlifeCore(native)
+        core.markSaved(1)
+        assertTrue("docMarkSaved" in calls)
+        core.boundary(1, para = 2, byteOffset = 3, word = true, forward = false)
+        // ctx, doc, para, offset, kind = word, dir = previous
+        assertEquals("[9, 1, 2, 3, 2, 0]", lastArgs.take(6).toString())
+    }
+
+    @Test fun placeholderBlocksAreRead() {
+        val list = DisplayList.parse(
+            """{"v":1,"page":{"w":612000,"h":792000,"margin":72000},"lines":[],
+            "blocks":[{"kind":"table","para_after":0,"y":120000,"h":24000,"label":"Table (3×2)"}]}""",
+        )
+        assertEquals(listOf(DisplayList.Block("table", 120000, 24000, "Table (3×2)")), list.blocks)
     }
 
     @Test fun aReportWithoutTheLossFlagIsAssumedLossy() {

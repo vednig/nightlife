@@ -28,6 +28,7 @@
     <string name="info_fidelity">Fidelity report</string>
     <string name="fidelity_none">Nothing unsupported was found in this document.</string>
     <string name="fidelity_banner">Some content in this file is not fully supported.</string>
+    <string name="fidelity_banner_placeholder">Some content is visible as a placeholder. It can’t be edited here and is preserved on save.</string>
     <string name="fidelity_banner_loss">Some content in this file will be lost if you save.</string>
     <string name="details">Details</string>
     <string name="dismiss">Dismiss</string>

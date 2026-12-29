@@ -274,7 +274,14 @@ private fun FidelityBanner(vm: EditorViewModel, onDetails: () -> Unit) {
         Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_fluent_warning_20_regular), contentDescription = null)
             Text(
-                stringResource(if (report.contentLoss) R.string.fidelity_banner_loss else R.string.fidelity_banner),
+                stringResource(
+                    when {
+                        report.contentLoss -> R.string.fidelity_banner_loss
+                        report.unsupported.any { it.handling == "placeholder-rendered" } ->
+                            R.string.fidelity_banner_placeholder
+                        else -> R.string.fidelity_banner
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
             )

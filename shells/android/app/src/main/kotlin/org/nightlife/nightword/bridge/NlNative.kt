@@ -30,6 +30,8 @@ interface NlNative {
     fun docRedo(ctx: Long, doc: Long, out: IntArray): Int
     fun docLayout(ctx: Long, doc: Long, width: Int, out: LongArray): Int
     fun commandList(ctx: Long, out: LongArray): Int
+    fun docMarkSaved(ctx: Long, doc: Long): Int
+    fun docBoundary(ctx: Long, doc: Long, para: Long, offset: Long, kind: Int, dir: Int, out: LongArray): Int
 }
 
 /** JNI implementation, backed by `app/src/main/cpp/nightlife_jni.c`. */
@@ -66,4 +68,6 @@ object JniNative : NlNative {
     external override fun docRedo(ctx: Long, doc: Long, out: IntArray): Int
     external override fun docLayout(ctx: Long, doc: Long, width: Int, out: LongArray): Int
     external override fun commandList(ctx: Long, out: LongArray): Int
+    external override fun docMarkSaved(ctx: Long, doc: Long): Int
+    external override fun docBoundary(ctx: Long, doc: Long, para: Long, offset: Long, kind: Int, dir: Int, out: LongArray): Int
 }

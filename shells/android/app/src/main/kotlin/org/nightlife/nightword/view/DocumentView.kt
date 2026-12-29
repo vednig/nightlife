@@ -3,10 +3,14 @@ package org.nightlife.nightword.view
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Bundle
 import android.text.InputType
+import android.text.TextPaint
+import android.text.TextUtils
 import android.util.Log
 import android.view.GestureDetector
 import android.view.InputDevice
@@ -17,12 +21,14 @@ import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
 import org.nightlife.nightword.R
 import org.nightlife.nightword.bridge.NightlifeError
+import org.nightlife.nightword.editor.DisplayList
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.Pos
 
@@ -57,6 +63,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
 
     private val fonts = PageFonts(context.assets)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val blockPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
     private val inputManager = context.getSystemService(InputMethodManager::class.java)
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
@@ -135,7 +142,10 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     private val contentHeight: Float
         get() {
             val list = session?.geometry?.list ?: return 0f
-            val bottom = list.lines.lastOrNull()?.let { it.y + it.height + list.margin } ?: 0
+            val bottom = list.margin + maxOf(
+                list.lines.lastOrNull()?.let { it.y + it.height } ?: 0,
+                list.blocks.maxOfOrNull { it.y + it.height } ?: 0,
+            )
             return maxOf(list.pageHeight * list.pages, bottom) * scale + 2 * topGap
         }
 
@@ -183,6 +193,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             }
         }
 
+        list.blocks.forEach { drawBlock(canvas, list, it) }
         drawComposingUnderline(canvas, s)
 
         if (!s.hasSelection && caretVisible && hasFocus()) {
@@ -218,6 +229,26 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             }
         }
     }
+
+    /** A dashed, labelled box, so that content the core cannot lay out is never invisible. */
+    private fun drawBlock(canvas: Canvas, list: DisplayList, block: DisplayList.Block) {
+        val box = blockBox(list, block)
+        blockPaint.color = colors.text
+        blockPaint.style = Paint.Style.STROKE
+        blockPaint.strokeWidth = density
+        blockPaint.pathEffect = DashPathEffect(floatArrayOf(6 * density, 4 * density), 0f)
+        canvas.drawRect(box, blockPaint)
+        blockPaint.style = Paint.Style.FILL
+        blockPaint.pathEffect = null
+        blockPaint.textSize = 12 * resources.configuration.fontScale * density
+        val label = TextUtils.ellipsize(block.label, blockPaint, box.width() - 16 * density, TextUtils.TruncateAt.END)
+        val baseline = box.centerY() - (blockPaint.ascent() + blockPaint.descent()) / 2
+        canvas.drawText(label, 0, label.length, box.left + 8 * density, baseline, blockPaint)
+    }
+
+    private fun blockBox(list: DisplayList, block: DisplayList.Block) = RectF(
+        px(list.margin), py(block.y), px(list.pageWidth - list.margin), py(block.y + block.height),
+    )
 
     private fun drawComposingUnderline(canvas: Canvas, s: EditorSession) {
         val (from, to) = s.composingRange ?: return
@@ -436,10 +467,77 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         session?.let {
             outAttrs.initialSelStart = it.selectionStart
             outAttrs.initialSelEnd = it.selectionEnd
-            outAttrs.initialCapsMode = android.text.TextUtils.getCapsMode(it.index.text, it.selectionStart, outAttrs.inputType)
+            outAttrs.initialCapsMode = TextUtils.getCapsMode(it.index.text, it.selectionStart, outAttrs.inputType)
         }
         return NlInputConnection(this)
     }
+
+    // ---- accessibility: placeholders are children of the text field ----
+
+    private var focusedBlock = -1
+
+    private val blockNodes = object : AccessibilityNodeProvider() {
+        @Suppress("DEPRECATION") // obtain(View) has no replacement below API 30.
+        override fun createAccessibilityNodeInfo(virtualViewId: Int): AccessibilityNodeInfo? {
+            val view = this@DocumentView
+            val list = session?.geometry?.list ?: return null
+            if (virtualViewId == HOST_VIEW_ID) {
+                val host = AccessibilityNodeInfo.obtain(view)
+                view.onInitializeAccessibilityNodeInfo(host)
+                list.blocks.indices.forEach { host.addChild(view, it) }
+                return host
+            }
+            val block = list.blocks.getOrNull(virtualViewId) ?: return null
+            val bounds = Rect().also { blockBox(list, block).roundOut(it) }
+            val visible = bounds.bottom > 0 && bounds.top < height
+            val onScreen = IntArray(2).also { getLocationOnScreen(it) }
+            bounds.offset(onScreen[0], onScreen[1])
+            return AccessibilityNodeInfo.obtain(view, virtualViewId).apply {
+                setParent(view)
+                packageName = context.packageName
+                className = "android.view.View"
+                contentDescription = block.label
+                isEnabled = true
+                isFocusable = true
+                isVisibleToUser = visible
+                setBoundsInScreen(bounds)
+                isAccessibilityFocused = focusedBlock == virtualViewId
+                addAction(
+                    if (isAccessibilityFocused) AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS
+                    else AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS,
+                )
+            }
+        }
+
+        override fun performAction(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {
+            if (virtualViewId == HOST_VIEW_ID) return performAccessibilityAction(action, arguments)
+            val event = when (action) {
+                AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> {
+                    focusedBlock = virtualViewId
+                    AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED
+                }
+                AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> {
+                    focusedBlock = -1
+                    AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED
+                }
+                else -> return false
+            }
+            sendBlockEvent(virtualViewId, event)
+            return true
+        }
+    }
+
+    @Suppress("DEPRECATION") // obtain(int) has no replacement below API 30.
+    private fun sendBlockEvent(id: Int, type: Int) {
+        if (!accessibility.isEnabled) return
+        val event = AccessibilityEvent.obtain(type)
+        event.packageName = context.packageName
+        event.setSource(this, id)
+        parent?.requestSendAccessibilityEvent(this, event)
+    }
+
+    override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider? =
+        if (session?.geometry?.list?.blocks.isNullOrEmpty()) super.getAccessibilityNodeProvider() else blockNodes
 
     // ---- accessibility: exposed as a native multi-line text field ----
 

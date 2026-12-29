@@ -10,7 +10,11 @@ data class DisplayList(
     val lines: List<Line>,
     /** Pages are stacked without gaps: page `n` starts at `n * pageHeight`. */
     val pages: Int = 1,
+    /** Content the core does not lay out yet (v1.1), drawn as labelled boxes. */
+    val blocks: List<Block> = emptyList(),
 ) {
+    data class Block(val kind: String, val y: Int, val height: Int, val label: String)
+
     class Run(
         val x: Int,
         val width: Int,
@@ -74,8 +78,15 @@ data class DisplayList(
                 val end = runs.lastOrNull()?.byteEnd ?: start
                 lines += Line(para, line.getInt("y"), line.getInt("baseline"), line.getInt("h"), runs, start, end)
             }
+            // TODO(v1.1): the contract says "per page"; confirm it is this flat list once the core ships it.
+            val blockArray = root.optJSONArray("blocks")
+            val blocks = List(blockArray?.length() ?: 0) { i ->
+                val block = blockArray!!.getJSONObject(i)
+                Block(block.optString("kind"), block.getInt("y"), block.getInt("h"), block.optString("label"))
+            }
             return DisplayList(
                 page.getInt("w"), page.getInt("h"), page.getInt("margin"), lines, root.optInt("pages", 1).coerceAtLeast(1),
+                blocks,
             )
         }
     }

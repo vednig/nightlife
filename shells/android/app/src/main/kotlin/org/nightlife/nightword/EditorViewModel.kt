@@ -180,19 +180,23 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun write(uri: Uri, then: () -> Unit) {
         val engine = core ?: return
         val s = session ?: return
-        val bytes: ByteArray
-        try {
-            s.finishComposing()
-            bytes = engine.saveDocx(s.doc)
-        } catch (e: NightlifeError) {
-            showError(e)
-            return
-        }
-        // Until the provider accepts the bytes the document counts as unsaved.
-        unwritten = true
-        refreshDirty()
         viewModelScope.launch {
+            // One save at a time: marking saved refers to the bytes serialised last.
             writeLock.withLock {
+                if (session !== s) return@withLock
+                val bytes: ByteArray
+                val revision: Int
+                try {
+                    s.finishComposing()
+                    revision = s.revision
+                    bytes = engine.saveDocx(s.doc)
+                } catch (e: NightlifeError) {
+                    showError(e)
+                    return@withLock
+                }
+                // Until the provider accepts the bytes the document counts as unsaved.
+                unwritten = true
+                refreshDirty()
                 try {
                     val name = withContext(Dispatchers.IO) {
                         io.write(uri, bytes)
@@ -200,12 +204,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     if (session !== s) return@withLock
                     unwritten = false
+                    // Edits made while writing are not in the file, so the document stays dirty then.
+                    if (s.revision == revision) guard { engine.markSaved(s.doc) }
                     refreshDirty()
                     fileUri = uri
                     fileName = name
                     notice = R.string.saved_notice
                     tick++
-                    then()
+                    // Ask again if something changed meanwhile, rather than discard it.
+                    if (s.revision == revision) then() else unlessDirty(then)
                 } catch (e: IOException) {
                     dialog = Dialog.Error(string(R.string.save_failed, e.message ?: ""))
                 } catch (e: SecurityException) {
