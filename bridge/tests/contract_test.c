@@ -585,6 +585,38 @@ static void other_thread(void *entered) {
     if (entered) blood_thread_leave();
 }
 
+/* LR-010, CM-07: layout, report and saved bytes of every corpus file after an edit, as one number that must
+ * be the same on every platform; run_tests.sh and android.sh compare it. */
+static void print_digest(uint64_t ctx, const char *corpus) {
+    static const char *const names[] = {
+        "01-plain-text.docx", "02-formatted-runs.docx", "03-table.docx", "04-footnotes.docx", "05-hyperlink-field.docx",
+        "06-tracked-changes.docx", "07-image.docx", "08-unicode.docx", "09-empty.docx", "10-macros.docm", "11-structure.docx",
+        "12-default-namespace.docx", "13-namespaces.docx", "14-default-no-prefix.docx", "15-container-ids.docx",
+        "16-page-breaks.docx", "17-complex-script.docx", "18-scopes.docx"};
+    uint64_t hash = 0xcbf29ce484222325ULL, total = 0;
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        size_t len = 0;
+        uint64_t doc = 0, txn = 0, buf[3] = {0};
+        uint8_t *d = read_file(corpus, names[i], &len);
+        EXPECT(nl_doc_open_docx(ctx, d, len, &doc), NL_OK);
+        free(d);
+        EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+        EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("Edited \xe6\xbc\xa2, a\nnew line. "), 24), NL_OK);
+        EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+        EXPECT(nl_doc_layout(ctx, doc, 200000, &buf[0]), NL_OK);
+        EXPECT(nl_doc_fidelity_report(ctx, doc, &buf[1]), NL_OK);
+        EXPECT(nl_doc_save_docx(ctx, doc, &buf[2]), NL_OK);
+        for (int k = 0; k < 3; k++) {
+            char *s = text_of(ctx, buf[k], &len);
+            for (size_t j = 0; j < len; j++) hash = (hash ^ (uint8_t)s[j]) * 0x100000001b3ULL;
+            total += len;
+            free(s);
+        }
+        EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    }
+    printf("digest of layouts, reports and saved files: %016llx (%llu bytes)\n", (unsigned long long)hash, (unsigned long long)total);
+}
+
 static volatile int hammering;
 static uint64_t shared_doc;
 
@@ -725,6 +757,7 @@ int main(int argc, char **argv) {
     test_boundaries(ctx);
     test_layout_range(ctx);
     test_endless_line(ctx);
+    print_digest(ctx, corpus);
     test_threads(ctx);
     test_contention(ctx);
     EXPECT(nl_ctx_free(ctx), NL_OK);

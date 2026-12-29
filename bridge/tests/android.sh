@@ -39,7 +39,12 @@ dir=/data/local/tmp/nightlife_contract
 "$adb" -s "$serial" shell "rm -rf $dir && mkdir -p $dir"
 "$adb" -s "$serial" push "$t/contract_test" bridge/out/android-arm64/libnightlife_core.so tests/corpus/docx "$dir/" > /dev/null
 status=0
-"$adb" -s "$serial" shell "cd $dir && ./contract_test docx" || status=$?
+"$adb" -s "$serial" shell "cd $dir && ./contract_test docx" > "$t/log" || status=$?
+cat "$t/log"
+# run_tests.sh leaves what this Mac got.
+if [ -f bridge/out/test/contract.log ]; then
+    if [ "$(grep '^digest' "$t/log" | tr -d '\r')" = "$(grep '^digest' bridge/out/test/contract.log)" ]; then echo "same bytes as on this Mac"; else echo "other bytes than on this Mac"; status=1; fi
+fi
 echo "$("$adb" -s "$serial" shell 'echo "Android $(getprop ro.build.version.release), $(getprop ro.product.cpu.abi), $(getprop ro.product.model)"')"
 "$adb" -s "$serial" shell "rm -rf $dir"
 exit $status

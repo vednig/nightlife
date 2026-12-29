@@ -61,13 +61,21 @@ trap_probe() {
         xcrun clang $warn -DNL_TRAP_PROBE bridge/tests/contract_test.c "$t/libprobe.a" -o "$t/contract_probe" &&
         "$t/contract_probe" "$corpus"
 }
-# The shared library of this Mac, which is not shipped: a call that only Windows has breaks its build.
-dylib() {
-    mkdir -p "$t/dylib" && (cd core && blood build . --release --emit cdylib -o "$t/dylib/libcore.dylib") | tail -1 &&
-        install_name_tool -id "$t/dylib/libcore.dylib" "$t/dylib/libcore.dylib" 2> /dev/null &&
-        codesign --force --sign - "$t/dylib/libcore.dylib" 2> /dev/null &&
-        xcrun clang $warn bridge/tests/contract_test.c "$t/dylib/libcore.dylib" -o "$t/dylib/contract_test" &&
-        "$t/dylib/contract_test" "$corpus"
+# The shared libraries for Macs, arm64 (not shipped: a call that only Windows has breaks its build) and
+# x86_64 (through Rosetta).
+mac_dylib() { # mac_dylib TARGET ARCH
+    d=$t/$1
+    mkdir -p "$d" && (cd core && blood build . --release --target "$1" --emit cdylib -o "$d/libcore.dylib") | tail -1 &&
+        install_name_tool -id "$d/libcore.dylib" "$d/libcore.dylib" 2> /dev/null &&
+        codesign --force --sign - "$d/libcore.dylib" 2> /dev/null &&
+        xcrun clang -arch "$2" $warn bridge/tests/contract_test.c "$d/libcore.dylib" -o "$d/contract_test" &&
+        "$d/contract_test" "$corpus"
+}
+# Every platform lays out, reports and saves the same bytes.
+same_bytes() {
+    for other in contract trap_probe dylib macos_x64 ios_sim; do after $other || return 1; done
+    cd "$t" && grep -H '^digest' contract.log trap_probe.log dylib.log macos_x64.log ios_sim.log || return 1
+    [ "$(cat contract.log trap_probe.log dylib.log macos_x64.log ios_sim.log | grep '^digest' | sort | uniq -c | awk '{print $1}')" = 5 ]
 }
 # The contract test in an iOS simulator. A device that is shut down stays so: the test needs no services.
 ios_sim() {
@@ -108,14 +116,16 @@ step contract contract &
 step trap_probe trap_probe &
 step fuzz fuzz &
 step native native &
-step dylib dylib &
+step dylib mac_dylib macos-arm64 arm64 &
 step ios_sim ios_sim &
+step macos_x64 mac_dylib macos-x64 x86_64 &
+step same_bytes same_bytes &
 wait
 status=0
-for name in corpus names commands header_diff blood_test library contract trap_probe dylib ios_sim fuzz native; do
+for name in corpus names commands header_diff blood_test library contract trap_probe dylib macos_x64 ios_sim same_bytes fuzz native; do
     echo "== $name: $(cat "$t/$name.status")"
     cat "$t/$name.log"
     grep -q '^ok' "$t/$name.status" || status=1
 done
-rm -rf "$t/probe" "$t/hostile" "$t/dylib" "$t/ios" "$t"/*.dSYM
+rm -rf "$t/probe" "$t/hostile" "$t/macos-arm64" "$t/macos-x64" "$t/ios" "$t"/*.dSYM
 exit $status
