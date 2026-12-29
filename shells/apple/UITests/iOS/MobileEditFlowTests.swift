@@ -34,7 +34,7 @@ final class MobileEditFlowTests: XCTestCase {
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
         _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
         // First use shows the keyboard's own tip about sliding to type.
-        let tip = app.buttons["Continue"]
+        let tip = app.buttons["Continue"].firstMatch
         if tip.exists { tip.tap() }
     }
 
@@ -61,6 +61,9 @@ final class MobileEditFlowTests: XCTestCase {
         app.typeText(" sky")
         XCTAssertEqual(text, "Hello night sky")
         attach("01-typed-bold")
+        // Suggestions must be about the word just typed, not an earlier state of the text.
+        let bar = app.keyboards.otherElements["TypingPredictions"].exists ? app.keyboards.otherElements["TypingPredictions"] : app.otherElements["TypingPredictions"]
+        print("NOTE suggestions:", bar.exists ? bar.descendants(matching: .any).allElementsBoundByIndex.map(\.label) : ["no bar"])
         for _ in 0..<4 { app.buttons["edit.undo"].firstMatch.tap() }
         XCTAssertEqual(text, "Hello night")
         app.buttons["edit.redo"].firstMatch.tap()
@@ -119,6 +122,7 @@ final class MobileEditFlowTests: XCTestCase {
         file("menu.file.save_as")
         let save = app.buttons["Save"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 15))
+        sleep(3) // the picker is another process; let it draw
         attach("07-save-as")
     }
 

@@ -242,7 +242,7 @@ public struct FidelityBanner: View {
         .font(.callout)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.yellow.opacity(0.22))
+        .background(.yellow.opacity(0.22), ignoresSafeAreaEdges: [])
         .overlay(alignment: .bottom) { Divider() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fidelity.banner")

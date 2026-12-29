@@ -79,6 +79,7 @@ final class MobileCanvas: UIView, UITextInput {
     var changed: (() -> Void)?
     /// True while the keyboard itself is making the change, so it isn't told about it.
     private var fromKeyboard = false
+    private var noticePending = false
     weak var inputDelegate: UITextInputDelegate?
     lazy var tokenizer: UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
     var markedTextStyle: [NSAttributedString.Key: Any]?
@@ -122,6 +123,17 @@ final class MobileCanvas: UIView, UITextInput {
         fromKeyboard = true
         change()
         fromKeyboard = false
+        // The keyboard isn't told during its own edit, but its suggestions go stale unless it hears of
+        // the new caret afterwards. Not during a composition, which such a notice would end.
+        guard !noticePending else { return }
+        noticePending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.noticePending = false
+            guard self.editor.marked == nil else { return }
+            self.tellKeyboard { $0.selectionWillChange($1) }
+            self.tellKeyboard { $0.selectionDidChange($1) }
+        }
     }
 
     // MARK: Layout and drawing
