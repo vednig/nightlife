@@ -1,0 +1,25 @@
+# DR-0007 — security-ip (core) G1: fix-round limit reached
+
+Status: decided by orchestrator (2026-12-30). Rule: max 3 critic rounds per phase, then a decision record.
+
+## Facts
+- R1 FAIL 38 (5 blockers) — reports/round-1/security-ip.json
+- R2 FAIL 41 (4 blockers, 6 majors) — reports/round-2/security-ip-core.json
+- R3 FAIL 72 at t3/docx-core-bridge-slice@652d4a5, **0 blockers** — reports/round-3/security-ip-core.json
+  - Closed: SEC-01, 03–06, 11–15, 17–20. SEC-18 save/reopen guarantee holds.
+  - Open majors: **SEC-21** (edit copies before refusing: 34 KB file → 701 MB–1.1 GB per keystroke),
+    **SEC-22** (namespace-scope memory charged after the body is read: 8.4 MB → ~590 MB),
+    **SEC-23** (Select All + Delete falsely refused as "too large" on ordinary 5,000-paragraph / picture documents —
+    functional regression from the SEC-16 fix; no data loss).
+  - Minors SEC-24 (3 MiB split rule makes >6 MiB paragraphs unsplittable; contract wording wrong), SEC-25 (52–256 ms
+    keystroke/caret on hostile long paragraphs), SEC-26 (533 KB file opens in 1.8–2.2 s); nit SEC-27 (budget per document).
+
+## Decision
+1. No fourth full round. The core builder gets ONE targeted fix cycle for SEC-21, SEC-22, SEC-23 and SEC-24 (the
+   split rule is the same budget logic as SEC-23). Principles: check the budget BEFORE copying (estimate, then copy);
+   charge namespace scopes as they are read; deletion and splitting never increase the charged size and must never be
+   refused for size; messages must be true.
+2. Verification: the **security-ip** critic re-runs only the SEC-21..24 repros (plus SEC-18 save/reopen and the
+   63-file suite as regression), at the new commit. platform or other critics cannot waive these.
+3. SEC-25/26/27 remain open minors (tracked in the G1 report); they do not block merge.
+4. If the targeted re-check still leaves a major open, it goes to the user as an explicit decision (no silent waiver).
