@@ -1,0 +1,60 @@
+# NightWord Windows G1 shell
+
+## Build and run
+
+On Windows 10/11 with .NET 8, Windows App SDK 1.6+, and MSIX tooling:
+
+```powershell
+dotnet test shells/windows/Nightlife.Interop.Tests/Nightlife.Interop.Tests.csproj
+dotnet build shells/windows/NightWord/NightWord.csproj -c Release -p:Platform=x64
+dotnet build shells/windows/NightWord/NightWord.csproj -c Release -p:Platform=ARM64
+```
+
+The packaged app expects the real `nightlife_core` DLL beside the application. `nightlife_FAKE_TESTONLY.c` is a deliberately tiny fake used only to exercise ABI wrapper calls in the macOS test target. It is never copied or linked into NightWord. Its format bytes are plain test bytes, not DOCX. Do not use it as product evidence.
+
+## Evidence (2026-12-29)
+
+| G1 behaviour | Evidence on this host | Status / core used |
+|---|---|---|
+| .NET 8 interop class library compiles | `dotnet build shells/windows/Nightlife.Interop/Nightlife.Interop.csproj` | Verified on macOS arm64; fake dylib is not required to compile |
+| Open/edit/save/reopen wrapper round trip | `dotnet test shells/windows/Nightlife.Interop.Tests/Nightlife.Interop.Tests.csproj` | Fake dylib only; its payload is not a DOCX |
+| Invalid UTF-8, invalid handle status, transaction-state status | Same test command | Fake dylib; bridge status mapping verified, not core implementation |
+| Real-core ABI / DOCX fidelity | No `bridge/out` artifact or core source present in this worktree or `/Users/ved/nightlife/bridge/out` | Unverified; no real dylib available |
+| WinUI UI, rendering, MSIX, accessibility, keyboard, TSF/IME | `dotnet build shells/windows/NightWord/NightWord.csproj --verbosity minimal` | Unverified on macOS; exact host error is in the work report below |
+| Windows x64/ARM64 CI and Blood DLL | `.github/workflows/windows-winui.yml` | Unverified; current shell worktree has no Blood source/manifest, and Windows Blood is experimental upstream |
+
+WinUI cannot be built or run on this macOS host. The host build fails before XAML compilation (`NETSDK1100`, Windows targeting not enabled on macOS). No Windows-targeting override was applied; the XAML compiler / Windows App SDK behavior is therefore not evidenced here.
+
+Exact WinUI command output:
+
+```text
+$ dotnet build shells/windows/NightWord/NightWord.csproj --verbosity minimal
+  Determining projects to restore...
+/usr/local/share/dotnet/sdk/10.0.100-rc.2.25502-107/Sdks/Microsoft.NET.Sdk/targets/Microsoft.NET.Sdk.FrameworkReferenceResolution.targets(120,5): error NETSDK1100: To build a project targeting Windows on this operating system, set the EnableWindowsTargeting property to true. [shells/windows/NightWord/NightWord.csproj]
+
+Build FAILED.
+    0 Warning(s)
+    1 Error(s)
+```
+
+Interop test result (the run emits two Clang empty-loop warnings from the test fake):
+
+```text
+Test run for .../Nightlife.Interop.Tests.dll (.NETCoreApp,Version=v8.0)
+VSTest version 18.0.0-preview-25502-107 (arm64)
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+Passed!  - Failed:     0, Passed:     5, Skipped:     0, Total:     5, Duration: 271 ms - Nightlife.Interop.Tests.dll (net8.0)
+```
+
+## Known gaps
+
+- The WinUI source is a first-pass shell scaffold. Open and New are wired; Save/Save As picker flow is present. The File page is currently a compact dialog, not a full backstage surface. Menu items, full editing, selection, caret/hit testing, transactional typing/format application, command registry binding, and the unsaved-close prompt remain incomplete.
+- Canvas drawing consumes bridge display-list coordinates and asks for Carlito, but the font is absent because this worktree has no `core/fonts` source. DirectWrite/Win2D rendering has not been validated.
+- The TSF `CoreTextEditContext` scaffold does not yet commit text into transactions or implement composition/selection callbacks. Inline composition rendering is minimal / absent.
+- No custom AutomationPeer with TextPattern/ValuePattern, interaction-level keyboard coverage, focus-ring/contrast audit, or text scaling evidence exists.
+- Atomic save uses a temporary StorageFile followed by `MoveAndReplaceAsync`; Windows behavior is unverified.
+- The icon and manifest are authored, but no MSIX package has been built or signed.
+- Upstream Windows Blood support is experimental. The CI job pins v0.0.26 and uses its upstream installer, which checks archive SHA-256; the repository has no Blood manifest/source for producing the requested DLL yet.
+
+`reports/g1/windows/` has no screenshots because no Windows runtime is available.
