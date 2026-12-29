@@ -368,6 +368,24 @@ public class EditorTests
         Assert.Equal(wholeDocument.SaveDocx(), partDocument.SaveDocx());
     }
 
+    [CoreV12Fact]
+    public void AWindowThatEndsInAWrappedParagraphKnowsWhatItLacks()
+    {
+        using var host = Host(string.Join(' ', Enumerable.Repeat("wrapped", 200)));
+        var whole = new EditorSession(host.Session.Document, ranged: false);
+        for (var line = 0; line < whole.Geometry.LineCount; line++)
+            foreach (var position in new[] { whole.Geometry.LineStart(line), whole.Geometry.LineEnd(line) })
+                foreach (var upstream in new[] { false, true })
+                    foreach (var end in whole.Geometry.Display.lines.Select(l => l.y + l.h))
+                    {
+                        var part = new EditorSession(host.Session.Document, ranged: true);
+                        part.Show(end - 30_000, end - 15_000); // with its spare room it ends inside or after a line
+                        whole.MoveTo(position, false, upstream);
+                        part.MoveTo(position, false, upstream);
+                        Assert.Equal(whole.CaretRect, part.CaretRect);
+                    }
+    }
+
     // ---- WIN-12: the text behind UI Automation ----
 
     private static AccessibleRange Range(DocumentHost host, int start, int end)
@@ -469,6 +487,25 @@ public class EditorTests
         writing.Set();
         await save;
         Assert.True(host.HasUnsavedChanges);
+    });
+
+    /// <summary>
+    /// The core marks its latest nl_doc_save_docx as saved. A recovery point taken while the file is being written is a later
+    /// one, with edits that are not in the file.
+    /// </summary>
+    [CoreV11Fact]
+    public void ARecoveryPointDuringASaveDoesNotHideUnsavedEdits() => UiThread.Run(async () =>
+    {
+        using var folder = new TempFolder();
+        using var host = Host("first");
+        var path = Path.Combine(folder.Path, "a.docx");
+        var save = host.SaveAsync(path);
+        host.Session.Insert(" second");
+        host.CaptureRecoveryPoint();
+        await save;
+        Assert.True(host.HasUnsavedChanges);
+        await host.SaveAsync(path);
+        Assert.False(host.HasUnsavedChanges);
     });
 
     [CoreV11Fact]
