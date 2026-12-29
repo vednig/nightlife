@@ -43,6 +43,8 @@ import kotlin.math.abs
  */
 class DocumentView(context: Context) : View(context), EditorSession.Listener {
     var onError: (Throwable) -> Unit = {}
+    /** Pasting can outlive the view, so whoever owns the document does it. */
+    var onPaste: () -> Unit = {}
 
     var session: EditorSession? = null
         set(value) {
@@ -787,7 +789,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             }
             AccessibilityNodeInfo.ACTION_COPY -> guard { PlainClipboard.copy(context, s) }
             AccessibilityNodeInfo.ACTION_CUT -> guard { PlainClipboard.cut(context, s) }
-            AccessibilityNodeInfo.ACTION_PASTE -> guard { PlainClipboard.paste(context, s) }
+            AccessibilityNodeInfo.ACTION_PASTE -> guard { onPaste() }
             R.id.a11y_bold -> guard { s.toggle(1) }
             R.id.a11y_italic -> guard { s.toggle(2) }
             R.id.a11y_underline -> guard { s.toggle(4) }

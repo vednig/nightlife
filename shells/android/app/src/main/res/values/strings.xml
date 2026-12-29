@@ -57,6 +57,9 @@
     <string name="clipboard_not_copied">The text could not be put on the clipboard, so nothing was changed.</string>
     <string name="clipboard_not_pasted">The clipboard could not be read. Nothing was changed.</string>
     <string name="clipboard_paste_too_large">The clipboard holds more than %1$d MB of text, which is too much to paste. Nothing was changed.</string>
+    <string name="clipboard_paste_timed_out">The clipboard text took too long to arrive, so nothing was pasted.</string>
+    <string name="clipboard_paste_outdated">The document or selection changed while the clipboard was being read, so nothing was pasted.</string>
+    <string name="paste_waiting">Reading the clipboard…</string>
     <string name="saved_notice">Saved</string>
     <string name="save_failed">The file could not be written. Your changes are still open. %1$s</string>
     <string name="open_failed">The file could not be opened. %1$s</string>

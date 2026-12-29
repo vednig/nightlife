@@ -62,6 +62,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import org.nightlife.nightword.BuildConfig
 import org.nightlife.nightword.EditorViewModel
 import org.nightlife.nightword.R
@@ -83,6 +86,7 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
     val view = remember {
         DocumentView(context).apply {
             onError = vm::showError
+            onPaste = vm::paste
             restoreZoom(vm.reflowZoom, vm.pageZoom)
             onZoomChanged = {
                 vm.reflowZoom = reflowZoom
@@ -138,6 +142,7 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
             if (BuildConfig.USING_FAKE_CORE) FakeCoreBanner()
             if (tablet) Ribbon(vm) { sheetOpen = true }
             FidelityBanner(vm) { sheetOpen = true }
+            if (vm.pasting) PasteProgress(vm::cancelPaste)
             AndroidView(
                 factory = { view },
                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("document"),
@@ -157,6 +162,26 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
         }
     }
     Dialogs(vm)
+}
+
+/** Shown while another app is slow to hand over the clipboard's text. */
+@Composable
+private fun PasteProgress(onCancel: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("paste_progress")
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(
+            stringResource(R.string.paste_waiting),
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        TextButton(onClick = onCancel, modifier = Modifier.focusRing().testTag("paste_cancel")) {
+            Text(stringResource(R.string.cancel))
+        }
+    }
 }
 
 @Composable

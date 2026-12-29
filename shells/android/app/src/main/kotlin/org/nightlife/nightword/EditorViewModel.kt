@@ -23,7 +23,9 @@ import org.nightlife.nightword.editor.ClipboardRefused
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.MAX_CLIP_CHARS
 import org.nightlife.nightword.editor.MAX_PASTE_BYTES
+import org.nightlife.nightword.editor.Paster
 import org.nightlife.nightword.files.DocumentIo
+import org.nightlife.nightword.view.PlainClipboard
 import java.io.IOException
 
 /**
@@ -41,6 +43,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         data object Open : Picker
         class Create(val suggestedName: String, val then: () -> Unit) : Picker
     }
+
+    /** A paste is waiting on another app and has been for a moment. */
+    var pasting by mutableStateOf(false)
+        private set
+    private val paster = Paster(viewModelScope, Dispatchers.IO, { session }, { pasting = it }, ::showError)
 
     private val io = DocumentIo(application.contentResolver, application.filesDir)
     private val writeLock = Mutex()
@@ -133,6 +140,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         ClipboardRefused.Reason.NOT_PASTED -> string(R.string.clipboard_not_pasted)
         ClipboardRefused.Reason.PASTE_TOO_LARGE ->
             getApplication<Application>().getString(R.string.clipboard_paste_too_large, MAX_PASTE_BYTES shr 20)
+        ClipboardRefused.Reason.PASTE_TIMED_OUT -> string(R.string.clipboard_paste_timed_out)
+        ClipboardRefused.Reason.PASTE_OUTDATED -> string(R.string.clipboard_paste_outdated)
     }
 
     fun requestNew() = unlessDirty {
@@ -142,8 +151,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun requestOpen() = unlessDirty { picker = Picker.Open }
 
+    fun paste() {
+        guard { paster.paste(PlainClipboard.system(getApplication())) }
+    }
+
+    fun cancelPaste() = paster.cancel()
+
     /** Runs [action] now, or after the user has saved or discarded unsaved changes. */
     fun unlessDirty(action: () -> Unit) {
+        // Leaving the document: a paste arriving later would have no place, or be lost unasked.
+        cancelPaste()
         if (dirty) dialog = Dialog.Dirty(action) else action()
     }
 

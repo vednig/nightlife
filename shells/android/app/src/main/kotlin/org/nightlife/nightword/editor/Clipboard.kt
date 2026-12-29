@@ -11,12 +11,24 @@ interface TextClipboard {
     /** Whether the clipboard now holds [text]. The system can ignore a [put] without saying so. */
     fun holds(text: String): Boolean
 
-    fun get(): String?
+    fun get(): ClipContent?
+}
+
+/** The first item of the clipboard, as text. */
+sealed interface ClipContent {
+    /** Text handed over whole. */
+    class Text(val text: String) : ClipContent
+
+    /**
+     * Text behind a stream. [read] blocks, perhaps for ever, so it does not run on the main thread;
+     * [abort] is what can be done to unblock it.
+     */
+    class Stream(val read: () -> String?, val abort: () -> Unit) : ClipContent
 }
 
 /** A cut, copy or paste that did not happen. The document is as it was. */
 class ClipboardRefused(val reason: Reason, cause: Throwable? = null) : RuntimeException(reason.name, cause) {
-    enum class Reason { TOO_LARGE, NOT_COPIED, NOT_PASTED, PASTE_TOO_LARGE }
+    enum class Reason { TOO_LARGE, NOT_COPIED, NOT_PASTED, PASTE_TOO_LARGE, PASTE_TIMED_OUT, PASTE_OUTDATED }
 }
 
 /**
@@ -64,8 +76,8 @@ fun EditorSession.cutTo(clipboard: TextClipboard) {
     insert("")
 }
 
-fun EditorSession.pasteFrom(clipboard: TextClipboard) {
-    val text = reaching(ClipboardRefused.Reason.NOT_PASTED) { clipboard.get() } ?: return
+/** Puts clipboard text in place of the selection. See [Paster], which fetches it. */
+fun EditorSession.pasteText(text: String) {
     // Also for text the clipboard handed over whole.
     if (utf8Length(text) > MAX_PASTE_BYTES) throw ClipboardRefused(ClipboardRefused.Reason.PASTE_TOO_LARGE)
     // The core refuses control characters that XML cannot store.
@@ -73,7 +85,7 @@ fun EditorSession.pasteFrom(clipboard: TextClipboard) {
     if (clean.isNotEmpty()) insert(clean)
 }
 
-private inline fun <T> reaching(reason: ClipboardRefused.Reason, call: () -> T): T = try {
+internal inline fun <T> reaching(reason: ClipboardRefused.Reason, call: () -> T): T = try {
     call()
 } catch (e: ClipboardRefused) {
     throw e

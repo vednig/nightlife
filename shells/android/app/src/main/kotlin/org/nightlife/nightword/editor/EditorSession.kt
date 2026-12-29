@@ -17,6 +17,9 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
 
     var index = TextIndex(emptyList())
         private set
+    /** Goes up each time the document is read again after a change. */
+    var revision = 0L
+        private set
     var geometry = Geometry(DisplayList.EMPTY)
         private set
     var anchor = Pos.START
@@ -506,6 +509,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
 
     private fun reload() {
         index = TextIndex(core.paragraphs(doc))
+        revision++
         relayout()
         anchor = index.clamp(anchor)
         caret = index.clamp(caret)

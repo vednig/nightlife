@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
                     CommandRegistry.SELECT_ALL -> s.selectAll()
                     CommandRegistry.CUT -> PlainClipboard.cut(this, s)
                     CommandRegistry.COPY -> PlainClipboard.copy(this, s)
-                    CommandRegistry.PASTE -> PlainClipboard.paste(this, s)
+                    CommandRegistry.PASTE -> editor.paste()
                     CommandRegistry.BOLD -> s.toggle(1)
                     CommandRegistry.ITALIC -> s.toggle(2)
                     CommandRegistry.UNDERLINE -> s.toggle(4)

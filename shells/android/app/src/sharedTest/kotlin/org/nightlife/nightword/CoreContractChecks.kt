@@ -22,12 +22,18 @@ import org.nightlife.nightword.editor.MAX_CLIP_CHARS
 import org.nightlife.nightword.editor.TextClipboard
 import org.nightlife.nightword.editor.copyTo
 import org.nightlife.nightword.editor.cutTo
-import org.nightlife.nightword.editor.pasteFrom
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.Pos
 import org.nightlife.nightword.view.PageModel
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.nightlife.nightword.editor.ClipContent
+import org.nightlife.nightword.editor.PASTE_INDICATOR_DELAY_MS
+import org.nightlife.nightword.editor.Paster
 
 /**
  * The JNI glue, the checked wrapper and the editor session against whichever core is linked.
@@ -224,8 +230,30 @@ abstract class CoreContractChecks {
 
         override fun holds(text: String) = held == text
 
-        override fun get() = held
+        override fun get(): ClipContent? = held?.let { ClipContent.Text(it) }
     }
+
+    /** A clipboard whose first item sits behind a stream. */
+    private fun behind(read: () -> String?, abort: () -> Unit = {}) = object : MemoryClipboard() {
+        override fun get(): ClipContent = ClipContent.Stream(read, abort)
+    }
+
+    /**
+     * Pastes and waits for the outcome, on this thread, which owns the core. Returns why it was
+     * refused, whether that came back at once or later.
+     */
+    private fun paste(session: EditorSession, clipboard: TextClipboard): List<RuntimeException> = runBlocking {
+        val refused = ArrayList<RuntimeException>()
+        val paster = Paster(this, Dispatchers.IO, { session }, {}, { refused += it })
+        try {
+            paster.paste(clipboard)
+        } catch (e: ClipboardRefused) {
+            refused += e
+        }
+        refused
+    }
+
+    private fun reasons(refused: List<RuntimeException>) = refused.map { (it as ClipboardRefused).reason }
 
     @Test fun aCutThatCannotReachTheClipboardDeletesNothing() {
         val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep this"))))
@@ -279,10 +307,9 @@ abstract class CoreContractChecks {
         val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep"))))
         session.selectAll()
         val unreadable = object : MemoryClipboard() {
-            override fun get(): String = throw RuntimeException("android.os.TransactionTooLargeException")
+            override fun get(): ClipContent = throw RuntimeException("android.os.TransactionTooLargeException")
         }
-        val error = assertThrows(ClipboardRefused::class.java) { session.pasteFrom(unreadable) }
-        assertEquals(ClipboardRefused.Reason.NOT_PASTED, error.reason)
+        assertEquals(listOf(ClipboardRefused.Reason.NOT_PASTED), reasons(paste(session, unreadable)))
         assertEquals("keep", session.index.text)
         assertFalse(core.isDirty(session.doc))
     }
@@ -308,28 +335,163 @@ abstract class CoreContractChecks {
     @Test fun aPasteOverTheLimitOrCutShortChangesNothing() {
         val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep"))))
         session.selectAll()
-        fun clipboard(read: () -> String) = object : MemoryClipboard() {
-            override fun get() = read()
-        }
         val tooLong = ByteArray(MAX_PASTE_BYTES + 1) { 'x'.code.toByte() }
         val broken = object : InputStream() {
             override fun read(): Int = throw IOException("the provider went away")
         }
         val cases = listOf(
-            Triple("a stream over the limit", clipboard { readClipText(tooLong.inputStream()) }, ClipboardRefused.Reason.PASTE_TOO_LARGE),
+            Triple("a stream over the limit", behind({ readClipText(tooLong.inputStream()) }), ClipboardRefused.Reason.PASTE_TOO_LARGE),
             // Two bytes each, so over the limit although the character count is not.
-            Triple("text over the limit", clipboard { "é".repeat(MAX_PASTE_BYTES / 2 + 1) }, ClipboardRefused.Reason.PASTE_TOO_LARGE),
-            Triple("a stream that fails", clipboard { readClipText(broken) }, ClipboardRefused.Reason.NOT_PASTED),
+            Triple(
+                "text over the limit",
+                MemoryClipboard().apply { held = "é".repeat(MAX_PASTE_BYTES / 2 + 1) },
+                ClipboardRefused.Reason.PASTE_TOO_LARGE,
+            ),
+            Triple("a stream that fails", behind({ readClipText(broken) }), ClipboardRefused.Reason.NOT_PASTED),
         )
         for ((what, from, reason) in cases) {
-            val error = assertThrows(what, ClipboardRefused::class.java) { session.pasteFrom(from) }
-            assertEquals(what, reason, error.reason)
+            assertEquals(what, listOf(reason), reasons(paste(session, from)))
             assertEquals(what, "keep", session.index.text)
             assertEquals(what, Pos(0, 0) to Pos(0, 4), session.start to session.end)
             assertFalse(what, core.isDirty(session.doc))
         }
-        session.pasteFrom(clipboard { readClipText("pasted".byteInputStream()) })
+        assertEquals(emptyList<RuntimeException>(), paste(session, behind({ readClipText("pasted".byteInputStream()) })))
         assertEquals("pasted", session.index.text)
+    }
+
+    /** A stream that gives nothing until [release], or until closed if it can be. */
+    private class Stalling(private val closable: Boolean = false) : InputStream() {
+        private val gate = CountDownLatch(1)
+        @Volatile var closed = false
+        @Volatile var finished = false
+        private var given = false
+
+        override fun read(): Int {
+            gate.await()
+            if (closed && closable) throw IOException("closed")
+            if (given) return -1.also { finished = true }
+            given = true
+            return 'z'.code
+        }
+
+        override fun close() {
+            closed = true
+            if (closable) gate.countDown()
+        }
+
+        fun release() = gate.countDown()
+
+        fun clip() = ClipContent.Stream({ readClipText(this) }, ::close)
+    }
+
+    private fun clipboardOf(content: ClipContent) = object : MemoryClipboard() {
+        override fun get() = content
+    }
+
+    @Test fun aStalledPasteIsAbandonedAtTheTimeLimitWithoutBlockingTheCaller() {
+        val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep"))))
+        // It cannot be closed out of its read, as a pipe from a hung provider may not be.
+        val stalled = Stalling()
+        val waiting = ArrayList<Boolean>()
+        val refused = ArrayList<RuntimeException>()
+        var ticks = 0
+        val started = System.nanoTime()
+        runBlocking {
+            val paster = Paster(this, Dispatchers.IO, { session }, { waiting += it }, { refused += it }, timeoutMillis = 800)
+            paster.paste(clipboardOf(stalled.clip()))
+            assertEquals("Nothing is said at first", emptyList<Boolean>(), waiting)
+            // This thread stands for the main thread, and it goes on running while the read hangs.
+            while (refused.isEmpty() && ticks < 500) {
+                delay(20)
+                ticks++
+            }
+        }
+        val millis = (System.nanoTime() - started) / 1_000_000
+        assertEquals(listOf(ClipboardRefused.Reason.PASTE_TIMED_OUT), reasons(refused))
+        assertTrue("Took $millis ms", millis in 700..4_000)
+        assertTrue("$ticks ticks", ticks > 10)
+        assertEquals("Shown after the delay, then taken away", listOf(true, false), waiting)
+        assertTrue("The read was told to stop", stalled.closed)
+        stalled.release()
+        assertEquals("keep", session.index.text)
+        assertFalse(core.isDirty(session.doc))
+    }
+
+    @Test fun aWaitingPasteCanBeCancelledAndSaysNothing() {
+        val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep"))))
+        val stalled = Stalling(closable = true)
+        val waiting = ArrayList<Boolean>()
+        val refused = ArrayList<RuntimeException>()
+        runBlocking {
+            val paster = Paster(this, Dispatchers.IO, { session }, { waiting += it }, { refused += it })
+            paster.paste(clipboardOf(stalled.clip()))
+            delay(PASTE_INDICATOR_DELAY_MS + 200)
+            paster.cancel()
+        }
+        assertEquals(listOf(true, false), waiting)
+        assertTrue(stalled.closed)
+        assertEquals(emptyList<RuntimeException>(), refused)
+        assertEquals("keep", session.index.text)
+    }
+
+    @Test fun aPasteArrivingAfterAChangeIsDroppedWithAReason() {
+        val changes = mapOf<String, (EditorSession) -> Unit>(
+            "typing" to { it.insert("!") },
+            "moving the caret" to { it.select(Pos(0, 0)) },
+            "selecting" to { it.select(Pos(0, 0), Pos(0, 4)) },
+            "typing and undoing it" to {
+                it.insert("!")
+                it.undo()
+            },
+        )
+        for ((what, change) in changes) {
+            val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep"))))
+            session.select(Pos(0, 4))
+            val slow = Stalling()
+            val refused = ArrayList<RuntimeException>()
+            var after = ""
+            runBlocking {
+                val paster = Paster(this, Dispatchers.IO, { session }, {}, { refused += it })
+                paster.paste(clipboardOf(slow.clip()))
+                change(session)
+                after = session.index.text
+                slow.release()
+            }
+            assertEquals(what, listOf(ClipboardRefused.Reason.PASTE_OUTDATED), reasons(refused))
+            assertEquals(what, after, session.index.text)
+        }
+    }
+
+    @Test fun aPasteArrivingAfterAnotherDocumentOpenedGoesNowhere() {
+        val first = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("first"))))
+        val second = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("second"))))
+        var open = first
+        val slow = Stalling()
+        val refused = ArrayList<RuntimeException>()
+        runBlocking {
+            val paster = Paster(this, Dispatchers.IO, { open }, {}, { refused += it })
+            paster.paste(clipboardOf(slow.clip()))
+            open = second
+            slow.release()
+        }
+        assertEquals(listOf(ClipboardRefused.Reason.PASTE_OUTDATED), reasons(refused))
+        assertEquals("first" to "second", first.index.text to second.index.text)
+    }
+
+    @Test fun anotherPasteTakesThePlaceOfAWaitingOne() {
+        val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep "))))
+        session.select(Pos(0, 5))
+        val stalled = Stalling(closable = true)
+        val refused = ArrayList<RuntimeException>()
+        runBlocking {
+            val paster = Paster(this, Dispatchers.IO, { session }, {}, { refused += it })
+            paster.paste(clipboardOf(stalled.clip()))
+            delay(100) // The first read is under way.
+            paster.paste(MemoryClipboard().apply { held = "this" })
+        }
+        assertEquals("keep this", session.index.text)
+        assertTrue(stalled.closed)
+        assertEquals(emptyList<RuntimeException>(), refused)
     }
 
     /** Bold must judge the whole selection, fetching it a few pages at a time. */

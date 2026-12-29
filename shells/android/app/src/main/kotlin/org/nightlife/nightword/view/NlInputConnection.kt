@@ -123,7 +123,7 @@ class NlInputConnection(private val view: DocumentView) : BaseInputConnection(vi
         android.R.id.selectAll -> edit { it.selectAll() }
         android.R.id.copy -> edit { PlainClipboard.copy(view.context, it) }
         android.R.id.cut -> edit { PlainClipboard.cut(view.context, it) }
-        android.R.id.paste, android.R.id.pasteAsPlainText -> edit { PlainClipboard.paste(view.context, it) }
+        android.R.id.paste, android.R.id.pasteAsPlainText -> edit { view.onPaste() }
         else -> false
     }
 
