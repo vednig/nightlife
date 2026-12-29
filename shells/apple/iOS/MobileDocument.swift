@@ -14,6 +14,8 @@ final class MobileDocument: ObservableObject {
     @Published private(set) var editor: EditorController?
     @Published private(set) var url: URL?
     @Published private(set) var isEdited = false
+    /// The view the user chose; until then it follows the width of the screen.
+    @Published var pageMode: PageMode?
     @Published var picker: Picker?
     @Published var error: AlertText?
     @Published var showsInfo = false

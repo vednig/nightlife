@@ -2,6 +2,11 @@ import CNightlifeCore
 import XCTest
 @testable import NightlifeKit
 
+/// The shell only asks for ranges; the whole layout is what they are checked against.
+@MainActor private extension Document {
+    func layout() throws -> DisplayList { try DisplayList(json: core.bytes { nl_doc_layout(core.ctx, handle, 0, $0) }) }
+}
+
 /// Runs against whichever core `scripts/test-kit.sh` links. Nothing here depends on the double.
 @MainActor
 final class KitTests: XCTestCase {
@@ -152,15 +157,15 @@ final class KitTests: XCTestCase {
 
     func testWordMovementAndSelection() throws {
         let editor = try EditorController(document: core.newDocument())
-        editor.insert("one, two\nthree")
+        editor.insert("one, two!\nthree")
         func at(_ para: Int, _ byte: Int) -> TextPosition { TextPosition(para: para, byte: byte) }
-        // Every boundary the core reports is a stop, both sides of spaces and punctuation included.
+        // Forward to the ends of words and back to their starts; spaces and punctuation are passed over.
         var p = at(0, 0), stops = [p]
         while p != editor.documentEnd { p = editor.destination(.wordRight, from: p); stops.append(p) }
-        XCTAssertEqual(stops, [at(0, 0), at(0, 3), at(0, 4), at(0, 5), at(0, 8), at(1, 0), at(1, 5)])
+        XCTAssertEqual(stops, [at(0, 0), at(0, 3), at(0, 8), at(0, 9), at(1, 0), at(1, 5)])
         var back = [p]
         while p != at(0, 0) { p = editor.destination(.wordLeft, from: p); back.append(p) }
-        XCTAssertEqual(back, stops.reversed())
+        XCTAssertEqual(back, [at(1, 5), at(1, 0), at(0, 9), at(0, 5), at(0, 0)])
 
         editor.selectWord(at: at(0, 1)); XCTAssertEqual(editor.selectedText, "one")
         editor.selectWord(at: at(1, 5)); XCTAssertEqual(editor.selectedText, "three", "at the paragraph's end")
@@ -420,6 +425,85 @@ final class KitTests: XCTestCase {
         editor.setMarked("にほ", selection: NSRange(location: 2, length: 0))
         let at = editor.markedRange!.location
         XCTAssertEqual(editor.inputText(in: NSRange(location: at - 1, length: 4)), editor.inputText.substring(with: NSRange(location: at - 1, length: 4)))
+    }
+
+    /// Reflow (DR-0006): lines break to the room given, and typing never changes the width asked of the core.
+    func testReflowWidthStaysConstantWhileTyping() throws {
+        let editor = try open("long.docx")
+        let changes = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "nightlife_FAKE_width_changes")?.assumingMemoryBound(to: Int32.self)
+        for room in [280_000, 560_000, 280_000] {
+            editor.setTextWidth(room)
+            XCTAssertEqual(Double(editor.displayList.page.textWidth), Double(room), accuracy: 500)
+            for line in editor.displayList.lines {
+                guard let last = line.runs.last else { continue }
+                // A space at the end of a line may hang over.
+                XCTAssertLessThanOrEqual(last.x + last.w - (last.text.last == " " ? last.advances.last! : 0), editor.displayList.page.margin + room + 500)
+            }
+        }
+        let width = editor.displayList.page.w, before = changes?.pointee
+        editor.select(anchor: TextPosition(para: 40, byte: 5), head: TextPosition(para: 40, byte: 5))
+        for key in ["a", " ", "\n", "é"] {
+            editor.insert(key); XCTAssertEqual(editor.displayList.page.w, width)
+            editor.move(.down); editor.move(.documentEnd); editor.show(1_000_000..<1_700_000)
+            XCTAssertEqual(editor.displayList.page.w, width)
+        }
+        editor.deleteBackward(); editor.undo(); editor.redo(); editor.toggle(.bold)
+        _ = editor.lineCount
+        editor.setTextWidth(280_000)
+        XCTAssertEqual(editor.displayList.page.w, width)
+        if let changes, let before { XCTAssertEqual(changes.pointee, before, "no other width was asked for in between") }
+        editor.setTextWidth(nil)
+        XCTAssertEqual(editor.displayList.page.w, 612_000)
+    }
+
+    /// The core refuses an edit that would make the document too large, and the document stays as it was.
+    func testRefusedEditKeepsTheDocument() throws {
+        guard ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] != "fake" else { throw XCTSkip("the double has no limits") }
+        let editor = try EditorController(document: core.newDocument())
+        var errors: [Error] = []
+        editor.onError = { errors.append($0) }
+        editor.insert("keep")
+        editor.insert(String(repeating: "word ", count: 900_000))
+        XCTAssertEqual(try text(editor), ["keep"])
+        let error = try XCTUnwrap(errors.first as? LocalizedError)
+        XCTAssertEqual(errors.count, 1)
+        print("NOTE refused: \(error.errorDescription!) | \(error.failureReason!)")
+        XCTAssertEqual(error.errorDescription, "NightWord couldn’t make that change.")
+        XCTAssertTrue(error.failureReason!.contains("too large"))
+        XCTAssertNil(core.trap)
+        editor.insert("!")
+        XCTAssertEqual(try text(editor), ["keep!"])
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(try text(editor), ["keep"], "the refused edit is not an undo step")
+        XCTAssertEqual(errors.count, 1)
+    }
+
+    /// Typing, deleting and formatting in a paragraph over the core's limit are each refused.
+    func testRefusedEditsInAHugeParagraph() throws {
+        guard ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] != "fake" else { throw XCTSkip("the double has no limits") }
+        let editor = try open("huge-paragraph.docx")
+        var errors: [Error] = []
+        editor.onError = { errors.append($0) }
+        let word = (TextPosition(para: 0, byte: 5), TextPosition(para: 0, byte: 9))
+        let edits: [(String, () -> Void)] = [
+            ("insert", { editor.select(anchor: word.0, head: word.0); editor.insert("x") }),
+            ("delete", { editor.select(anchor: word.0, head: word.1); editor.deleteBackward() }),
+            ("format", { editor.select(anchor: word.0, head: word.1); editor.toggle(.bold) }),
+        ]
+        for (name, edit) in edits {
+            errors = []
+            edit()
+            XCTAssertEqual(errors.count, 1, name)
+            XCTAssertTrue(errors.first is EditRefused, "\(name): \(errors)")
+            XCTAssertEqual(try editor.document.paragraphText(0).utf8.count, 3_500_000, name)
+            XCTAssertFalse(try editor.document.isDirty(), name)
+        }
+        print("NOTE huge paragraph: \((errors.first as? EditRefused)?.failureReason ?? "-")")
+        errors = []
+        editor.move(.documentEnd)
+        editor.insert("!")
+        XCTAssertEqual(try editor.document.paragraphText(1), "After it.!")
+        XCTAssertEqual(errors.count, 0)
     }
 
     /// Contract: one nl_txn_delete_text for the whole range, each paragraph break counted as one byte.

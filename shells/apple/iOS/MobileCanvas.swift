@@ -4,16 +4,34 @@ import UIKit
 
 struct MobileCanvasRepresentable: UIViewRepresentable {
     let editor: EditorController
+    let mode: PageMode
 
-    func makeUIView(context: Context) -> MobileCanvasScrollView { MobileCanvasScrollView(editor: editor) }
-    func updateUIView(_ view: MobileCanvasScrollView, context: Context) {}
+    func makeUIView(context: Context) -> MobileCanvasScrollView { MobileCanvasScrollView(editor: editor, mode: mode) }
+    func updateUIView(_ view: MobileCanvasScrollView, context: Context) { view.mode = mode }
+}
+
+/// DR-0006. Neither changes what is saved.
+enum PageMode: String {
+    /// Lines break to fit the screen. Says nothing about how the document's own pages look.
+    case reflow = "Reflow"
+    /// Lines break as on the document's own page.
+    case page = "Page"
 }
 
 final class MobileCanvasScrollView: UIScrollView {
     let canvas: MobileCanvas
 
-    init(editor: EditorController) {
+    var mode: PageMode {
+        didSet {
+            guard mode != oldValue else { return }
+            isZoomed = false
+            settle()
+        }
+    }
+
+    init(editor: EditorController, mode: PageMode) {
         canvas = MobileCanvas(editor: editor)
+        self.mode = mode
         super.init(frame: .zero)
         alwaysBounceVertical = true
         keyboardDismissMode = .interactive
@@ -39,22 +57,44 @@ final class MobileCanvasScrollView: UIScrollView {
     private var isZoomed = false
 
     @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
-        guard gesture.state == .changed else { return }
-        isZoomed = true
-        let fingers = gesture.location(in: self)
-        zoom(to: min(max(canvas.scale * gesture.scale, canvas.scales(width: bounds.width).smallest), 5), keeping: canvas.sheetPoint(fingers),
-             at: CGPoint(x: fingers.x - bounds.minX, y: fingers.y - bounds.minY))
-        gesture.scale = 1
+        switch gesture.state {
+        case .changed:
+            zoom(by: gesture.scale, around: gesture.location(in: self))
+            gesture.scale = 1
+        case .ended, .cancelled: zoomEnded()
+        default: break
+        }
     }
 
-    /// Resizes the page around `point` of the sheet, which ends up at `spot` on the screen.
-    private func zoom(to scale: CGFloat, keeping point: CGPoint, at spot: CGPoint) {
-        canvas.scale = scale
+    /// Resizes the text and keeps what is under the fingers there. Lines stay as they are until the zoom ends.
+    func zoom(by factor: CGFloat, around fingers: CGPoint) {
+        isZoomed = true
+        let point = canvas.sheetPoint(fingers), spot = CGPoint(x: fingers.x - bounds.minX, y: fingers.y - bounds.minY)
+        canvas.scale = min(max(canvas.scale * factor, canvas.smallestScale(width: bounds.width)), 5)
         resize()
-        let target = canvas.onPage(CGRect(origin: point, size: .zero)).origin, inset = adjustedContentInset
-        contentOffset = CGPoint(x: min(max(target.x - spot.x, 0), contentSize.width - bounds.width),
-                                y: max(min(target.y - spot.y, contentSize.height + inset.bottom - bounds.height), -inset.top))
+        let target = canvas.onPage(CGRect(origin: point, size: .zero)).origin
+        scroll(to: CGPoint(x: target.x - spot.x, y: target.y - spot.y))
+    }
+
+    func zoomEnded() { if mode == .reflow { settle() } }
+
+    private func scroll(to origin: CGPoint) {
+        let inset = adjustedContentInset
+        contentOffset = CGPoint(x: min(max(origin.x, 0), contentSize.width - bounds.width),
+                                y: max(min(origin.y, contentSize.height + inset.bottom - bounds.height), -inset.top))
         setNeedsLayout()
+    }
+
+    /// Lays the document out for this view, screen width and zoom. Only this changes the width the core lays
+    /// out for, and it runs for a new view, rotation or resizing, and a finished zoom; typing never gets here.
+    private func settle() {
+        guard bounds.width > 0 else { return }
+        let first = contentOffset.y > 0 ? canvas.text(at: bounds.origin) : nil
+        canvas.arrange(mode, width: bounds.width, keepingScale: isZoomed)
+        resize()
+        // The same text stays at the top. In Page view, whole lines fit from the left edge of the text.
+        let left = mode == .page && !isZoomed ? canvas.onPage(CGRect(x: canvas.columnStart, y: 0, width: 0, height: 0)).minX - canvas.gutter : contentOffset.x
+        scroll(to: CGPoint(x: left, y: first.map { canvas.frame(of: $0.position).minY + $0.offset } ?? contentOffset.y))
     }
 
     private func resize() {
@@ -66,10 +106,7 @@ final class MobileCanvasScrollView: UIScrollView {
     override func layoutSubviews() {
         super.layoutSubviews()
         resize()
-        if laidOutSize.width != bounds.width, !isZoomed {
-            let top = canvas.sheetPoint(bounds.origin).y
-            zoom(to: canvas.scales(width: bounds.width).natural, keeping: CGPoint(x: canvas.columnStart, y: top), at: CGPoint(x: canvas.gutter, y: 0))
-        }
+        if laidOutSize.width != bounds.width { settle() }
         canvas.showSurface(bounds)
         // The page is one accessibility element, so its placeholders have to be listed beside it.
         let placeholders = canvas.placeholders
@@ -259,7 +296,7 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate {
         return Int(from * 1000)..<Int(to * 1000) + 1
     }
 
-    /// Screen points per point of the page. Lines always break as on the document's own page.
+    /// Screen points per point of the page.
     var scale: CGFloat = 1 {
         didSet {
             guard scale != oldValue else { return }
@@ -267,24 +304,48 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate {
             updateSelectionDisplay()
         }
     }
+    private var mode = PageMode.page
     private(set) var gutter: CGFloat = 8
 
-    func fit(width: CGFloat) -> CGSize {
+    /// Chooses the scale, unless the user has, and tells the core where lines break.
+    func arrange(_ mode: PageMode, width: CGFloat, keepingScale: Bool) {
+        self.mode = mode
         gutter = width < 500 ? 8 : 24
+        let room = max(width - 2 * gutter, 1)
+        switch mode {
+        case .reflow:
+            // As large as text is elsewhere on a phone: 12-point text takes 16 points.
+            if !keepingScale { scale = 4 / 3 }
+            editor.setTextWidth(Int(room / scale * 1000))
+        case .page:
+            editor.setTextWidth(nil)
+            // Full size or, on a narrower screen, as large as whole lines allow.
+            if !keepingScale { scale = min(1, room * 1000 / CGFloat(max(editor.displayList.page.textWidth, 1))) }
+        }
+        updateSelectionDisplay()
+        setNeedsDisplay()
+    }
+
+    /// In Page view the whole page fits.
+    func smallestScale(width: CGFloat) -> CGFloat {
+        mode == .reflow ? 0.75 : min(1, max(width - 2 * gutter, 1) / renderer.sheetSize.width)
+    }
+
+    func fit(width: CGFloat) -> CGSize {
         let sheet = renderer.sheetSize
-        return CGSize(width: max(width, sheet.width * scale + 2 * gutter), height: sheet.height * scale + 2 * gutter)
+        return CGSize(width: mode == .reflow ? width : max(width, sheet.width * scale + 2 * gutter), height: sheet.height * scale + 2 * gutter)
     }
 
     /// The left edge of the text on the sheet.
     var columnStart: CGFloat { CGFloat(editor.displayList.page.margin) / 1000 }
 
-    /// To begin with, full size or, on a narrower screen, as large as whole lines allow; at the smallest,
-    /// the whole page fits.
-    func scales(width: CGFloat) -> (smallest: CGFloat, natural: CGFloat) {
-        let page = editor.displayList.page, room = max(width - 2 * gutter, 1)
-        let column = CGFloat(page.w - page.margin - (page.margins?.right ?? page.margin)) / 1000
-        return (min(1, room / renderer.sheetSize.width), min(1, room / max(column, 1)))
+    /// The text at a point, and how far below the top of its line the point is.
+    func text(at point: CGPoint) -> (position: TextPosition, offset: CGFloat) {
+        let position = editor.position(at: sheetPoint(point))
+        return (position, point.y - frame(of: position).minY)
     }
+
+    func frame(of position: TextPosition) -> CGRect { onPage(editor.caretRect(position)) }
 
     /// From this view's coordinates to the sheet's, and back.
     func sheetPoint(_ point: CGPoint) -> CGPoint { CGPoint(x: (point.x - sheetOrigin.x) / scale, y: (point.y - sheetOrigin.y) / scale) }
@@ -297,7 +358,8 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate {
     }
 
     private var sheetOrigin: CGPoint {
-        CGPoint(x: ((bounds.width - renderer.sheetSize.width * scale) / 2).rounded(.down), y: gutter)
+        // Reflow shows the text only; the page's side margins are off the screen.
+        CGPoint(x: mode == .reflow ? gutter - columnStart * scale : ((bounds.width - renderer.sheetSize.width * scale) / 2).rounded(.down), y: gutter)
     }
 
     fileprivate func drawPage(_ rect: CGRect, in context: CGContext) {

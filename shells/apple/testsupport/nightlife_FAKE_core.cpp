@@ -25,6 +25,7 @@ struct Doc {
     std::vector<std::pair<size_t, std::string>> tables;  // paragraphs before each table, and its label
     bool dirty = false;
     uint64_t txn = 0;
+    uint32_t width = 0;
     Model before;
 };
 
@@ -240,13 +241,14 @@ void nightlife_FAKE_trap_in(int calls) { trap_in = calls; trapped = false; trap_
 int nightlife_FAKE_calls_after_trap(void) { return trapped ? calls_after_trap : -1; }
 int nightlife_FAKE_lost_contexts_freed(void) { return lost_contexts_freed; }
 int nightlife_FAKE_deletes = 0;
+int nightlife_FAKE_width_changes = 0; // layouts at another width than the one before
 int nightlife_FAKE_failing_saves = 0; // the next saves fail without a trap
 const char *blood_last_trap_msg(void) { return trap_code ? "simulated trap" : ""; }
 
-uint32_t nl_abi_version(void) { return 0x00010002; }
+uint32_t nl_abi_version(void) { return 0x00010003; }
 int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) {
     trap_code = 0;
-    if (major != 1 || minor > 2) return NL_E_VERSION;
+    if (major != 1 || minor > 3) return NL_E_VERSION;
     *out = next_handle++; contexts[*out]; return NL_OK;
 }
 int32_t nl_ctx_free(uint64_t h) { trap_code = 0; lost_contexts_freed += (int)lost_contexts.erase(h); return contexts.erase(h) ? NL_OK : NL_E_INVALID_HANDLE; }
@@ -282,8 +284,8 @@ int32_t nl_doc_save_docx(uint64_t h, uint64_t doc, uint64_t *out) {
 int32_t nl_doc_mark_saved(uint64_t h, uint64_t doc) { CTX(h); DOC(doc); d.dirty = false; return NL_OK; }
 
 // Boundaries come from Core Foundation, not from the UAX #29 tables the real core uses.
-int32_t nl_doc_boundary(uint64_t h, uint64_t doc, uint64_t p, uint64_t at, uint32_t kind, uint32_t dir, uint64_t *out) {
-    CTX(h); DOC(doc); *out = 0; if (p >= d.m.size()) return fail(c, NL_E_RANGE, "No such paragraph.");
+static int32_t boundary(Ctx *c, Doc &d, uint64_t p, uint64_t at, uint32_t kind, uint32_t dir, uint64_t *out) {
+    *out = 0; if (p >= d.m.size()) return fail(c, NL_E_RANGE, "No such paragraph.");
     long i = index_at(d.m[p], at); if (i < 0) return fail(c, NL_E_RANGE, "The offset is not a character boundary.");
     if ((kind != NL_BOUNDARY_GRAPHEME && kind != NL_BOUNDARY_WORD) || dir > NL_DIR_NEXT) return fail(c, NL_E_INVALID_ARG, "No such boundary.");
     *out = at; if (dir == NL_DIR_NEXT ? i == (long)d.m[p].size() : i == 0) return NL_OK;
@@ -302,6 +304,27 @@ int32_t nl_doc_boundary(uint64_t h, uint64_t doc, uint64_t p, uint64_t at, uint3
     CFIndex target = dir == NL_DIR_NEXT ? r.location + r.length : r.location; uint64_t k = 0;
     for (CFIndex n = 0; k < s.size(); k++) { if (n >= target && (s[k] & 0xC0) != 0x80) break; n += utf16((unsigned char)s[k]); }
     *out = k; return NL_OK;
+}
+int32_t nl_doc_boundary(uint64_t h, uint64_t doc, uint64_t p, uint64_t at, uint32_t kind, uint32_t dir, uint64_t *out) {
+    CTX(h); DOC(doc);
+    if (kind != NL_BOUNDARY_WORD_START && kind != NL_BOUNDARY_WORD_END) return boundary(c, d, p, at, kind, dir, out);
+    if (int32_t bad = boundary(c, d, p, at, NL_BOUNDARY_WORD, dir, out)) return bad;
+    uint64_t length = 0, best = 0; for (auto &ch : d.m[p]) length += ch.s.size();
+    best = dir == NL_DIR_NEXT ? length : 0;
+    for (uint64_t a = 0, b = 0; a < length; a = b) {
+        boundary(c, d, p, a, NL_BOUNDARY_WORD, NL_DIR_NEXT, &b);
+        bool word = false;
+        for (long i = index_at(d.m[p], a), j = index_at(d.m[p], b); i < j; i++) {
+            CFStringRef s = CFStringCreateWithBytes(nullptr, (const UInt8 *)d.m[p][i].s.data(), (CFIndex)d.m[p][i].s.size(), kCFStringEncodingUTF8, false);
+            word |= (bool)CFStringFindCharacterFromSet(s, CFCharacterSetGetPredefined(kCFCharacterSetAlphaNumeric), CFRangeMake(0, CFStringGetLength(s)), 0, nullptr);
+            CFRelease(s);
+        }
+        uint64_t edge = kind == NL_BOUNDARY_WORD_START ? a : b;
+        if (!word) continue;
+        if (dir == NL_DIR_PREV && edge < at) best = edge;
+        if (dir == NL_DIR_NEXT && edge > at) { best = edge; break; }
+    }
+    *out = best; return NL_OK;
 }
 int32_t nl_doc_close(uint64_t h, uint64_t doc) { CTX(h); return c->docs.erase(doc) ? NL_OK : fail(c, NL_E_INVALID_HANDLE, "No such document."); }
 
@@ -367,11 +390,11 @@ int32_t nl_doc_redo(uint64_t h, uint64_t doc, uint32_t *did) {
 
 // The whole layout is computed either way, so the double's timings say nothing about the real core.
 static int32_t layout(uint64_t h, uint64_t doc, uint32_t width, bool ranged, uint64_t from, uint64_t to, uint64_t *out) {
-    CTX(h); DOC(doc); if (width == 0) width = 612000;
+    CTX(h); DOC(doc); if (width != d.width) { d.width = width; nightlife_FAKE_width_changes++; } if (width == 0) width = 612000;
     if (from > to) { *out = 0; return fail(c, NL_E_INVALID_ARG, "y_from is past y_to."); }
     auto wanted = [&](int y, int h) { return !ranged || ((uint64_t)(y + h) > from && (uint64_t)y < to); };
     uint64_t rev = width;
-    const int margin = width < 500000 ? 24000 : 72000, right = (int)width - margin;
+    const int margin = std::min(72000, (int)width / 8), right = (int)width - margin;
     const int page = 792000; int pages = 1;
     std::string o = "{\"v\":1,\"page\":{\"w\":" + std::to_string(width) + ",\"h\":792000,\"margin\":" + std::to_string(margin) + "},\"lines\":[";
     int y = margin; bool first = true; std::string blocks;

@@ -159,10 +159,10 @@ final class MobileEditFlowTests: XCTestCase {
     private func doubleTapSky(at x: CGFloat) {
         focus()
         app.typeText("Night sky evenings")
-        // A phone shows whole lines, 468 points of the page; the page's margins are off screen.
-        let screen = app.frame.width, gutter: CGFloat = screen < 500 ? 8 : 24, scale = min(1, (screen - 2 * gutter) / 468)
-        canvas.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: (canvas.frame.width - 612 * scale) / 2 + (72 + x) * scale, dy: gutter + (72 + 7) * scale)).doubleTap()
+        // Reflow starts at the text; Page view, on an iPad, has the page in the middle.
+        let phone = app.frame.width < 500, gutter: CGFloat = phone ? 8 : 24, scale: CGFloat = phone ? 4 / 3 : 1
+        let left = phone ? gutter : (canvas.frame.width - 612) / 2 + 72
+        canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: left + x * scale, dy: gutter + (72 + 7) * scale)).doubleTap()
         sleep(1)
         attach("16-double-tap-\(Int(x))")
         app.typeText("moon")
@@ -192,6 +192,8 @@ final class MobileEditFlowTests: XCTestCase {
         file("menu.file.open")
         pickFromFiles("sample")
         wait(for: [expectation(for: NSPredicate { _, _ in self.text.hasPrefix("Night sky") }, evaluatedWith: nil)], timeout: 10)
+        if mode.label != "View: Page" { mode.tap() }
+        XCTAssertEqual(mode.label, "View: Page")
         let before = canvas.frame
         attach("18-before-pinch")
         // Not the whole app: fingers starting on its bars would miss the page.
@@ -207,6 +209,31 @@ final class MobileEditFlowTests: XCTestCase {
         sleep(1)
         XCTAssertLessThanOrEqual(canvas.frame.width, app.frame.width + 1, "at the smallest the whole page fits")
         attach("20-zoomed-out")
+    }
+
+    private var mode: XCUIElement { app.buttons["view.mode"].firstMatch }
+
+    /// DR-0006: phones start in Reflow, iPads in Page view, the view is named, and one tap changes it.
+    func testViewModes() {
+        file("menu.file.open")
+        pickFromFiles("sample")
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text.hasPrefix("Night sky") }, evaluatedWith: nil)], timeout: 10)
+        let phone = app.frame.width < 500, opened = text
+        XCTAssertEqual(mode.label, phone ? "View: Reflow" : "View: Page")
+        attach("21-view-default")
+        if phone { XCTAssertEqual(canvas.frame.width, app.frame.width, accuracy: 1, "nothing to pan to sideways") }
+        mode.tap()
+        XCTAssertEqual(mode.label, phone ? "View: Page" : "View: Reflow")
+        attach("22-view-other")
+        mode.tap()
+        XCTAssertEqual(mode.label, phone ? "View: Reflow" : "View: Page")
+        XCTAssertEqual(text, opened)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Edited'")).firstMatch.exists, "the view is not a change")
+        guard phone else { return }
+        app.pinch(withScale: 1.8, velocity: 2)
+        sleep(1)
+        XCTAssertEqual(canvas.frame.width, app.frame.width, accuracy: 1, "zoomed text wraps to the screen again")
+        attach("23-reflow-zoomed")
     }
 
     func testUnsavedChangesPrompt() {

@@ -57,7 +57,7 @@ struct DocumentScreen: View {
             if !editor.report.unsupported.isEmpty, !model.bannerDismissed {
                 FidelityBanner(report: editor.report) { model.showsInfo = true } dismiss: { model.bannerDismissed = true }
             }
-            MobileCanvasRepresentable(editor: editor)
+            MobileCanvasRepresentable(editor: editor, mode: mode)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if width != .regular { commandBar } }
         .navigationBarTitleDisplayMode(.inline)
@@ -71,6 +71,7 @@ struct DocumentScreen: View {
                 .accessibilityIdentifier("document.title")
             }
             ToolbarItem(placement: .topBarLeading) { fileMenu }
+            ToolbarItem(placement: .topBarTrailing) { modeButton }
             if width == .regular {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     historyButton(.undo, enabled: editor.canUndo)
@@ -79,6 +80,20 @@ struct DocumentScreen: View {
             }
         }
         .background { shortcuts }
+    }
+
+    /// Phones and other narrow windows start in Reflow (DR-0006).
+    private var mode: PageMode { model.pageMode ?? (width == .compact ? .reflow : .page) }
+
+    /// Names the view in use; one tap changes to the other.
+    private var modeButton: some View {
+        let other: PageMode = mode == .page ? .reflow : .page
+        return Button { model.pageMode = other } label: {
+            Label(mode.rawValue, systemImage: mode == .page ? "doc.text" : "text.justify.left").labelStyle(.titleAndIcon)
+        }
+        .accessibilityLabel("View: \(mode.rawValue)")
+        .accessibilityHint("Changes to \(other.rawValue) view")
+        .accessibilityIdentifier("view.mode")
     }
 
     private var fileMenu: some View {

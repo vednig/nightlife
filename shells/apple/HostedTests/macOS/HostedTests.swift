@@ -311,6 +311,23 @@ final class HostedTests: XCTestCase {
         }
     }
 
+    /// The core refuses edits in a paragraph this long.
+    func testRefusedEditShowsAMessageAndKeepsTheDocument() throws {
+        try XCTSkipIf(Engine.isTestDouble, "the double has no limits")
+        let document = try open(fixture("huge-paragraph.docx")), window = try window(document), editor = try XCTUnwrap(document.editor)
+        try press("x")
+        wait("the message") { window.attachedSheet != nil }
+        try snap("18-refused-edit", document)
+        window.endSheet(try XCTUnwrap(window.attachedSheet))
+        XCTAssertTrue(document.editor === editor)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertEqual(try text(document).map(\.utf8.count), [3_500_000, 9])
+        try press("down", .command)
+        try press("!")
+        XCTAssertEqual(try text(document)[1], "After it.!")
+        XCTAssertNil(window.attachedSheet)
+    }
+
     func testMenuBarMirrorsTheRegistry() throws {
         _ = try newDocument()
         let registry = try XCTUnwrap(Engine.registry), bar = try XCTUnwrap(NSApp.mainMenu)

@@ -104,6 +104,12 @@ targets:
     sources: [UITests/iOS]
     dependencies: [{ target: NightWordMobile }]
     settings: { base: { GENERATE_INFOPLIST_FILE: YES, TEST_TARGET_NAME: NightWordMobile } }
+  NightWordMobileHostedTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [HostedTests/iOS, { path: UITests/Fixtures, type: folder, buildPhase: resources }]
+    dependencies: [{ target: NightWordMobile }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, TEST_HOST: $(BUILT_PRODUCTS_DIR)/NightWord.app/NightWord } }
 schemes:
   NightWord:
     build: { targets: { NightWord: all, NightWordHostedTests: [test] } }
@@ -115,7 +121,7 @@ schemes:
     build: { targets: { NightWord: all, NightWordUITests: [test] } }
     test: { config: Debug, targets: [NightWordUITests] }
   NightWordMobile:
-    build: { targets: { NightWordMobile: all, NightWordMobileUITests: [test] } }
+    build: { targets: { NightWordMobile: all, NightWordMobileUITests: [test], NightWordMobileHostedTests: [test] } }
     run: { config: Debug }
-    test: { config: Debug, targets: [NightWordMobileUITests] }
+    test: { config: Debug, targets: [NightWordMobileHostedTests, NightWordMobileUITests] }
     archive: { config: Release }

@@ -58,9 +58,12 @@ public final class EditorController: ObservableObject {
     }
 
     private var visible: Range<Int>
+    /// The width asked of the core, and the room for text that it gives; 0 and nil are the document's own page.
+    private var width = 0
+    private var textWidth: Int?
     /// The last part read outside the window, until the next edit.
     private var aside: LayoutPart?
-    private var whole: DisplayList?
+    private var lineTable: [LineStart]?
     private var goalX: Int?
     /// Format chosen with a collapsed caret, applied to the next typed text.
     private var pendingFormat: TextFormat?
@@ -73,7 +76,7 @@ public final class EditorController: ObservableObject {
         self.document = document
         // Until a view says otherwise, one screenful at the top.
         visible = 0..<1_000_000
-        window = try Self.read(document, 0..<2_000_000)
+        window = try Self.read(document, width: 0, 0..<2_000_000)
         report = try document.fidelityReport()
         try updateText(.unknown)
         format = formatAtSelection()
@@ -109,7 +112,7 @@ public final class EditorController: ObservableObject {
 
     private func refresh(_ change: TextChange) throws {
         aside = nil
-        whole = nil
+        lineTable = nil
         window = try read(windowRange)
         try updateText(change)
         let latest = try document.fidelityReport()
@@ -128,12 +131,12 @@ public final class EditorController: ObservableObject {
 
     public var displayList: DisplayList { window.displayList }
 
-    private static func read(_ document: Document, _ y: Range<Int>) throws -> LayoutPart {
-        let from = max(0, y.lowerBound), list = try document.layout(y: from..<max(from, y.upperBound))
+    private static func read(_ document: Document, width: Int, _ y: Range<Int>) throws -> LayoutPart {
+        let from = max(0, y.lowerBound), list = try document.layout(width: width, y: from..<max(from, y.upperBound))
         return LayoutPart(y: from..<(y.upperBound >= list.sheetHeight ? Int.max : max(from, y.upperBound)), displayList: list)
     }
 
-    private func read(_ y: Range<Int>) throws -> LayoutPart { try Self.read(document, y) }
+    private func read(_ y: Range<Int>) throws -> LayoutPart { try Self.read(document, width: width, y) }
 
     /// The viewport plus half of one above and below.
     private var windowRange: Range<Int> { max(0, visible.lowerBound - visible.count / 2)..<visible.upperBound + visible.count / 2 }
@@ -175,6 +178,32 @@ public final class EditorController: ObservableObject {
 
     /// Pages break where text would reach the margin, so lines are at most about this far apart.
     private var reach: Int { max(visible.count, displayList.page.h / 2) }
+
+    /// Breaks lines to fit `room` milli-points of text or, for nil, as on the document's own page. Each change
+    /// is a full layout in the core, so this is for a new view, rotation or a finished zoom, never for typing.
+    public func setTextWidth(_ room: Int?) {
+        let room = room.map { max($0, 40_000) }
+        guard room != textWidth else { return }
+        do {
+            var next = 0
+            var part = window
+            if let room {
+                // The core takes the page's width and decides the margins, so correct the first guess by what it says.
+                next = room * 4 / 3
+                for _ in 0..<4 {
+                    part = try Self.read(document, width: next, windowRange)
+                    let missing = room - part.displayList.page.textWidth
+                    if abs(missing) < 500 { break }
+                    next += missing
+                }
+            } else {
+                part = try Self.read(document, width: 0, windowRange)
+            }
+            (window, width, textWidth) = (part, next, room)
+            aside = nil
+            lineTable = nil
+        } catch { readFailed(error) }
+    }
 
     // MARK: Selection
 
@@ -440,7 +469,8 @@ public final class EditorController: ObservableObject {
         switch movement {
         case .left: return boundary(.grapheme, from: p, forward: false)
         case .right: return boundary(.grapheme, from: p, forward: true)
-        case .wordLeft, .wordRight: return boundary(.word, from: p, forward: movement == .wordRight)
+        case .wordLeft: return boundary(.wordStart, from: p, forward: false)
+        case .wordRight: return boundary(.wordEnd, from: p, forward: true)
         case .documentStart: return TextPosition(para: 0, byte: 0)
         case .documentEnd: return documentEnd
         case .lineStart, .lineEnd:
@@ -587,14 +617,26 @@ public final class EditorController: ObservableObject {
 
     // MARK: Line numbers, for accessibility
 
-    /// Line numbers count from the top of the document, which a part of the layout can't tell. The full
-    /// layout is read only if an assistive app asks, and once for each edit.
-    private var allLines: [DisplayList.Line] {
-        if window.hasStart, window.hasEnd { return window.lines }
-        if whole == nil {
-            do { whole = try document.layout() } catch { readFailed(error) }
+    private struct LineStart { let start: TextPosition, end: Int }
+
+    /// Line numbers count from the top of the document, which a part of the layout can't tell. All lines are
+    /// read, some pages at a time, only if an assistive app asks, and once for each edit.
+    private var allLines: [LineStart] {
+        if let lineTable { return lineTable }
+        var table: [LineStart] = []
+        let total = displayList.sheetHeight, step = max(displayList.page.h, 1) * 20
+        for from in stride(from: 0, to: total, by: step) {
+            do {
+                // A line across the edge of a part is in both; count it where it starts.
+                let lines = try read(from..<from + step).lines.filter { $0.y >= from && $0.y < from + step }
+                table += lines.map { LineStart(start: $0.start, end: $0.byteEnd) }
+            } catch {
+                readFailed(error)
+                return table
+            }
         }
-        return whole?.lines ?? window.lines
+        lineTable = table
+        return table
     }
 
     public var lineCount: Int { allLines.count }
@@ -614,8 +656,8 @@ public final class EditorController: ObservableObject {
         let lines = allLines
         guard lines.indices.contains(index) else { return nil }
         let line = lines[index]
-        var result = range(from: line.start, to: TextPosition(para: line.para, byte: line.byteEnd))
-        if index + 1 < lines.count, lines[index + 1].para != line.para { result.length += 1 }
+        var result = range(from: line.start, to: TextPosition(para: line.start.para, byte: line.end))
+        if index + 1 < lines.count, lines[index + 1].start.para != line.start.para { result.length += 1 }
         return result
     }
 
@@ -782,7 +824,7 @@ public final class EditorController: ObservableObject {
             anchor = clamp(anchor)
             head = clamp(head)
             onTextDidChange?()
-            onError?(error)
+            if let refused = error as? NightlifeError, case .unsupported = refused { onError?(EditRefused(reason: refused)) } else { onError?(error) }
             return false
         }
     }

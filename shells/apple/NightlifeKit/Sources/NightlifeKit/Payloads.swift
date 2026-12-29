@@ -83,6 +83,8 @@ public struct DisplayList: Decodable, Equatable, Sendable {
         public let margin: Int
         public let margins: Margins?
         public struct Margins: Decodable, Equatable, Sendable { public let top, right, bottom, left: Int }
+        /// The room for a line of text.
+        public var textWidth: Int { w - margin - (margins?.right ?? margin) }
     }
 
     public struct Run: Decodable, Equatable, Sendable {
@@ -168,7 +170,7 @@ public struct DisplayList: Decodable, Equatable, Sendable {
 
     public func rect(of block: Block) -> CGRect {
         CGRect(x: CGFloat(page.margin) / 1000, y: CGFloat(block.y) / 1000,
-               width: CGFloat(page.w - page.margin - (page.margins?.right ?? page.margin)) / 1000, height: CGFloat(block.h) / 1000)
+               width: CGFloat(page.textWidth) / 1000, height: CGFloat(block.h) / 1000)
     }
 
     enum CodingKeys: String, CodingKey {

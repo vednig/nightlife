@@ -95,6 +95,13 @@ extension NightlifeError: LocalizedError {
 
 private let log = Logger(subsystem: "org.nightlife.nightword", category: "engine")
 
+/// An edit the core refused, because the document or a paragraph would become too large. Nothing changed.
+struct EditRefused: LocalizedError {
+    let reason: NightlifeError
+    var errorDescription: String? { "NightWord couldn’t make that change." }
+    var failureReason: String? { reason.failureReason }
+}
+
 /// Reads one of the engine's JSON payloads. A payload the app can't read is an engine fault, not the user's.
 func decodePayload<T: Decodable>(_ type: T.Type, from json: Data) throws -> T {
     do { return try JSONDecoder().decode(type, from: json) } catch {
@@ -109,7 +116,7 @@ func decodePayload<T: Decodable>(_ type: T.Type, from json: Data) throws -> T {
 @MainActor
 public final class Core {
     public static let clientMajor: UInt32 = 1
-    public static let clientMinor: UInt32 = 2
+    public static let clientMinor: UInt32 = 3
 
     let ctx: UInt64
     /// Set by the first trap, and by nothing else: after any other failure, NL_E_INTERNAL included, the
@@ -256,7 +263,7 @@ public final class Document {
     /// Call once the bytes from the latest `saveDocx` are safely in the user's file, and only then.
     public func markSaved() throws { try core.check { nl_doc_mark_saved(core.ctx, handle) } }
 
-    public enum BoundaryKind: UInt32 { case grapheme = 1, word = 2 }
+    public enum BoundaryKind: UInt32 { case grapheme = 1, word = 2, wordStart = 3, wordEnd = 4 }
 
     /// The next or previous boundary in a paragraph; at the paragraph's end it returns the same offset.
     public func boundary(_ kind: BoundaryKind, paragraph: Int, byteOffset: Int, forward: Bool) throws -> Int {
@@ -288,17 +295,11 @@ public final class Document {
         return dirty != 0
     }
 
-    // Always at the document's own page width, 0: asking for another throws away the layout the core keeps.
-    // The views zoom instead.
-
-    public func layout() throws -> DisplayList {
-        try DisplayList(json: core.bytes { nl_doc_layout(core.ctx, handle, 0, $0) })
-    }
-
-    /// Only the lines and blocks that touch `y`.
-    public func layout(y: Range<Int>) throws -> DisplayList {
+    /// Only the lines and blocks that touch `y`. A `width` of 0 is the document's own page. The core keeps
+    /// the layout for one width, so asking for another costs a full layout.
+    public func layout(width: Int, y: Range<Int>) throws -> DisplayList {
         try DisplayList(json: core.bytes {
-            nl_doc_layout_range(core.ctx, handle, 0, UInt64(y.lowerBound), UInt64(y.upperBound), $0)
+            nl_doc_layout_range(core.ctx, handle, UInt32(width), UInt64(y.lowerBound), UInt64(y.upperBound), $0)
         })
     }
 

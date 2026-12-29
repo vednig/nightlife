@@ -1,6 +1,6 @@
 #!/bin/bash
 # test-ios.sh SIMULATOR_UDID Debug|Debug-FAKE OUTPUT_DIR [Class/test ...]
-# Runs the iOS UI tests on a booted simulator from an existing build-for-testing. Fixtures go in the
+# Runs the iOS UI and in-app (MobileHostedTests) tests on a booted simulator from an existing build-for-testing. Fixtures go in the
 # app's Documents folder; NL_ITERATIONS repeats each test; screenshots attached by the tests are written to OUTPUT_DIR.
 set -u
 cd "$(dirname "$0")/.."
@@ -13,7 +13,8 @@ xcrun simctl install "$device" "$app" || exit 1
 documents="$(xcrun simctl get_app_container "$device" $id data)/Documents"
 mkdir -p "$documents"
 cp UITests/Fixtures/{sample,table,corrupt,long}.docx "$documents/"
-only=(); for test in "$@"; do only+=("-only-testing:NightWordMobileUITests/$test"); done
+only=(); for test in "$@"; do case $test in MobileHostedTests*) bundle=NightWordMobileHostedTests ;; *) bundle=NightWordMobileUITests ;; esac
+    only+=("-only-testing:$bundle/$test"); done
 result="build/ios-$config-$$.xcresult"; rm -rf "$result"
 xcodebuild test-without-building -project NightWord.xcodeproj -scheme NightWordMobile -configuration "$config" \
     -destination "platform=iOS Simulator,id=$device" -derivedDataPath build/xcode -resultBundlePath "$result" \

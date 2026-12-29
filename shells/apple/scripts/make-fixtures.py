@@ -36,3 +36,5 @@ write("table.docx",
 (OUT / "corrupt.docx").write_bytes(b"PK\x03\x04 this is not a package")
 # About 100 pages of body text, for timing.
 write("long.docx", "".join(para(run(f"{n}. {LONG}")) for n in range(1100)))
+# One paragraph of 3.3 MiB, over the size the core still edits.
+write("huge-paragraph.docx", para(run("word " * 700_000)) + para(run("After it.")))

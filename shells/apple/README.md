@@ -32,27 +32,30 @@ scripts/build-app.sh ios-sim Debug build-for-testing && scripts/test-ios.sh SIMU
 `test-app.sh` runs tests **inside the real app**: they send `NSEvent`s through `NSApp.sendEvent` and photograph the
 windows. The separate XCUITest (`UITests/macOS`, scheme `NightWordUI`) needs someone to approve Automation Mode.
 
-## Status: contract v1.2, on the real core
+## Status: contract v1.3, on the real core
 
-The app needs a v1.2 core (`nl_ctx_new` refuses an older one) and `nightlife.h`; `scripts/use-core.sh` supplies both.
+The app needs a v1.3 core (`nl_ctx_new` refuses an older one) and `nightlife.h`; `scripts/use-core.sh` supplies both.
 
-| Suite | Real v1.2 core (0513a15) | Test double |
+| Suite | Real v1.3 core (652d4a5) | Test double |
 |---|---|---|
-| Kit, 34 tests | 32 pass, 2 skipped (they need a core that fails on request) | 33 pass, 1 fails: the corpus test, because the double cannot read files 12 and 14 |
-| macOS hosted, 17 tests | 17 pass | 17 pass |
-| iPhone UI, 12 tests | **Not run on this code** | Not run |
-| iPad UI, 12 tests | **Not run on this code** | Not run |
+| Kit, 37 tests | 35 pass, 2 skipped (they need a core that fails on request) | 34 pass, 2 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 |
+| macOS hosted, 18 tests | 18 pass | Not run on this core version |
+| iOS in-app, 3 tests; iOS UI, 13 tests | **Not run yet**; they compile | Not run |
 
-The iOS app and its tests compile for the simulator, and the Release build compiles for devices. The tests have not run
-since the move to v1.1 and v1.2, because the simulator needs more free disk than the build machine had.
+The iOS UI tests last ran on core 0513a15, before Reflow (logs `ui-0513a15-*` in `reports/g1/ios`): each of the 11 that
+the real core can run passed on iPhone and on iPad, but not in one clean run. **Tapping the caret often fails to open the
+edit menu on iPad**: that test failed 5 of 6 repeats. The cause is not known.
 
 How the shell uses the core:
 
-- **Layout:** `nl_doc_layout_range` for the viewport and half of one above and below. Always at width 0, the document's
-  own page; the views zoom. A narrow macOS window shrinks the page to fit. A phone starts with whole lines filling
-  the screen, page margins outside it. Pinch changes either.
-- **Text units:** characters and words come from `nl_doc_boundary`. The contract forbids looking at the text to skip
-  spaces, so Option-arrow stops at every boundary, both sides of spaces and punctuation.
+- **Layout:** `nl_doc_layout_range` for the viewport and half of one above and below; never the whole layout.
+  The Mac always asks for width 0, the document's own page, and shrinks it to fit a narrow window.
+- **iOS views (DR-0006):** phones start in **Reflow**, where lines break to the screen and 12-point text takes 16 points;
+  iPads start in **Page**. The button at the top right names the view and changes it. The width changes only for a
+  new view, rotation or resizing, and the end of a pinch, never for typing. Neither view changes what is saved.
+- **Text units:** characters and words come from `nl_doc_boundary`. Option-Right goes to the next word end and
+  Option-Left to the previous word start; crossing into another paragraph is a step of its own.
+- **Refused edits:** when the core returns `NL_E_UNSUPPORTED` for an edit, its message is shown and nothing changes.
 - **Deleting a selection** is one `nl_txn_delete_text`, whatever number of paragraphs it covers.
 - **Traps:** every call that uses a context goes through `Core.call`, which reads the trap record at once. Only a trap
   marks the context as lost, and the only call made on it afterwards is `nl_ctx_free`. `NL_E_INTERNAL` without a trap
@@ -60,7 +63,7 @@ How the shell uses the core:
 - **Error text** comes from `nl_ctx_last_error` or `nl_status_text`, as the header says for each status.
 - **Accents:** text is composed (NFC) for drawing only; caret stops keep the core's advances for the original text.
 
-Keystroke to paint in a Debug build on the real core: 0.5 ms for 7 lines, 4.3 ms for 3,300 lines (budget 16 ms). It was
+Keystroke to paint in a Debug build on the real core: 0.7 ms for 7 lines, 5.4 ms for 3,300 lines (budget 16 ms). It was
 70 ms with the v1.1 core. Release was not measured.
 
 ## Which core
@@ -69,10 +72,10 @@ Keystroke to paint in a Debug build on the real core: 0.5 ms for 7 lines, 4.3 ms
 
 | Library | SHA-256 starts |
 |---|---|
-| macOS arm64 | `e1be0102` |
-| iOS arm64 | `66835afb` |
-| iOS Simulator arm64 | `b42b58f1` |
-| `nightlife.h` | `211be0b7` |
+| macOS arm64 | `b208f025` |
+| iOS arm64 | `05779908` |
+| iOS Simulator arm64 | `223d0a84` |
+| `nightlife.h` | `a797db50` |
 
 **Test-only:** `testsupport/nightlife_FAKE_core.cpp` is a test double. Only the `Debug-FAKE` configuration links it,
 and that build shows "TEST CORE, not the product engine" in the window. It is not a feature. Its marker strings are
@@ -80,8 +83,8 @@ absent from both Release executables; the same search does find them in the `Deb
 
 ## Evidence
 
-The macOS column is from the real v1.2 core. **The iOS column is older:** it was made with the real v1.0 core at commit
-`dd36720`, before the changes above, so it does not cover zoom, double-tap, placeholders or range layout.
+The macOS column is from the real v1.3 core. The iOS column is from the real v1.2 core 0513a15, before Reflow; 10 to 13 on
+iPhone are older, from the v1.0 core.
 
 "Hosted" is a hosted macOS test, "UI test" is XCUITest on simulators with iOS 18.5 (iPhone 16, and iPad Pro
 11-inch where it says iPad), and "kit" is a NightlifeKit test. Screenshots are in `reports/g1/macos`,
@@ -101,12 +104,13 @@ The macOS column is from the real v1.2 core. **The iOS column is older:** it was
 | Shortcuts from `nl_command_list` | Verified: hosted, including ⌘B, ⌘Z and ⌘S | **Not verified:** no hardware-keyboard test |
 | Fidelity banner and Details | Verified: hosted (05, 06) | Verified: UI test on iPhone and iPad (04, 05) |
 | Warning before a save that loses content | **Test double only** (`test-double/07`); Cancel leaves the file untouched. The real core never reported a loss | **Test double only** (`ipad/test-double/15`): Cancel keeps the edits, Save Anyway saves |
+| An edit the core refuses | Verified: hosted (18), and by kit test for typing, deleting and formatting | Kit test only |
 | Accessibility | Role, value, selection and labels verified through the API in process; focus ring contrast by kit test. **Not verified:** VoiceOver itself | Labels and value verified through XCUITest. **Not verified:** VoiceOver itself |
 | Light, dark, contrast, text size | Light and dark verified (10, 11). High-contrast page drawing verified through a test override (12, 13). **Not verified:** the real Increase Contrast switch, text scaling | Dark, Increase Contrast and accessibility text size verified by screenshot using the simulator's settings (10 to 13) |
 | Errors | Verified: a corrupt file shows the engine's sentence and the app keeps running (15). A trap and a failed save were simulated with the **test double only** | Verified: corrupt file (08). **Not verified:** a real trap |
 | Release build | Builds for arm64, macOS 15.0. The tests ran on Debug | Device build compiles unsigned for arm64, iOS 17.4. **Never run on a device** |
 
-Logs: `hosted-real-v1.2.log` and `kit-real-v1.2.log` in `reports/g1/macos`, and the same for the double in `test-double`.
+Logs: `hosted-real-v1.3.log` and `kit-real-v1.3.log` in `reports/g1/macos`, and the same for the double in `test-double`.
 With the real core the corpus test opened, edited, saved and reopened 17 files with the same text, and 5 damaged or
 unsupported files were refused with typed errors.
 
@@ -122,7 +126,7 @@ checks it.
 
 ## Known gaps
 
-- **iOS has not been tested on the v1.1 or v1.2 core** (see Status).
+- **Reflow and the v1.3 changes have not run on iOS yet, and the edit menu is unreliable on iPad** (see Status).
 - Zoom is by pinch only: the command registry has no zoom commands, so there is no menu item or shortcut.
 - Undo and redo read every paragraph again, and VoiceOver line numbers need the full layout. The bridge has no call
   that says what changed or where a line number is.
