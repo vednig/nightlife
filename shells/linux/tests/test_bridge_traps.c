@@ -200,6 +200,8 @@ int32_t nl_doc_open_docx(uint64_t ctx, const uint8_t *bytes, size_t len, uint64_
 int32_t nl_doc_save_docx(uint64_t ctx, uint64_t doc, uint64_t *out_buf) {
   (void)ctx; (void)doc;
   record_call(OP_DOC_SAVE);
+  int32_t st = NL_OK;
+  if (maybe_trap(OP_DOC_SAVE, &st)) return st;
   *out_buf = alloc_stub_buf("PKZIPDUMMY", 10);
   return NL_OK;
 }
@@ -517,6 +519,47 @@ static void test_pl013_single_call_cross_para_delete(void) {
   nl_bridge_shutdown(&b);
 }
 
+static void test_internal_error_without_trap_keeps_doc_valid(void) {
+  stub_reset();
+  NlBridge b = {0};
+  GError *err = NULL;
+  STUB_ASSERT(nl_bridge_init(&b, &err));
+
+  uint64_t doc = 0;
+  STUB_ASSERT(nl_bridge_doc_new(&b, &doc, &err));
+  uint64_t txn = 0;
+  STUB_ASSERT(nl_bridge_txn_begin(&b, doc, &txn, &err));
+  STUB_ASSERT(nl_bridge_txn_insert_text(&b, txn, 0, 0, "Safe", 4, &err));
+  STUB_ASSERT(nl_bridge_txn_commit(&b, txn, &err));
+
+  /* Inject non-trap NL_E_INTERNAL (trap_code == 0) during nl_doc_save_docx */
+  g_stub.non_trap_err_op = OP_DOC_SAVE;
+  g_stub.non_trap_err_code = NL_E_INTERNAL;
+  GBytes *bytes = NULL;
+  bool ok = nl_bridge_doc_save_docx(&b, doc, &bytes, &err);
+  STUB_ASSERT(!ok);
+  STUB_ASSERT(bytes == NULL);
+  STUB_ASSERT(!b.trapped); /* Context is dead ONLY after a trap */
+  STUB_ASSERT(err != NULL && err->domain == NL_BRIDGE_ERROR && err->code == NL_E_INTERNAL);
+  g_clear_error(&err);
+
+  /* Same context and same document remain usable for subsequent edits and saves */
+  STUB_ASSERT(nl_bridge_txn_begin(&b, doc, &txn, &err));
+  STUB_ASSERT(nl_bridge_txn_insert_text(&b, txn, 0, 4, "!", 1, &err));
+  STUB_ASSERT(nl_bridge_txn_commit(&b, txn, &err));
+
+  char *txt = NULL;
+  STUB_ASSERT(nl_bridge_doc_paragraph_text(&b, doc, 0, &txt, &err));
+  STUB_ASSERT(strcmp(txt, "Safe!") == 0);
+  g_free(txt);
+
+  STUB_ASSERT(nl_bridge_doc_save_docx(&b, doc, &bytes, &err));
+  STUB_ASSERT(bytes != NULL);
+  g_bytes_unref(bytes);
+  STUB_ASSERT(!b.trapped);
+  nl_bridge_shutdown(&b);
+}
+
 int main(void) {
   gtk_init();
   adw_init();
@@ -525,6 +568,7 @@ int main(void) {
   test_pl022_trap_in_buf_copy();
   test_pl022_trap_in_buf_free_cleanup();
   test_pl022_trap_in_detail_buf_copy();
+  test_internal_error_without_trap_keeps_doc_valid();
   test_pl013_single_call_cross_para_delete();
 
   printf("PASS: test_bridge_traps (PL-022 stub trap & cleanup checks, PL-013 single-call 3-para range delete)\n");
