@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.Graphics.Canvas.UI.Xaml;
@@ -39,6 +40,8 @@ public sealed partial class DocumentView : UserControl
     private readonly Dictionary<TextFormat, CanvasTextFormat> _formats = [];
     private EditorSession? _session;
     private PageView? _page;
+    private readonly Dictionary<Rune, bool> _inFont = [];
+    private CanvasFontSet? _carlito;
     private DisplayGeometry? _placed;
     private AccessibleText? _accessible;
     private bool _dragging, _flushQueued;
@@ -266,17 +269,30 @@ public sealed partial class DocumentView : UserControl
         {
             // The core gives tabs runs of their own and has already advanced past them.
             if (run.text.Length == 0 || run.text == "\t") continue;
-            using var layout = new CanvasTextLayout(ds, run.text, FormatFor(run, page), 0, 0);
-            // The core adds up plain advances, so nothing may change a glyph's width.
-            using var typography = new CanvasTypography();
-            typography.AddFeature(CanvasTypographyFeatureName.Kerning, 0);
-            typography.AddFeature(CanvasTypographyFeatureName.StandardLigatures, 0);
-            typography.AddFeature(CanvasTypographyFeatureName.ContextualLigatures, 0);
-            layout.SetTypography(0, run.text.Length, typography);
-            if (run.u != 0) layout.SetUnderline(0, run.text.Length, true);
-            var top = page.Y(line.baseline) - layout.LineMetrics[0].Baseline;
-            ds.DrawTextLayout(layout, new Vector2((float)page.X(run.x), (float)top), ink);
+            foreach (var (text, x) in DrawnText.Pieces(run, FontHas)) DrawPiece(ds, page, run, line.baseline, text, x, ink);
         }
+    }
+
+    private void DrawPiece(CanvasDrawingSession ds, PageView page, DisplayRun run, long baseline, string text, long x, Color ink)
+    {
+        using var layout = new CanvasTextLayout(ds, text, FormatFor(run, page), 0, 0);
+        // The core adds up plain advances, so nothing may change a glyph's width.
+        using var typography = new CanvasTypography();
+        typography.AddFeature(CanvasTypographyFeatureName.Kerning, 0);
+        typography.AddFeature(CanvasTypographyFeatureName.StandardLigatures, 0);
+        typography.AddFeature(CanvasTypographyFeatureName.ContextualLigatures, 0);
+        layout.SetTypography(0, text.Length, typography);
+        if (run.u != 0) layout.SetUnderline(0, text.Length, true);
+        var top = page.Y(baseline) - layout.LineMetrics[0].Baseline;
+        ds.DrawTextLayout(layout, new Vector2((float)page.X(x), (float)top), ink);
+    }
+
+    /// <summary>The four faces cover the same characters, so the regular one answers for all.</summary>
+    private bool FontHas(Rune rune)
+    {
+        if (_inFont.TryGetValue(rune, out var known)) return known;
+        _carlito ??= new CanvasFontSet(new Uri(CarlitoFile(TextFormat.None)));
+        return _inFont[rune] = _carlito.Fonts.Count > 0 && _carlito.Fonts[0].HasCharacter((uint)rune.Value);
     }
 
     /// <summary>

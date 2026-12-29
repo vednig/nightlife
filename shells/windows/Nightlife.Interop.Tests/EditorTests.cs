@@ -307,6 +307,25 @@ public class EditorTests
         }
     }
 
+    // ---- Drawing: marks the font lacks ----
+
+    [CoreV11Fact]
+    public void MarksAreComposedForDrawingAndNothingAfterThemMoves()
+    {
+        // Carlito has none of the common marks (U+0301, U+030C ...) but has U+0305 and the composed letters.
+        static bool FontHas(System.Text.Rune r) => r.Value == 0x305 || (r.Value is < 0x300 or > 0x36F && r.Value < 0x3000);
+        const string text = "ae\u0301x d\u030Cy q\u0301z o\u0305w \u65E5v";
+        using var host = Host(text);
+        var run = Assert.Single(host.Session.Geometry.Display.lines[0].runs);
+        Assert.Equal(text, run.text); // the document keeps what was typed
+        var pieces = DrawnText.Pieces(run, FontHas).ToArray();
+        Assert.Equal(["a", "\u00E9", "x ", "\u010F", "y ", "q\u0301", "z ", "o\u0305", "w ", "\u65E5", "v"], pieces.Select(p => p.Text));
+        // Every piece starts at the caret position of its first original character.
+        int[] starts = [0, 1, 4, 6, 9, 11, 14, 16, 19, 21, 24];
+        Assert.Equal(starts.Select(b => host.Session.Geometry.CaretAt(new(0, (ulong)b)).X), pieces.Select(p => p.X));
+        Assert.Equal(("plain text", (long)run.x), Assert.Single(DrawnText.Pieces(run with { text = "plain text", advances = new int[10] }, FontHas)));
+    }
+
     // ---- Contract v1.2: a session that lays out only the viewport behaves like one that lays out everything ----
 
     [CoreV12Fact]
