@@ -4,13 +4,16 @@
  *
  * Checked on every call: no trap, and the status is one the contract allows for that handle state.
  * Checked along the way: paragraph text is valid UTF-8, abort and undo restore the text exactly,
- * two saves in a row are identical, and a saved document reopens with the same text. */
+ * two saves in a row are identical, and a saved document reopens with the same text. Main parts with
+ * rearranged XML that still open must survive edits and a save too.
+ * The heap must not grow over many cycles; built with -DNL_LEAK it leaks a byte per save to prove that. */
 #include "nightlife.h"
 
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
 #if defined(__APPLE__)
 #include <mach/mach.h>
 #include <malloc/malloc.h>
@@ -270,6 +273,177 @@ static void open_file(Ctx *c) {
     free(d);
 }
 
+/* ---- Main parts with rearranged XML ---- */
+
+static uint32_t le(const uint8_t *p, int n) { uint32_t v = 0; while (n--) v = v << 8 | p[n]; return v; }
+static void put(uint8_t *p, uint32_t v, int n) { for (; n--; v >>= 8) *p++ = (uint8_t)v; }
+
+typedef struct { char *s; size_t n, cap; } Text;
+static void add(Text *t, const char *s, size_t n) {
+    if (t->n + n > t->cap) t->s = realloc(t->s, t->cap = 2 * (t->n + n) + 64);
+    memcpy(t->s + t->n, s, n);
+    t->n += n;
+}
+
+static const char MAIN[] = "word/document.xml";
+
+/* The central directory record of the main part, or NULL. */
+static const uint8_t *main_record(const File *f) {
+    const uint8_t *end = f->d + f->n - 22;
+    while (end > f->d && le(end, 4) != 0x06054b50) end--;
+    const uint8_t *p = f->d + le(end + 16, 4);
+    for (uint32_t k = le(end + 10, 2); k; k--, p += 46 + le(p + 28, 2) + le(p + 30, 2) + le(p + 32, 2))
+        if (le(p + 28, 2) == sizeof MAIN - 1 && !memcmp(p + 46, MAIN, sizeof MAIN - 1)) return p;
+    return NULL;
+}
+
+static Text main_xml(const File *f, const uint8_t *rec) {
+    const uint8_t *local = f->d + le(rec + 42, 4);
+    const uint8_t *data = local + 30 + le(local + 26, 2) + le(local + 28, 2);
+    Text t = {malloc(le(rec + 24, 4) + 1), le(rec + 24, 4), le(rec + 24, 4) + 1};
+    if (le(rec + 10, 2) == 0) { memcpy(t.s, data, t.n); return t; }
+    z_stream z = {0};
+    z.next_in = (Bytef *)(uintptr_t)data;
+    z.avail_in = le(rec + 20, 4);
+    z.next_out = (Bytef *)t.s;
+    z.avail_out = (uInt)t.n;
+    MUST(inflateInit2(&z, -15) == Z_OK && inflate(&z, Z_FINISH) == Z_STREAM_END, "corpus file does not inflate");
+    inflateEnd(&z);
+    return t;
+}
+
+/* The package with another main part, stored: every other entry is copied as it is. */
+static Text repack(const File *f, const uint8_t *rec, Text xml) {
+    Text out = {0}, dir = {0};
+    const uint8_t *end = f->d + f->n - 22;
+    while (le(end, 4) != 0x06054b50) end--;
+    const uint8_t *p = f->d + le(end + 16, 4);
+    uint32_t count = le(end + 10, 2);
+    for (uint32_t k = count; k; k--) {
+        size_t size = 46 + le(p + 28, 2) + le(p + 30, 2) + le(p + 32, 2);
+        const uint8_t *local = f->d + le(p + 42, 4);
+        size_t head = 30 + le(local + 26, 2) + le(local + 28, 2);
+        size_t at = out.n, d = dir.n;
+        add(&dir, (const char *)p, size);
+        add(&out, (const char *)local, head);
+        if (p == rec) add(&out, xml.s, xml.n); else add(&out, (const char *)local + head, le(p + 20, 4));
+        uint8_t *r = (uint8_t *)dir.s + d, *l = (uint8_t *)out.s + at;
+        put(r + 42, (uint32_t)at, 4);
+        if (p == rec) {
+            uint32_t crc = (uint32_t)crc32(0, (const Bytef *)xml.s, (uInt)xml.n);
+            put(r + 10, 0, 2); put(r + 16, crc, 4); put(r + 20, (uint32_t)xml.n, 4); put(r + 24, (uint32_t)xml.n, 4);
+            put(l + 8, 0, 2); put(l + 14, crc, 4); put(l + 18, (uint32_t)xml.n, 4); put(l + 22, (uint32_t)xml.n, 4);
+        }
+        p += size;
+    }
+    uint8_t tail[22];
+    memcpy(tail, end, 22);
+    put(tail + 12, (uint32_t)dir.n, 4);
+    put(tail + 16, (uint32_t)out.n, 4);
+    put(tail + 20, 0, 2);
+    add(&out, dir.s, dir.n);
+    add(&out, (const char *)tail, 22);
+    free(dir.s);
+    return out;
+}
+
+static const char *const MARKUP[] = {
+    "<w:r><w:t>new</w:t></w:r>", "<w:p/>", "<w:p><w:r><w:t xml:space=\"preserve\"> x </w:t></w:r></w:p>", "<w:r><w:br w:type=\"page\"/></w:r>",
+    "<w:ins w:id=\"7\"><w:r><w:t>ins</w:t></w:r></w:ins>", "<w:del w:id=\"8\"><w:r><w:delText>gone</w:delText></w:r></w:del>",
+    "<w:sdt><w:sdtPr><w:id w:val=\"5\"/></w:sdtPr><w:sdtContent><w:r><w:t>sdt</w:t></w:r></w:sdtContent></w:sdt>",
+    "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>", "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>", "<z:a xmlns:z=\"urn:z\" z:b=\"1>2\"/>",
+    "<w:r xmlns:q=\"urn:q\" q:c=\"&lt;\"><w:t>q</w:t></w:r>", "<w:tab/>", "<w:t>bare</w:t>", "<![CDATA[<raw>]]>", "<!-- <w:p> -->", "<?pi x?>",
+    "&amp;&#x41;&#128169;", "stray text", "<w:pPr><w:pageBreakBefore/><w:sectPr/></w:pPr>", "<w:rPr><w:b/><w:i w:val=\"0\"/><w:u w:val=\"none\"/></w:rPr>",
+    "<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>", "<w:hyperlink><w:r><w:t>link</w:t></w:r></w:hyperlink>", "<w:bookmarkStart w:id=\"1\"/>",
+    "<w:sectPr><w:pgSz w:w=\"1\" w:h=\"99999999\"/><w:pgMar w:left=\"-5\" w:top=\"40000\"/></w:sectPr>", "<w:r><w:cr/><w:noBreakHyphen/><w:sym/></w:r>"};
+static const char *const ATTRIBUTES[] = {" w:val=\"0\"", " xmlns:w2=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"",
+    " xmlns:z=\"urn:z\"", " xml:space=\"preserve\"", " w:rsidR=\"00AA\"", " a='\"'", " xmlns=\"urn:other\"", " w:type=\"page\""};
+
+/* Offsets of `<` of random tags; an element is found by counting tags of any name. */
+static size_t tag_at(const Text *t, size_t from) { while (from < t->n && t->s[from] != '<') from++; return from; }
+static size_t tag_end(const Text *t, size_t at) { while (at < t->n && t->s[at] != '>') at++; return at < t->n ? at + 1 : at; }
+static size_t element_end(const Text *t, size_t at) {
+    int depth = 0;
+    while (at < t->n) {
+        size_t e = tag_end(t, at);
+        if (t->s[at + 1] == '/') depth--; else if (t->s[e - 2] != '/' && t->s[at + 1] != '!' && t->s[at + 1] != '?') depth++;
+        if (depth <= 0) return e;
+        at = tag_at(t, e);
+    }
+    return t->n;
+}
+static void splice(Text *t, size_t at, size_t cut, const char *s, size_t n) {
+    Text out = {0};
+    add(&out, t->s, at);
+    add(&out, s, n);
+    add(&out, t->s + at + cut, t->n - at - cut);
+    free(t->s);
+    *t = out;
+}
+
+static uint64_t rearranged, rearranged_open;
+
+static void mutate_xml(Text *t) {
+    const char *body = memmem(t->s, t->n, "body", 4);
+    size_t base = body ? (size_t)(body - t->s) + 5 : 0;
+    size_t a = tag_at(t, base + below(t->n - base)), e = a < t->n ? element_end(t, a) : a;
+    if (a >= t->n || (t->s[a + 1] == '/' && below(4))) return;
+    switch (below(6)) {
+    case 0: splice(t, a, e - a, "", 0); break;                       /* drop an element */
+    case 1: {                                                        /* copy it somewhere else */
+        char *copy = malloc(e - a + 1);
+        memcpy(copy, t->s + a, e - a);
+        splice(t, tag_at(t, base + below(t->n - base)), 0, copy, e - a);
+        free(copy);
+        break;
+    }
+    case 2: case 3: { const char *m = MARKUP[below(sizeof MARKUP / sizeof *MARKUP)]; splice(t, a, 0, m, strlen(m)); break; }
+    case 4: {                                                        /* one more attribute */
+        size_t k = a + 1;
+        while (k < t->n && !strchr(" />", t->s[k])) k++;
+        const char *m = ATTRIBUTES[below(sizeof ATTRIBUTES / sizeof *ATTRIBUTES)];
+        if (t->s[a + 1] != '/') splice(t, k, 0, m, strlen(m));
+        break;
+    }
+    default: splice(t, a, tag_end(t, a) - a, "", 0);                 /* drop only the tag */
+    }
+}
+
+static void open_rearranged(Ctx *c) {
+    const File *f = &files[below(nfiles)];
+    if (!f->good) return;
+    const uint8_t *rec = main_record(f);
+    MUST(rec != NULL, "corpus file without a main part");
+    Text xml = main_xml(f, rec);
+    for (uint64_t k = 1 + below(5); k; k--) mutate_xml(&xml);
+    Text file = repack(f, rec, xml);
+    uint64_t h = 0, txn = 0, buf = 0, n = 0, again = 0;
+    rearranged++;
+    if (CALL(S(0) | S(4) | S(5), nl_doc_open_docx(c->h, (uint8_t *)file.s, file.n, &h)) == 0) {
+        rearranged_open++;
+        CALL(S(0), nl_txn_begin(c->h, h, &txn));
+        for (int k = 0; k < 3; k++) edit(c->h, txn, h);
+        CALL(S(0), nl_txn_commit(c->h, txn));
+        bury(txn);
+        /* NL_E_INTERNAL here means that the core would have written a file it cannot read. */
+        int32_t st = nl_check(nl_doc_save_docx(c->h, h, &buf));
+        if (st) {
+            FILE *w = fopen("fuzz_failure.docx", "wb");
+            if (w) { fwrite(file.s, 1, file.n, w); fclose(w); }
+            die("save of a rearranged file (kept as fuzz_failure.docx)", st);
+        }
+        uint8_t *a = take(c->h, buf, &n);
+        CALL(S(0), nl_doc_open_docx(c->h, a, n, &again));
+        MUST(text_hash(c->h, h) == text_hash(c->h, again), "rearranged file reopens with other text");
+        free(a);
+        CALL(S(0), nl_doc_close(c->h, again));
+        bury(again);
+        add_doc(c, h);
+    }
+    free(file.s);
+    free(xml.s);
+}
+
 static void with_doc(Ctx *c, Doc *d) {
     uint64_t buf = 0, n = 0, m = 0, h = 0;
     uint32_t flag = 9, did = 9;
@@ -386,8 +560,10 @@ static void step(void) {
         with_doc(c, &c->docs[below(c->ndocs)]);
     } else if (r < 70) {
         refuse(c);
-    } else if (r < 76) {
+    } else if (r < 73) {
         open_file(c);
+    } else if (r < 76) {
+        open_rearranged(c);
     } else if (r < 80) {
         CALL(S(0), nl_doc_new(c->h, &h));
         add_doc(c, h);
@@ -442,6 +618,9 @@ static void whole_cycle(void) {
         CALL(S(0), nl_txn_commit(c, t));
         CALL(S(0), nl_doc_layout(c, d, 612000, &b));
         CALL(S(0), nl_doc_save_docx(c, d, &b));
+#ifdef NL_LEAK
+        *(char *volatile *)&(char *){0} = malloc(1);
+#endif
     }
     CALL(S(0), nl_ctx_free(c));
 }
@@ -459,7 +638,14 @@ int main(int argc, char **argv) {
     printf("live heap: %llu bytes, %llu more with a context and an empty document\n", (unsigned long long)live0,
            (unsigned long long)(live_bytes() - live0));
     CALL(S(0), nl_ctx_free(c));
+    uint64_t before = live_bytes();
     for (int i = 0; i < 200; i++) whole_cycle();
+    /* ASan's count is exact; the system allocator's moves with its caches, so it is only shown. */
+#if defined(LIVE_BYTES)
+    MUST(live_bytes() < before + 100, "the heap grows with every open-edit-save cycle");
+#else
+    (void)before;
+#endif
     printf("live heap after 200 open-edit-save-free cycles over the corpus: %+lld bytes\n",
            (long long)(live_bytes() - live0));
     printf("seed %llu, resident MB:", (unsigned long long)seed0);
@@ -471,7 +657,13 @@ int main(int argc, char **argv) {
         if (ctxs[i].h) CALL(S(0), nl_ctx_free(ctxs[i].h));
     long long kept = (long long)(live_bytes() - live0);
     for (int i = 0; i < nfiles; i++) free(files[i].d);
+    MUST(ops < 10000 || rearranged_open > 0, "no file with rearranged XML opened");
+#if defined(LIVE_BYTES)
+    MUST(kept < 4096, "memory left after everything was freed");
+#endif
     printf(" end %.0f\nlive heap at the end, everything freed: %+lld bytes", resident_mb(), kept);
+    printf("\nrearranged XML: %llu files, %llu opened, edited, saved and read back", (unsigned long long)rearranged,
+           (unsigned long long)rearranged_open);
     printf("\nfuzz_api: seed %llu, %llu ops, %llu calls, 0 failures; statuses:",
            (unsigned long long)seed0, (unsigned long long)ops, (unsigned long long)calls);
     for (int i = 0; i < 12; i++) if (counts[i]) printf(" %d:%llu", i, (unsigned long long)counts[i]);
