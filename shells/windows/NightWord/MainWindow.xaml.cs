@@ -9,6 +9,8 @@ using Nightlife.Interop;
 using System.Runtime.InteropServices;
 using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.UI.Text.Core;
+using Windows.UI.Core;
 using WinRT.Interop;
 
 namespace NightWord;
@@ -26,6 +28,7 @@ public sealed partial class MainWindow : Window
         SetTitleBar(TitleRow);
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         _ime = new CoreTextInput(Root);
+        Closed += (_, _) => { _doc?.Dispose(); _ctx.Dispose(); };
         Root.KeyDown += KeyDown;
         DocumentCanvas.SizeChanged += (_, _) => Relayout();
     }
@@ -47,7 +50,7 @@ public sealed partial class MainWindow : Window
         var dialog=new ContentDialog { Title="File", Content="New · Open · Save · Save As · Info", PrimaryButtonText="New", SecondaryButtonText="Open", CloseButtonText="Close", XamlRoot=Root.XamlRoot };
         var result=await dialog.ShowAsync(); if(result==ContentDialogResult.Primary){SetDoc(_ctx.NewDocument());_path=null;} else if(result==ContentDialogResult.Secondary) await OpenAsync();
     }
-    private async Task OpenAsync(){var p=new FileOpenPicker(); InitializeWithWindow.Initialize(p,WindowNative.GetWindowHandle(this));p.FileTypeFilter.Add(".docx");var file=await p.PickSingleFileAsync();if(file is null)return;SetDoc(_ctx.OpenDocx(await FileIO.ReadBufferAsync(file).AsTask().ContinueWith(t=>t.Result.ToArray())));_path=file.Path;}
+    private async Task OpenAsync(){var p=new FileOpenPicker(); InitializeWithWindow.Initialize(p,WindowNative.GetWindowHandle(this));p.FileTypeFilter.Add(".docx");var file=await p.PickSingleFileAsync();if(file is null)return;SetDoc(_ctx.OpenDocx(await FileIO.ReadBytesAsync(file)));_path=file.Path;}
     private async Task SaveAsync(bool saveAs=false)
     {
         if(_doc is null)return; if(_doc.Fidelity.content_loss){var c=new ContentDialog{Title="Possible content loss",Content="Saving may remove unsupported document content. Continue?",PrimaryButtonText="Continue",CloseButtonText="Cancel",XamlRoot=Root.XamlRoot};if(await c.ShowAsync()!=ContentDialogResult.Primary)return;}
@@ -61,7 +64,6 @@ public sealed partial class MainWindow : Window
         if(_doc is null)return;var ctrl=Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         if(ctrl&&e.Key==Windows.System.VirtualKey.Z){_doc.Undo();Refresh();e.Handled=true;}else if(ctrl&&e.Key==Windows.System.VirtualKey.Y){_doc.Redo();Refresh();e.Handled=true;}
     }
-    protected override void OnClosed(WindowEventArgs args){_doc?.Dispose();_ctx.Dispose();base.OnClosed(args);}
 }
 
 // TSF CoreTextEditContext host; committed text is sent to the bridge transactionally.
