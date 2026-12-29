@@ -1,0 +1,76 @@
+#!/bin/sh
+# Every check of the core and its C ABI, on this Mac. Independent steps run side by side; logs are in
+# bridge/out/test/*.log. Exit status 1 if any step failed.
+# usage: bridge/tests/run_tests.sh [fuzz ops per seed]
+set -u
+cd "$(dirname "$0")/../.."
+root=$PWD
+. bridge/env.sh
+export BLOOD_JOBS="${BLOOD_JOBS:-3}"
+ops=${1:-100000}
+t=$root/bridge/out/test
+llvm=$BLOOD_LLVM_BIN
+sdk=$(xcrun --show-sdk-path)
+san="-fsanitize=address,undefined -fno-sanitize-recover=all"
+warn="-std=c11 -Wall -Wextra -Werror -Ibridge/include"
+corpus=tests/corpus/docx
+mkdir -p "$t"
+rm -f "$t"/*.log "$t"/*.status
+
+step() { # step NAME COMMAND...
+    name=$1
+    shift
+    if "$@" > "$t/$name.log" 2>&1; then echo ok; else echo FAILED; fi > "$t/$name.status"
+}
+core() { (cd core && blood build . --emit staticlib "$@") | tail -3; }
+
+blood_tests() { (cd core && blood test); }
+corpus_current() { python3 -I tests/corpus/build_corpus.py --check; }
+contract() {
+    # shellcheck disable=SC2086
+    core --release -o "$t/libcore.a" &&
+        xcrun clang $warn bridge/tests/contract_test.c "$t/libcore.a" -o "$t/contract_test" &&
+        "$t/contract_test" "$corpus" || return 1
+    # shellcheck disable=SC2086
+    xcrun clang $warn -O1 -g0 bridge/tests/fuzz_api.c "$t/libcore.a" -o "$t/fuzz_plain" &&
+        "$t/fuzz_plain" "$corpus" $((ops * 5)) 5
+}
+# The same contract test against a scratch copy of the core that also exports a function that traps.
+trap_probe() {
+    mkdir -p "$t/probe/tests" && rsync -a --delete --exclude .blood core/ "$t/probe/core/" &&
+        cp bridge/tests/trap_probe.blood "$t/probe/core/bridge/" &&
+        (cd "$t/probe/core" && blood build . --emit staticlib -o "$t/libprobe.a") &&
+        xcrun clang $warn -DNL_TRAP_PROBE bridge/tests/contract_test.c "$t/libprobe.a" -o "$t/contract_probe" &&
+        "$t/contract_probe" "$corpus"
+}
+# ASan and UBSan in the harness, ASan in the Blood code too. Needs the LLVM that Blood uses.
+fuzz() {
+    core --asan -o "$t/libcore_asan.a" &&
+        "$llvm/clang" -isysroot "$sdk" $warn $san -O1 -g bridge/tests/fuzz_api.c "$t/libcore_asan.a" -o "$t/fuzz_asan" || return 1
+    pids=
+    for seed in 1 2 3; do
+        "$t/fuzz_asan" "$corpus" "$ops" $seed > "$t/fuzz.$seed" 2>&1 &
+        pids="$pids $!"
+    done
+    bad=0
+    for p in $pids; do wait "$p" || bad=1; done
+    cat "$t"/fuzz.[123]
+    rm -f "$t"/fuzz.[123]
+    return $bad
+}
+
+step corpus corpus_current &
+step header_diff sh bridge/tests/header_diff.sh &
+step blood_test blood_tests &
+step contract contract &
+step trap_probe trap_probe &
+step fuzz fuzz &
+wait
+status=0
+for name in corpus header_diff blood_test contract trap_probe fuzz; do
+    echo "== $name: $(cat "$t/$name.status")"
+    cat "$t/$name.log"
+    grep -q '^ok' "$t/$name.status" || status=1
+done
+rm -rf "$t/probe" "$t"/*.dSYM
+exit $status
