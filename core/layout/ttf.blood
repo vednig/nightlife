@@ -1,0 +1,103 @@
+/// Just enough TrueType to read advance widths: `head`, `hhea`, `hmtx` and `cmap` (formats 4 and 12).
+namespace nightlife.layout
+
+@derive(Copy, Show)
+pub struct BadFont { pub at: u64 }
+
+/// Widths of consecutive code points starting at `first`, in font units.
+pub struct Segment {
+    pub first: u32
+    pub widths: Vec<u16>
+}
+
+pub struct FontFile {
+    pub units_per_em: u32
+    pub ascent: u32
+    /// Below the baseline, as a positive number.
+    pub descent: u32
+    pub line_gap: u32
+    /// Width of glyph 0, drawn for characters the font lacks.
+    pub missing: u16
+    pub segments: Vec<Segment>
+}
+
+priv fn u16_at(d: [u8], at: u64) -> u32 fails { BadFont } {
+    if at + 2 > d.len() { fail BadFont { at } }
+    (d[at].to_u32() << 8) | d[at + 1].to_u32()
+}
+
+priv fn u32_at(d: [u8], at: u64) -> u32 fails { BadFont } { (u16_at(d, at)? << 16) | u16_at(d, at + 2)? }
+
+priv fn table(d: [u8], tag: str) -> u64 fails { BadFont } {
+    for i in 0..u16_at(d, 4)?.to_u64() {
+        let rec = 12 + i * 16
+        if rec + 16 > d.len() { break }
+        if std.bytes.eq(d[rec..rec + 4], tag) { return u32_at(d, rec + 8)?.to_u64() }
+    }
+    fail BadFont { at: 12 }
+}
+
+pub fn FontFile.parse(d: [u8]) -> FontFile fails { BadFont } {
+    let head = table(d, "head")?
+    let hhea = table(d, "hhea")?
+    let hmtx = table(d, "hmtx")?
+    let cmap = table(d, "cmap")?
+    let metrics = u16_at(d, hhea + 34)?.to_u64()
+    if metrics == 0 { fail BadFont { at: hhea + 34 } }
+    // Prefer a full-repertoire subtable over a BMP one.
+    let best: u64 = 0
+    let best_format: u32 = 0
+    for i in 0..u16_at(d, cmap + 2)?.to_u64() {
+        let sub = cmap + u32_at(d, cmap + 4 + i * 8 + 4)?.to_u64()
+        let format = u16_at(d, sub)?
+        let platform = u16_at(d, cmap + 4 + i * 8)?
+        if (platform == 0 || platform == 3) && (format == 4 || format == 12) && format > best_format { best = sub; best_format = format }
+    }
+    if best == 0 { fail BadFont { at: cmap } }
+    let segments: Vec<Segment> = []
+    let next: u32 = 0
+    if best_format == 12 {
+        for g in 0..u32_at(d, best + 12)?.to_u64() {
+            let at = best + 16 + g * 12
+            let from = u32_at(d, at)?
+            let glyph = u32_at(d, at + 8)?
+            for c in from..u32_at(d, at + 4)? + 1 { add(mut segments, mut next, c, advance(d, hmtx, metrics, glyph + (c - from))?) }
+        }
+    } else {
+        let count = u16_at(d, best + 6)?.to_u64() / 2
+        for s in 0..count {
+            let end = u16_at(d, best + 14 + s * 2)?
+            let start = u16_at(d, best + 16 + count * 2 + s * 2)?
+            let delta = u16_at(d, best + 16 + count * 4 + s * 2)?
+            let range_at = best + 16 + count * 6 + s * 2
+            let range = u16_at(d, range_at)?
+            for c in start..end + 1 {
+                if c == 0xFFFF { break }
+                let glyph = if range == 0 { (c + delta) & 0xFFFF } else {
+                    let g = u16_at(d, range_at + range.to_u64() + (c - start).to_u64() * 2)?
+                    if g == 0 { 0 } else { (g + delta) & 0xFFFF }
+                }
+                if glyph != 0 { add(mut segments, mut next, c, advance(d, hmtx, metrics, glyph)?) }
+            }
+        }
+    }
+    FontFile {
+        units_per_em: u16_at(d, head + 18)?, ascent: u16_at(d, hhea + 4)?, descent: 0x10000 - u16_at(d, hhea + 6)?,
+        line_gap: u16_at(d, hhea + 8)?, missing: advance(d, hmtx, metrics, 0)?, segments: move segments,
+    }
+}
+
+priv fn advance(d: [u8], hmtx: u64, metrics: u64, glyph: u32) -> u16 fails { BadFont } {
+    let i = std.num.min(glyph.to_u64(), metrics - 1)
+    u16_at(d, hmtx + i * 4)?.to_u16()
+}
+
+priv fn add(mut segments: Vec<Segment>, mut next: u32, c: u32, width: u16) {
+    if segments.len() > 0 && c == next {
+        let last = segments.len() - 1
+        segments[last].widths.push(width)
+    } else {
+        segments.push(Segment { first: c, widths: [width] })
+    }
+    next = c + 1
+}

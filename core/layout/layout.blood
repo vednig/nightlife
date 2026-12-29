@@ -1,0 +1,157 @@
+/// Text layout for G1: greedy line breaking at spaces and simple pagination, integers only.
+/// No shaping, kerning, bidi or complex scripts (docs/BRIDGE.md, "G1 limitation").
+namespace nightlife.layout
+
+pub const PAGE_HEIGHT: u32 = 792_000
+pub const MARGIN: u32 = 72_000
+pub const TAB_STOP: u32 = 36_000
+pub const MIN_WIDTH: u32 = 36_000
+/// Largest page: keeps every coordinate of a line far from overflow.
+pub const MAX_WIDTH: u32 = 100_000_000
+
+@derive(Copy)
+priv struct Char {
+    /// Byte offset in the paragraph text.
+    at: u64
+    c: u32
+    fmt: u32
+    advance: u32
+}
+
+priv struct Page {
+    margin: u32
+    /// Room for text on one line.
+    room: u32
+    line: LineMetrics
+    /// Top of the next line, on a canvas where page `n` starts at `n * PAGE_HEIGHT`.
+    y: u64
+    pages: u64
+}
+
+/// The display list as JSON (docs/BRIDGE.md, "Display list"). `width` is the page width. Margins are
+/// one inch, or an eighth of the width on narrow pages. Pages stack vertically without gaps.
+/// Additions to v1: `pages`, and `advances` in each run.
+pub fn display_list(doc: nightlife.model.Document, width: u32) -> str {
+    let margin = std.num.min(MARGIN, width / 8)
+    let page = Page { margin, room: width - 2 * margin, line: line_metrics(), y: MARGIN.to_u64(), pages: 1 }
+    let lines = std.bytes.Bytes.new()
+    let para: u64 = 0
+    let chars: Vec<Char> = []
+    let text = std.bytes.Bytes.new()
+    for b in doc.blocks() {
+        if b is .Para { p } {
+            collect(p, mut chars, mut text)
+            break_lines(chars, text, para, mut page, mut lines)
+            para += 1
+        }
+    }
+    let out = std.bytes.Bytes.with_capacity(lines.len() + 128)
+    out.push_str("{\"v\":1,\"page\":{\"w\":$width,\"h\":$PAGE_HEIGHT,\"margin\":$margin},\"pages\":${page.pages},\"lines\":[")
+    out.push_bytes(lines)
+    out.push_str("],\"caret_stops\":\"advances\"}")
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn collect(p: nightlife.model.Paragraph, mut chars: Vec<Char>, mut text: std.bytes.Bytes) {
+    chars.clear()
+    text.clear()
+    for it in p.inlines {
+        if it is .Text { text: s, fmt, .. } {
+            let i: u64 = 0
+            while i < s.len() {
+                let dec = std.text.decode_char(s, i)
+                let c: u32 = dec.c
+                chars.push(Char { at: text.len() + i, c, fmt, advance: if c < 0x20 { 0 } else { advance_of(c, fmt) } })
+                i += dec.len
+            }
+            text.push_str(s)
+        }
+    }
+}
+
+priv fn break_lines(chars: Vec<Char>, text: std.bytes.Bytes, para: u64, mut page: Page, mut out: std.bytes.Bytes) {
+    let line: Vec<Char> = []
+    let x: u32 = 0
+    // Items of `line` before this index end at a space or tab, so the line may break there.
+    let safe: u64 = 0
+    for ch in chars {
+        if ch.c == nightlife.model.LINE_BREAK {
+            emit(line, text, para, ch.at, mut page, mut out)
+            line.clear()
+            x = 0
+            safe = 0
+            continue
+        }
+        let c = ch
+        if c.c == '\t' { c.advance = TAB_STOP - x % TAB_STOP }
+        // Spaces never start a line on their own account: they hang past the margin.
+        if c.c != ' ' && line.len() > 0 && x + c.advance > page.room {
+            let cut = if safe > 0 { safe } else { line.len() }
+            let next: Vec<Char> = []
+            for i in cut..line.len() { next.push(line[i]) }
+            line.truncate(cut)
+            emit(line, text, para, 0, mut page, mut out)
+            line = move next
+            x = line.fold(0u32, { sum, k => sum + k.advance })
+            safe = 0
+            if c.c == '\t' { c.advance = TAB_STOP - x % TAB_STOP }
+            // The word moved down may still not fit together with this character.
+            if line.len() > 0 && x + c.advance > page.room {
+                emit(line, text, para, 0, mut page, mut out)
+                line.clear()
+                x = 0
+                if c.c == '\t' { c.advance = TAB_STOP }
+            }
+        }
+        x += c.advance
+        line.push(c)
+        if c.c == ' ' || c.c == '\t' { safe = line.len() }
+    }
+    emit(line, text, para, text.len(), mut page, mut out)
+}
+
+/// One line. A line without characters still gets an empty run at `at`, so a caret has a place.
+priv fn emit(line: Vec<Char>, text: std.bytes.Bytes, para: u64, at: u64, mut page: Page, mut out: std.bytes.Bytes) {
+    let bottom = page.pages * PAGE_HEIGHT.to_u64() - MARGIN.to_u64()
+    if page.y + page.line.height.to_u64() > bottom {
+        page.y = page.pages * PAGE_HEIGHT.to_u64() + MARGIN.to_u64()
+        page.pages += 1
+    }
+    if out.len() > 0 { out.push_byte(',') }
+    out.push_str("{\"para\":$para,\"y\":${page.y},\"baseline\":${page.y + page.line.ascent.to_u64()},\"h\":${page.line.height},\"runs\":[")
+    page.y += page.line.height.to_u64()
+    if line.len() == 0 {
+        push_run(mut out, page.margin, line, 0, 0, text, at)
+    } else {
+        let x = page.margin
+        let from: u64 = 0
+        for i in 1..=line.len() {
+            // Tabs get runs of their own: a native text stack must not advance them itself.
+            let same = i < line.len() && line[i].fmt == line[from].fmt && line[i].c != '\t' && line[from].c != '\t'
+            if same { continue }
+            if from > 0 { out.push_byte(',') }
+            x = push_run(mut out, x, line, from, i, text, line[from].at)
+            from = i
+        }
+    }
+    out.push_str("]}")
+}
+
+/// Append the run `line[from..to]` and return the x after it.
+priv fn push_run(mut out: std.bytes.Bytes, x: u32, line: Vec<Char>, from: u64, to: u64, text: std.bytes.Bytes, at: u64) -> u32 {
+    let w: u32 = 0
+    let end = at
+    for i in from..to { w += line[i].advance; end = line[i].at + utf8_len(line[i].c) }
+    let fmt = if from < to { line[from].fmt } else { 0 }
+    out.push_str("{\"x\":$x,\"w\":$w,\"text\":")
+    std.json.push_str_bytes(mut out, text.view_range(at, end))
+    out.push_str(",\"byte_start\":$at,\"font\":\"Carlito\",\"size\":$FONT_SIZE,\"b\":${fmt & 1},\"i\":${(fmt >> 1) & 1},\"u\":${(fmt >> 2) & 1},\"advances\":[")
+    for i in from..to {
+        if i > from { out.push_byte(',') }
+        out.push_u64(line[i].advance.to_u64())
+    }
+    out.push_str("]}")
+    x + w
+}
+
+priv fn utf8_len(c: u32) -> u64 { if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 } }

@@ -1,0 +1,145 @@
+namespace nightlife.layout
+
+@derive(std.Json) struct TRun { x: u64, w: u64, text: str, byte_start: u64, font: str, size: u64, b: u64, i: u64, u: u64, advances: Vec<u64> }
+@derive(std.Json) struct TLine { para: u64, y: u64, baseline: u64, h: u64, runs: Vec<TRun> }
+@derive(std.Json) struct TPage { w: u64, h: u64, margin: u64 }
+@derive(std.Json) struct TList { v: u64, page: TPage, pages: u64, lines: Vec<TLine>, caret_stops: str }
+
+priv fn doc_with(text: str) -> nightlife.model.Document fails { nightlife.model.EditError } {
+    let d = nightlife.model.Document.new([.Para { p: nightlife.model.Paragraph.empty() }])
+    d.begin()?
+    d.insert_text(0, 0, text)?
+    d.commit()?
+    d
+}
+
+test "the generated table is what the bundled fonts say" {
+    provide { std.sys.Host } {
+        assert nightlife.tools.gen_metrics.render()? == std.sys.Fs.read_text(nightlife.tools.gen_metrics.OUTPUT)?
+        assert REGULAR_VERTICAL[..4] == BOLD_VERTICAL[..4] && REGULAR_VERTICAL[..4] == ITALIC_VERTICAL[..4]
+        assert REGULAR_VERTICAL[..4] == BOLD_ITALIC_VERTICAL[..4]
+    }
+}
+
+test "damaged fonts are refused" {
+    provide { std.sys.Host } {
+        let d = std.sys.Fs.read("fonts/Carlito-Regular.ttf")?
+        for n in [0u64, 11, 40, 300, 5000] { assert (try FontFile.parse(d.view_of()[..n])).is_err() }
+    }
+}
+
+/// Every byte of the document is covered once, in order, and the numbers add up.
+priv fn consistent(d: nightlife.model.Document, width: u32) -> bool fails { std.json.Bad, nightlife.model.EditError } {
+    let list = std.json.decode<TList>(display_list(d, width))?
+    let right = width.to_u64() - list.page.margin
+    let para: u64 = 0
+    let at: u64 = 0
+    let bottom: u64 = 0
+    let ok = list.page.w == width
+    for i in 0..list.lines.len() {
+        let l = list.lines[i]
+        if l.para != para {
+            ok = ok && l.para == para + 1 && at == d.paragraph(para)?.len()
+            para = l.para
+            at = 0
+        }
+        let text = d.paragraph(para)?.text()
+        ok = ok && l.y >= bottom && l.baseline > l.y && l.baseline < l.y + l.h && l.runs.len() > 0
+        ok = ok && l.y / 792000 == (l.y + l.h) / 792000
+        bottom = l.y + l.h
+        let x = list.page.margin
+        for r in l.runs {
+            // A soft break is the one byte no run shows.
+            if r.byte_start == at + 1 && text.byte(at) == nightlife.model.LINE_BREAK { at += 1 }
+            ok = ok && r.x == x && r.byte_start == at && text[at..].starts_with(r.text)
+            ok = ok && r.advances.fold(0u64, { s, a => s + a }) == r.w
+            let n: u64 = 0
+            for _c in r.text.chars() { n += 1 }
+            ok = ok && n == r.advances.len()
+            x += r.w
+            at += r.text.len()
+        }
+        // Only trailing spaces, or a single character wider than the line, may pass the margin.
+        let hang: u64 = 0
+        let glyphs: u64 = 0
+        for r in l.runs {
+            let k: u64 = 0
+            for c in r.text.chars() { hang = if c == ' ' { hang + r.advances[k] } else { 0 }; k += 1; glyphs += 1 }
+        }
+        ok = ok && (x - hang <= right || glyphs == 1)
+    }
+    ok && para + 1 == d.paragraph_count() && at == d.paragraph(para)?.len()
+}
+
+test "a short line has the positions the font gives" {
+    let list = std.json.decode<TList>(display_list(doc_with("Hello")?, 612_000))?
+    assert list.v == 1 && list.pages == 1 && list.lines.len() == 1
+    let r = list.lines[0].runs[0]
+    assert r.x == 72_000 && r.text == "Hello" && r.font == "Carlito" && r.size == 11_000
+    // H 1276, e 1019, l 470, o 1080 of 2048 units at 11 pt.
+    assert r.advances == [6854, 5473, 2524, 2524, 5801]
+    assert list.lines[0].y == 72_000 && list.lines[0].baseline == 82_474 && list.lines[0].h == 13_428
+}
+
+test "breaks at spaces, soft breaks, tabs and long words" {
+    let list = std.json.decode<TList>(display_list(doc_with("aaaa bbbb cccc\u{b}d\te\nWWWWWWWWWWWWWWWWWWWW")?, 72_000))?
+    let rows: Vec<str> = []
+    for l in list.lines {
+        let s = "${l.para}:"
+        for r in l.runs { s.push("[${r.text}]") }
+        rows.push(move s)
+    }
+    assert rows == ["0:[aaaa bbbb ]", "0:[cccc]", "0:[d][\t][e]", "1:[WWWWW]", "1:[WWWWW]", "1:[WWWWW]", "1:[WWWWW]"]
+    assert list.lines[2].runs[2].x == 9_000 + 36_000
+}
+
+test "empty paragraphs keep a caret position" {
+    let list = std.json.decode<TList>(display_list(doc_with("\n\u{b}")?, 612_000))?
+    assert list.lines.len() == 3
+    assert list.lines[2].runs[0].byte_start == 1 && list.lines[2].runs[0].text == "" && list.lines[2].runs[0].x == 72_000
+}
+
+test "long documents paginate inside the margins" {
+    let s = ""
+    for _ in 0..120 { s.push("line\n") }
+    let d = doc_with(s)?
+    let list = std.json.decode<TList>(display_list(d, 612_000))?
+    assert list.pages == 3 && list.lines.len() == 121
+    assert list.lines[48].y == 792_000 + 72_000
+    assert consistent(d, 612_000)?
+}
+
+test "corpus layouts match the goldens and do not vary" {
+    provide { std.sys.Host } {
+        for name in ["01-plain-text.docx", "02-formatted-runs.docx", "08-unicode.docx"] {
+            let d = nightlife.docx.Docx.open(std.sys.Fs.read("../tests/corpus/docx/$name")?)?
+            for width in [612_000u32, 240_000] {
+                let got = display_list(d.doc, width)
+                assert got == display_list(d.doc, width)
+                assert consistent(d.doc, width)?
+                assert "$got\n" == std.sys.Fs.read_text("../tests/golden/layout/$name.$width.json")?
+            }
+        }
+    }
+}
+
+const WORDS: [str; 8] = ["a", "word ", "漢字かな", "🙂👩‍👩‍👧", "\t", "\u{b}", "\n", "Wide-Unbreakable-Token"]
+
+test "any text lays out consistently at any width" (seed: u64) {
+    verify.property(seed: seed + 5, trials: 40) { mut tape =>
+        let s = ""
+        for _ in 0..tape.pick(60) { s.push(WORDS[tape.pick(8)]) }
+        let width = tape.uint_span(MIN_WIDTH.to_u64(), 700_000).to_u32()
+        let ok = try {
+            let d = doc_with(s)?
+            for p in 0..d.paragraph_count() {
+                let half = d.paragraph(p)?.text()
+                d.begin()?
+                d.set_format(p, 0, half.floor_char_boundary(half.len() / 2), 7, tape.pick(8).to_u32())?
+                d.commit()?
+            }
+            consistent(d, width)?
+        } catch { _ => false }
+        ok
+    }
+}
