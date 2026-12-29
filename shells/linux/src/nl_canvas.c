@@ -856,9 +856,13 @@ bool night_word_canvas_insert_text_at_caret(NightWordCanvas *self, const char *u
   if (!nl_bridge_txn_begin(self->bridge, self->doc, &txn, error)) return false;
 
   bool had_sel = has_selection(self);
+  uint64_t saved_cp = self->caret_para, saved_cb = self->caret_byte;
+  uint64_t saved_ap = self->anchor_para, saved_ab = self->anchor_byte;
   uint64_t rem_s = 0, rem_e = 0;
   if (had_sel) {
     if (!delete_selection_in_txn(self, txn, &rem_s, &rem_e, error)) {
+      self->caret_para = saved_cp; self->caret_byte = saved_cb;
+      self->anchor_para = saved_ap; self->anchor_byte = saved_ab;
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
@@ -867,6 +871,8 @@ bool night_word_canvas_insert_text_at_caret(NightWordCanvas *self, const char *u
   uint64_t ins_para = self->caret_para;
   uint64_t ins_byte = self->caret_byte;
   if (!nl_bridge_txn_insert_text(self->bridge, txn, ins_para, ins_byte, utf8, len, error)) {
+    self->caret_para = saved_cp; self->caret_byte = saved_cb;
+    self->anchor_para = saved_ap; self->anchor_byte = saved_ab;
     nl_bridge_txn_abort(self->bridge, txn, NULL);
     return false;
   }
@@ -875,13 +881,19 @@ bool night_word_canvas_insert_text_at_caret(NightWordCanvas *self, const char *u
     if (strchr(utf8, '\n') == NULL && strchr(utf8, '\r') == NULL) {
       if (!nl_bridge_txn_set_format(self->bridge, txn, ins_para, ins_byte, len,
                                     self->pending_fmt_mask, self->pending_fmt_val, error)) {
+        self->caret_para = saved_cp; self->caret_byte = saved_cb;
+        self->anchor_para = saved_ap; self->anchor_byte = saved_ab;
         nl_bridge_txn_abort(self->bridge, txn, NULL);
         return false;
       }
     }
   }
 
-  if (!nl_bridge_txn_commit(self->bridge, txn, error)) return false;
+  if (!nl_bridge_txn_commit(self->bridge, txn, error)) {
+    self->caret_para = saved_cp; self->caret_byte = saved_cb;
+    self->anchor_para = saved_ap; self->anchor_byte = saved_ab;
+    return false;
+  }
 
   if (had_sel && rem_e > rem_s) {
     gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
@@ -1283,7 +1295,17 @@ static void on_im_preedit_end(GtkIMContext *ctx, gpointer user_data) {
 
 static void move_caret_horizontal(NightWordCanvas *self, int dir, bool word_step, bool extend) {
   if (self->n_paras == 0) return;
-  uint32_t kind = word_step ? NL_BOUNDARY_WORD : NL_BOUNDARY_GRAPHEME;
+  uint32_t kind = NL_BOUNDARY_GRAPHEME;
+  if (word_step) {
+#if defined(NL_ABI_MINOR) && NL_ABI_MINOR >= 3
+    if (nl_bridge_has_v13(self->bridge)) {
+      kind = (dir < 0) ? NL_BOUNDARY_WORD_START : NL_BOUNDARY_WORD_END;
+    } else
+#endif
+    {
+      kind = NL_BOUNDARY_WORD;
+    }
+  }
   GError *err = NULL;
 
   if (dir < 0) {
@@ -1323,6 +1345,10 @@ static void move_caret_horizontal(NightWordCanvas *self, int dir, bool word_step
   self->has_goal_x = false;
   self->pending_fmt_mask = 0;
   notify_caret_and_format(self);
+}
+
+void night_word_canvas_move_word(NightWordCanvas *self, int dir, bool extend) {
+  move_caret_horizontal(self, dir, true, extend);
 }
 
 static void move_caret_vertical(NightWordCanvas *self, int dir, bool extend) {

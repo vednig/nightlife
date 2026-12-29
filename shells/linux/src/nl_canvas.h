@@ -40,6 +40,7 @@ void night_word_canvas_select_range(NightWordCanvas *self,
                                     uint64_t start_para, uint64_t start_byte,
                                     uint64_t end_para, uint64_t end_byte);
 void night_word_canvas_move_to_document_end(NightWordCanvas *self, bool extend);
+void night_word_canvas_move_word(NightWordCanvas *self, int dir, bool extend);
 void night_word_canvas_scroll_to_caret(NightWordCanvas *self);
 void night_word_canvas_get_caret_rect_px(NightWordCanvas *self, graphene_rect_t *out_rect);
 

@@ -226,8 +226,8 @@ bool nl_bridge_init(NlBridge *b, GError **error) {
   }
   uint32_t major = ver >> 16;
   uint32_t minor = ver & 0xFFFFu;
-  if (major != NL_ABI_MAJOR || minor < 1u) {
-    g_debug("Incompatible bridge ABI version %u.%u (client requires %u.1+)",
+  if (major != NL_ABI_MAJOR || minor < 2u) {
+    g_debug("Incompatible bridge ABI version %u.%u (client requires %u.2+)",
             major, minor, NL_ABI_MAJOR);
     g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "%s", nl_status_text(NL_E_VERSION));
     return false;
@@ -251,6 +251,10 @@ bool nl_bridge_has_v11(const NlBridge *b) {
 
 bool nl_bridge_has_v12(const NlBridge *b) {
   return b && b->initialized && b->abi_minor >= 2;
+}
+
+bool nl_bridge_has_v13(const NlBridge *b) {
+  return b && b->initialized && b->abi_minor >= 3;
 }
 
 void nl_bridge_shutdown(NlBridge *b) {
@@ -326,9 +330,13 @@ bool nl_bridge_doc_fidelity_report(NlBridge *b, uint64_t doc, NlFidelityReport *
   return ok;
 }
 
-bool nl_bridge_doc_layout(NlBridge *b, uint64_t doc, uint32_t width_milli_pt, NlDisplayList *out_dl, GError **error) {
+/* Range layout only: full nl_doc_layout may be refused over 64 MiB (v1.3 contract). */
+bool nl_bridge_doc_layout_range(NlBridge *b, uint64_t doc, uint32_t width_milli_pt,
+                                uint64_t y_from, uint64_t y_to, NlDisplayList *out_dl, GError **error) {
   uint64_t buf = 0;
-  if (NL_CALL_CHECKED(b, "nl_doc_layout", nl_doc_layout(b->ctx, doc, width_milli_pt, &buf), error) != NL_OK) {
+  if (NL_CALL_CHECKED(b, "nl_doc_layout_range",
+                      nl_doc_layout_range(b->ctx, doc, width_milli_pt, y_from, y_to, &buf),
+                      error) != NL_OK) {
     return false;
   }
   char *json = NULL;
@@ -338,41 +346,10 @@ bool nl_bridge_doc_layout(NlBridge *b, uint64_t doc, uint32_t width_milli_pt, Nl
   bool ok = nl_parse_display_list(json, len, out_dl, &jerr);
   g_free(json);
   if (!ok) {
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL,
-                "Invalid display list JSON: %s", jerr ? jerr : "parse error");
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "%s", nl_status_text(NL_E_INTERNAL));
     free(jerr);
   }
   return ok;
-}
-
-bool nl_bridge_doc_layout_range(NlBridge *b, uint64_t doc, uint32_t width_milli_pt,
-                                uint64_t y_from, uint64_t y_to, NlDisplayList *out_dl, GError **error) {
-#if defined(NL_ABI_MINOR) && NL_ABI_MINOR >= 2
-  if (nl_bridge_has_v12(b)) {
-    uint64_t buf = 0;
-    if (NL_CALL_CHECKED(b, "nl_doc_layout_range",
-                        nl_doc_layout_range(b->ctx, doc, width_milli_pt, y_from, y_to, &buf),
-                        error) != NL_OK) {
-      return false;
-    }
-    char *json = NULL;
-    size_t len = 0;
-    if (!take_buf_utf8(b, buf, &json, &len, error)) return false;
-    char *jerr = NULL;
-    bool ok = nl_parse_display_list(json, len, out_dl, &jerr);
-    g_free(json);
-    if (!ok) {
-      g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL,
-                  "Invalid layout_range JSON: %s", jerr ? jerr : "parse error");
-      free(jerr);
-    }
-    return ok;
-  }
-#else
-  (void)y_from;
-  (void)y_to;
-#endif
-  return nl_bridge_doc_layout(b, doc, width_milli_pt, out_dl, error);
 }
 
 bool nl_bridge_command_list(NlBridge *b, NlCommandList *out_cmds, GError **error) {

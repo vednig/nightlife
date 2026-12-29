@@ -447,6 +447,39 @@ int main(int argc, char **argv) {
   NL_TEST_ASSERT(nl_bridge_doc_boundary(&bridge, bdoc, 0, 5, NL_BOUNDARY_WORD, NL_DIR_NEXT, &w_after_comma, &err));
   NL_TEST_ASSERT(w_after_comma == 6); /* stops on other side of ',' */
 
+  /* v1.3: NL_BOUNDARY_WORD_START / NL_BOUNDARY_WORD_END via Ctrl+Left/Right (skips spaces/punct) */
+  uint64_t wdoc = 0;
+  NL_TEST_ASSERT(nl_bridge_doc_new(&bridge, &wdoc, &err));
+  GtkWidget *ww = night_word_canvas_new(&bridge);
+  g_object_ref_sink(ww);
+  NightWordCanvas *wcanvas = NIGHT_WORD_CANVAS(ww);
+  night_word_canvas_set_document(wcanvas, wdoc);
+
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(wcanvas, "  hello, world!!  ", &err));
+  uint64_t cp = 99, cb = 99;
+  night_word_canvas_select_range(wcanvas, 0, 0, 0, 0);
+  night_word_canvas_move_word(wcanvas, +1, false); /* 0 -> 7 (end of "hello") */
+  night_word_canvas_get_caret(wcanvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 0 && cb == 7);
+  night_word_canvas_move_word(wcanvas, +1, false); /* 7 -> 14 (end of "world") */
+  night_word_canvas_get_caret(wcanvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 0 && cb == 14);
+  night_word_canvas_move_word(wcanvas, +1, false); /* past last word -> paragraph end (18) */
+  night_word_canvas_get_caret(wcanvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 0 && cb == 18);
+
+  night_word_canvas_move_word(wcanvas, -1, false); /* 18 -> 9 (start of "world") */
+  night_word_canvas_get_caret(wcanvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 0 && cb == 9);
+  night_word_canvas_move_word(wcanvas, -1, false); /* 9 -> 2 (start of "hello") */
+  night_word_canvas_get_caret(wcanvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 0 && cb == 2);
+  night_word_canvas_move_word(wcanvas, -1, false); /* past first word -> paragraph start (0) */
+  night_word_canvas_get_caret(wcanvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 0 && cb == 0);
+  nl_bridge_doc_close(&bridge, wdoc, NULL);
+  g_object_unref(ww);
+
   /* v1.1 mark_saved semantics: NL_E_INVALID_ARG before save; stays dirty after save_docx; clean after mark_saved */
   GError *ms_err = NULL;
   NL_TEST_ASSERT(!nl_bridge_doc_mark_saved(&bridge, bdoc, &ms_err));

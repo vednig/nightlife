@@ -1531,10 +1531,78 @@ int32_t nl_doc_boundary(uint64_t ctx_id, uint64_t doc_id, uint64_t para_idx, uin
   if (para_idx >= doc->cur.n_paras) return NL_E_RANGE;
   const FakePara *p = &doc->cur.paras[para_idx];
   if (!is_utf8_boundary(p->text, p->len, (size_t)byte_offset)) return NL_E_RANGE;
-  if (kind != NL_BOUNDARY_GRAPHEME && kind != NL_BOUNDARY_WORD) return NL_E_INVALID_ARG;
+  if (kind != NL_BOUNDARY_GRAPHEME && kind != NL_BOUNDARY_WORD &&
+      kind != NL_BOUNDARY_WORD_START && kind != NL_BOUNDARY_WORD_END) {
+    return NL_E_INVALID_ARG;
+  }
   if (dir != NL_DIR_PREV && dir != NL_DIR_NEXT) return NL_E_INVALID_ARG;
 
   size_t off = (size_t)byte_offset;
+  if (kind == NL_BOUNDARY_WORD_START || kind == NL_BOUNDARY_WORD_END) {
+    bool want_start = (kind == NL_BOUNDARY_WORD_START);
+    if (dir == NL_DIR_PREV) {
+      if (off == 0) { *out_byte_offset = 0; return NL_OK; }
+      size_t i = off;
+      while (i > 0) {
+        size_t pp = prev_scalar_off(p->text, i);
+        uint32_t cp = 0;
+        utf8_decode_one(p->text + pp, i - pp, &cp);
+        int cls = fake_word_class(cp);
+        size_t seg_s = pp;
+        while (seg_s > 0) {
+          size_t sp = prev_scalar_off(p->text, seg_s);
+          uint32_t scp = 0;
+          utf8_decode_one(p->text + sp, seg_s - sp, &scp);
+          if (fake_word_class(scp) != cls) break;
+          seg_s = sp;
+        }
+        size_t seg_e = i;
+        while (seg_e < p->len) {
+          uint32_t ecp = 0;
+          size_t stp = utf8_decode_one(p->text + seg_e, p->len - seg_e, &ecp);
+          if (fake_word_class(ecp) != cls) break;
+          seg_e += stp;
+        }
+        if (cls == 1) {
+          size_t cand = want_start ? seg_s : seg_e;
+          if (cand < off) { *out_byte_offset = (uint64_t)cand; return NL_OK; }
+        }
+        i = seg_s;
+      }
+      *out_byte_offset = 0;
+      return NL_OK;
+    } else {
+      if (off >= p->len) { *out_byte_offset = (uint64_t)p->len; return NL_OK; }
+      size_t i = off;
+      while (i < p->len) {
+        uint32_t cp = 0;
+        size_t step0 = utf8_decode_one(p->text + i, p->len - i, &cp);
+        int cls = fake_word_class(cp);
+        size_t seg_s = i;
+        while (seg_s > 0) {
+          size_t sp = prev_scalar_off(p->text, seg_s);
+          uint32_t scp = 0;
+          utf8_decode_one(p->text + sp, seg_s - sp, &scp);
+          if (fake_word_class(scp) != cls) break;
+          seg_s = sp;
+        }
+        size_t seg_e = i + step0;
+        while (seg_e < p->len) {
+          uint32_t ecp = 0;
+          size_t stp = utf8_decode_one(p->text + seg_e, p->len - seg_e, &ecp);
+          if (fake_word_class(ecp) != cls) break;
+          seg_e += stp;
+        }
+        if (cls == 1) {
+          size_t cand = want_start ? seg_s : seg_e;
+          if (cand > off) { *out_byte_offset = (uint64_t)cand; return NL_OK; }
+        }
+        i = seg_e;
+      }
+      *out_byte_offset = (uint64_t)p->len;
+      return NL_OK;
+    }
+  }
   if (kind == NL_BOUNDARY_GRAPHEME) {
     if (dir == NL_DIR_PREV) {
       if (off == 0) { *out_byte_offset = 0; return NL_OK; }

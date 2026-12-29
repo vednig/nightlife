@@ -15,7 +15,7 @@ extern "C" {
  */
 
 #define NL_ABI_MAJOR 1u
-#define NL_ABI_MINOR 2u
+#define NL_ABI_MINOR 3u
 #define NL_ABI_VERSION ((NL_ABI_MAJOR << 16) | NL_ABI_MINOR)
 
 enum {
@@ -96,6 +96,8 @@ int32_t nl_doc_redo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
 
 #define NL_BOUNDARY_GRAPHEME 1u
 #define NL_BOUNDARY_WORD 2u
+#define NL_BOUNDARY_WORD_START 3u
+#define NL_BOUNDARY_WORD_END 4u
 #define NL_DIR_PREV 0u
 #define NL_DIR_NEXT 1u
 

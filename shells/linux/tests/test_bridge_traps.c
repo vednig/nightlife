@@ -30,10 +30,12 @@ typedef enum {
   OP_DOC_CLOSE,
   OP_DOC_PARA_COUNT,
   OP_DOC_PARA_TEXT,
-  OP_DOC_LAYOUT,
+  OP_DOC_BOUNDARY,
+  OP_DOC_LAYOUT_RANGE,
   OP_TXN_BEGIN,
   OP_TXN_INSERT,
   OP_TXN_DELETE,
+  OP_TXN_SET_FORMAT,
   OP_TXN_COMMIT,
   OP_TXN_ABORT,
 } StubOp;
@@ -46,11 +48,16 @@ typedef struct {
   int trap_after_n;
   StubOp non_trap_err_op;
   int32_t non_trap_err_code;
+  char last_error_msg[256];
 
   int call_count;
   StubOp call_log[256];
   int calls_after_trap;
   bool trapped_fired;
+
+  int abort_count;
+  uint32_t last_boundary_kind;
+  uint32_t last_boundary_dir;
 
   int delete_call_count;
   uint64_t last_del_para;
@@ -148,7 +155,8 @@ int32_t nl_ctx_last_error(uint64_t ctx, uint64_t *out_buf) {
   record_call(OP_CTX_LAST_ERROR);
   int32_t st = NL_OK;
   if (maybe_trap(OP_CTX_LAST_ERROR, &st)) return st;
-  *out_buf = alloc_stub_buf("stub error detail", strlen("stub error detail"));
+  const char *msg = g_stub.last_error_msg[0] ? g_stub.last_error_msg : "stub error detail";
+  *out_buf = alloc_stub_buf(msg, strlen(msg));
   return NL_OK;
 }
 
@@ -248,7 +256,10 @@ int32_t nl_doc_is_dirty(uint64_t ctx, uint64_t doc, uint32_t *out_dirty) {
 
 int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t byte_offset,
                         uint32_t kind, uint32_t dir, uint64_t *out_byte_offset) {
-  (void)ctx; (void)doc; (void)para; (void)kind; (void)dir;
+  (void)ctx; (void)doc; (void)para;
+  record_call(OP_DOC_BOUNDARY);
+  g_stub.last_boundary_kind = kind;
+  g_stub.last_boundary_dir = dir;
   *out_byte_offset = byte_offset;
   return NL_OK;
 }
@@ -265,6 +276,8 @@ int32_t nl_txn_insert_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t b
                            const uint8_t *text, size_t len) {
   (void)ctx; (void)txn;
   record_call(OP_TXN_INSERT);
+  int32_t st = NL_OK;
+  if (maybe_trap(OP_TXN_INSERT, &st)) return st;
   g_stub.insert_call_count++;
   size_t copy_n = MIN(len, sizeof(g_stub.last_insert_text) - 1);
   memcpy(g_stub.last_insert_text, text, copy_n);
@@ -283,6 +296,8 @@ int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t b
                            uint64_t byte_len) {
   (void)ctx; (void)txn;
   record_call(OP_TXN_DELETE);
+  int32_t st = NL_OK;
+  if (maybe_trap(OP_TXN_DELETE, &st)) return st;
   g_stub.delete_call_count++;
   g_stub.last_del_para = para;
   g_stub.last_del_off = byte_offset;
@@ -306,6 +321,7 @@ int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t b
       memmove(&g_stub.paras[para + 1], &g_stub.paras[para + 2],
               (g_stub.n_paras - (para + 2)) * sizeof(char *));
       g_stub.n_paras--;
+      g_stub.paras[g_stub.n_paras] = NULL;
       continue;
     }
     size_t cut = (size_t)MIN(rem, (uint64_t)nlen);
@@ -317,6 +333,7 @@ int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t b
     memmove(&g_stub.paras[para + 1], &g_stub.paras[para + 2],
             (g_stub.n_paras - (para + 2)) * sizeof(char *));
     g_stub.n_paras--;
+    g_stub.paras[g_stub.n_paras] = NULL;
     rem = 0;
   }
   return NL_OK;
@@ -325,6 +342,9 @@ int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t b
 int32_t nl_txn_set_format(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset,
                           uint64_t byte_len, uint32_t mask, uint32_t values) {
   (void)ctx; (void)txn; (void)para; (void)byte_offset; (void)byte_len; (void)mask; (void)values;
+  record_call(OP_TXN_SET_FORMAT);
+  int32_t st = NL_OK;
+  if (maybe_trap(OP_TXN_SET_FORMAT, &st)) return st;
   return NL_OK;
 }
 
@@ -338,6 +358,7 @@ int32_t nl_txn_commit(uint64_t ctx, uint64_t txn) {
 int32_t nl_txn_abort(uint64_t ctx, uint64_t txn) {
   (void)ctx; (void)txn;
   record_call(OP_TXN_ABORT);
+  g_stub.abort_count++;
   g_stub.in_txn = false;
   return NL_OK;
 }
@@ -349,9 +370,11 @@ int32_t nl_doc_redo(uint64_t ctx, uint64_t doc, uint32_t *out_did) {
   (void)ctx; (void)doc; *out_did = 0; return NL_OK;
 }
 
-int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t *out_buf) {
-  (void)ctx; (void)doc; (void)width_milli_pt;
-  record_call(OP_DOC_LAYOUT);
+/* Note: full nl_doc_layout is intentionally NOT stubbed; link proves shell uses nl_doc_layout_range only. */
+int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt,
+                            uint64_t y_from, uint64_t y_to, uint64_t *out_buf) {
+  (void)ctx; (void)doc; (void)width_milli_pt; (void)y_from; (void)y_to;
+  record_call(OP_DOC_LAYOUT_RANGE);
   const char *dl =
       "{\"v\":1,\"page\":{\"w\":612000,\"h\":792000,\"margin\":72000,"
       "\"margins\":{\"top\":72000,\"right\":72000,\"bottom\":72000,\"left\":72000}},"
@@ -359,14 +382,6 @@ int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint6
   *out_buf = alloc_stub_buf(dl, strlen(dl));
   return NL_OK;
 }
-
-#if defined(NL_ABI_MINOR) && NL_ABI_MINOR >= 2
-int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt,
-                            uint64_t y_from, uint64_t y_to, uint64_t *out_buf) {
-  (void)y_from; (void)y_to;
-  return nl_doc_layout(ctx, doc, width_milli_pt, out_buf);
-}
-#endif
 
 int32_t nl_command_list(uint64_t ctx, uint64_t *out_buf) {
   (void)ctx;
@@ -561,6 +576,75 @@ static void test_internal_error_without_trap_keeps_doc_valid(void) {
   nl_bridge_shutdown(&b);
 }
 
+static void test_v13_word_start_end_and_huge_edit_unsupported(void) {
+  stub_reset();
+  NlBridge b = {0};
+  GError *err = NULL;
+  STUB_ASSERT(nl_bridge_init(&b, &err));
+  STUB_ASSERT(nl_bridge_has_v13(&b));
+
+  uint64_t doc = 0;
+  STUB_ASSERT(nl_bridge_doc_new(&b, &doc, &err));
+  g_free(g_stub.paras[0]);
+  g_stub.paras[0] = g_strdup("Keep this document");
+
+  GtkWidget *w = night_word_canvas_new(&b);
+  g_object_ref_sink(w);
+  NightWordCanvas *canvas = NIGHT_WORD_CANVAS(w);
+  night_word_canvas_set_document(canvas, doc);
+
+  /* (1) Verify Ctrl+Right / Ctrl+Left dispatch NL_BOUNDARY_WORD_END / NL_BOUNDARY_WORD_START */
+  night_word_canvas_select_range(canvas, 0, 2, 0, 2);
+  night_word_canvas_move_word(canvas, +1, false);
+  STUB_ASSERT(g_stub.last_boundary_kind == NL_BOUNDARY_WORD_END);
+  STUB_ASSERT(g_stub.last_boundary_dir == NL_DIR_NEXT);
+  night_word_canvas_move_word(canvas, -1, false);
+  STUB_ASSERT(g_stub.last_boundary_kind == NL_BOUNDARY_WORD_START);
+  STUB_ASSERT(g_stub.last_boundary_dir == NL_DIR_PREV);
+
+  /* (2) Huge-edit NL_E_UNSUPPORTED on insert, delete, and set_format shows nl_ctx_last_error and changes nothing */
+  snprintf(g_stub.last_error_msg, sizeof(g_stub.last_error_msg),
+           "This edit exceeds the document memory limit.");
+
+  night_word_canvas_select_range(canvas, 0, 4, 0, 4);
+  g_stub.non_trap_err_op = OP_TXN_INSERT;
+  g_stub.non_trap_err_code = NL_E_UNSUPPORTED;
+  STUB_ASSERT(!night_word_canvas_insert_text_at_caret(canvas, "HugeText", &err));
+  STUB_ASSERT(err != NULL && err->code == NL_E_UNSUPPORTED);
+  STUB_ASSERT(strcmp(err->message, "This edit exceeds the document memory limit.") == 0);
+  STUB_ASSERT(!b.trapped && g_stub.abort_count == 1);
+  STUB_ASSERT(strcmp(g_stub.paras[0], "Keep this document") == 0);
+  g_clear_error(&err);
+
+  /* Also when replacing a selection (delete succeeds inside txn, insert fails -> caret/selection restored) */
+  night_word_canvas_select_range(canvas, 0, 0, 0, 4);
+  g_stub.non_trap_err_op = OP_TXN_DELETE;
+  g_stub.non_trap_err_code = NL_E_UNSUPPORTED;
+  STUB_ASSERT(!night_word_canvas_backspace(canvas, &err));
+  STUB_ASSERT(err != NULL && err->code == NL_E_UNSUPPORTED);
+  STUB_ASSERT(strcmp(err->message, "This edit exceeds the document memory limit.") == 0);
+  STUB_ASSERT(!b.trapped && g_stub.abort_count == 2);
+  STUB_ASSERT(strcmp(g_stub.paras[0], "Keep this document") == 0);
+  g_clear_error(&err);
+
+  g_stub.non_trap_err_op = OP_TXN_SET_FORMAT;
+  g_stub.non_trap_err_code = NL_E_UNSUPPORTED;
+  STUB_ASSERT(!night_word_canvas_toggle_format(canvas, NL_FORMAT_BOLD, &err));
+  STUB_ASSERT(err != NULL && err->code == NL_E_UNSUPPORTED);
+  STUB_ASSERT(strcmp(err->message, "This edit exceeds the document memory limit.") == 0);
+  STUB_ASSERT(!b.trapped && g_stub.abort_count == 3);
+  STUB_ASSERT(strcmp(g_stub.paras[0], "Keep this document") == 0);
+  g_clear_error(&err);
+
+  /* Document and caret selection remain intact for a normal edit afterward */
+  char *sel = night_word_canvas_get_selected_text(canvas);
+  STUB_ASSERT(sel && strcmp(sel, "Keep") == 0);
+  g_free(sel);
+
+  g_object_unref(w);
+  nl_bridge_shutdown(&b);
+}
+
 int main(void) {
   gtk_init();
   adw_init();
@@ -571,6 +655,7 @@ int main(void) {
   test_pl022_trap_in_detail_buf_copy();
   test_internal_error_without_trap_keeps_doc_valid();
   test_pl013_single_call_cross_para_delete();
+  test_v13_word_start_end_and_huge_edit_unsupported();
 
   printf("PASS: test_bridge_traps (PL-022 stub trap & cleanup checks, PL-013 single-call 3-para range delete)\n");
   return 0;
