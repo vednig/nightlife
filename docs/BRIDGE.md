@@ -253,7 +253,24 @@ What the core assumes about drawing, and what it does not do (LR-001, LR-008):
 - **Limits.** A file of 256 MiB, 256 MiB unpacked and 64 MiB per part, and one budget of 320 MiB for all the core holds of a document and needs to
   save it. A file over a limit is `NL_E_UNSUPPORTED`; so is an edit that would go over the budget, and it changes nothing. What opened or was
   accepted can always be saved and opened again. About 16 MiB of plain text or 500,000 short paragraphs fit.
-- **Very long paragraphs.** One of more than 3 MiB, text and formatting together, opens and can be split; any other edit in it is `NL_E_UNSUPPORTED`.
+- **Very long paragraphs.** A file may hold a paragraph of any size within the budget. An edit is judged by what it leaves behind: if any paragraph
+  that the call changes or creates would be larger than 3 MiB (3,145,728 bytes), the call is `NL_E_UNSUPPORTED` and changes nothing. How large the
+  paragraph was before does not matter. The size is the UTF-8 text plus what the core keeps of its formatting and markup, so plain text can be
+  3,145,192 bytes long and formatted text less. Each call is judged by itself, not the whole transaction. Undo and redo are not judged. Examples with
+  plain text, all in `test_long_paragraphs` of `bridge/tests/contract_test.c`:
+
+  | Before | Call | Leaves | Result |
+  |---|---|---|---|
+  | 4,000,000 bytes | type a letter, make 5 bytes bold, or delete 1 byte | one paragraph of about 4,000,000 | refused |
+  | 4,000,000 | Enter at offset 100 | 100 and 3,999,900 | refused |
+  | 4,000,000 | Enter at 2,000,000 | 2,000,000 twice; both can be edited as usual | accepted |
+  | 4,000,000 | Enter at 854,808 to 3,145,192 | both parts at most 3,145,192 | accepted; refused at any other offset |
+  | 4,000,000 | delete 900,000 bytes | 3,100,000 | accepted |
+  | 4,000,000 | delete 500,000 bytes | 3,500,000 | refused, also when a later call would delete more |
+  | 2,000,000 and 2,000,000 | delete the break between them | 4,000,000 | refused |
+  | 2,000,000 and 2,000,000 | delete the last 1,000,000 bytes of the first and the break | 3,000,000 | accepted |
+  | 7,000,000 | Enter anywhere | one part over 3 MiB | refused; delete enough in one call first |
+  | empty | insert 3,145,193 bytes without a line break | 3,145,193 | refused; 3,145,192 is accepted |
 - **Undo** keeps 100 steps, fewer when they hold more than 64 MiB.
 - **The whole layout** is `NL_E_UNSUPPORTED` when its JSON would be longer than 64 MiB. `nl_doc_layout_range` still works.
 - **Free a context on its own thread, before that thread ends.** Afterwards every thread gets `NL_E_THREAD` for it. Each context takes one

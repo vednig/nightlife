@@ -21,8 +21,9 @@
  *    everything an open document holds and needs to be saved. A file over a limit is NL_E_UNSUPPORTED,
  *    and so is an edit that would go over the budget; it changes nothing. What opened or was accepted can
  *    always be saved and opened again. About 16 MiB of plain text or 500000 short paragraphs fit.
- *  - A paragraph of more than 3 MiB (text and formatting) opens and can be split; other edits in it are
- *    NL_E_UNSUPPORTED. Undo keeps 100 steps, fewer when they hold more than 64 MiB.
+ *  - A paragraph of any size opens, but an edit that would leave one of more than 3 MiB (text and
+ *    formatting) among those it changes or creates is NL_E_UNSUPPORTED; docs/BRIDGE.md has examples.
+ *    Undo keeps 100 steps, fewer when they hold more than 64 MiB.
  *  - A soft line break inside a paragraph is U+000B (one byte). '\n' never occurs in paragraph text.
  */
 #ifndef NIGHTLIFE_H

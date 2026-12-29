@@ -242,7 +242,7 @@ breaks all its lines again and takes about 6 ms, more than the 4 ms the other ed
 
 ## Known gaps
 
-- One memory budget bounds a document (`docs/BRIDGE.md`, "Limits"). An edit that would go over it is refused. A paragraph of more than 3 MiB can only be split.
+- One memory budget bounds a document (`docs/BRIDGE.md`, "Limits"). An edit that would go over it is refused. So is one that would leave a paragraph of more than 3 MiB.
 - Text in tables, content controls between paragraphs, headers, footers and notes is kept, but cannot be edited and is not laid out.
 - Formatting that comes from styles is not resolved; layout draws direct bold, italic and underline in Carlito 11 pt only.
 - Characters Carlito lacks (CJK, emoji, Arabic) get estimated widths. There is no shaping and no bidirectional layout; the fidelity report says so.

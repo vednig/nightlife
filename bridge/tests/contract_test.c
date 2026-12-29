@@ -576,6 +576,168 @@ static void test_endless_line(uint64_t ctx) {
     EXPECT(nl_doc_close(ctx, copy), NL_OK);
 }
 
+/* ---- Paragraphs over the size limit (docs/BRIDGE.md, "Very long paragraphs") ---- */
+
+static void put(uint8_t **at, uint64_t v, int bytes) { while (bytes--) { *(*at)++ = (uint8_t)v; v >>= 8; } }
+
+/* Opens a document of plain paragraphs with these numbers of letters. No edit makes a paragraph over the limit,
+ * so the file is written here: a ZIP archive without compression. */
+static uint64_t open_long(uint64_t ctx, const size_t *letters, int paragraphs) {
+    static const char *const names[] = {"[Content_Types].xml", "_rels/.rels", "word/document.xml"};
+    const char *types = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" "
+        "ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Override PartName=\"/word/document.xml\" "
+        "ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
+    const char *rels = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"r1\" "
+        "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
+    size_t room = 400;
+    for (int i = 0; i < paragraphs; i++) room += letters[i] + 60;
+    char *body = malloc(room), *b = body;
+    b += sprintf(b, "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>");
+    for (int i = 0; i < paragraphs; i++) {
+        b += sprintf(b, "<w:p><w:r><w:t>");
+        memset(b, 'a', letters[i]);
+        b += letters[i];
+        b += sprintf(b, "</w:t></w:r></w:p>");
+    }
+    b += sprintf(b, "</w:body></w:document>");
+    const char *parts[] = {types, rels, body};
+    uint8_t *file = malloc(room + 3000), *at = file, list[400], *l = list;
+    for (int i = 0; i < 3; i++) {
+        size_t n = strlen(parts[i]), name = strlen(names[i]), offset = (size_t)(at - file);
+        uint32_t crc = ~0u;
+        for (size_t k = 0; k < n; k++) {
+            crc ^= (uint8_t)parts[i][k];
+            for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
+        }
+        for (int central = 0; central <= 1; central++) {
+            uint8_t **to = central ? &l : &at;
+            put(to, central ? 0x02014b50 : 0x04034b50, 4);
+            if (central) put(to, 20, 2);
+            put(to, 20, 2);        /* version needed */
+            put(to, 0, 4);         /* flags, stored */
+            put(to, 0x00210000, 4); /* 1980-01-01 */
+            put(to, ~crc, 4);
+            put(to, n, 4);
+            put(to, n, 4);
+            put(to, name, 2);
+            put(to, 0, 2);
+            if (central) { put(to, 0, 6); put(to, 0, 4); put(to, offset, 4); }
+            memcpy(*to, names[i], name);
+            *to += name;
+        }
+        memcpy(at, parts[i], n);
+        at += n;
+    }
+    size_t start = (size_t)(at - file), size = (size_t)(l - list);
+    memcpy(at, list, size);
+    at += size;
+    put(&at, 0x06054b50, 4);
+    put(&at, 0, 4);
+    put(&at, 3, 2);
+    put(&at, 3, 2);
+    put(&at, size, 4);
+    put(&at, start, 4);
+    put(&at, 0, 2);
+    uint64_t doc = 0;
+    EXPECT(nl_doc_open_docx(ctx, file, (size_t)(at - file), &doc), NL_OK);
+    free(file);
+    free(body);
+    return doc;
+}
+
+static uint64_t length_of(uint64_t ctx, uint64_t doc, uint64_t para) {
+    uint64_t buf = 0, n = 0;
+    EXPECT(nl_doc_paragraph_text(ctx, doc, para, &buf), NL_OK);
+    EXPECT(nl_buf_len(ctx, buf, &n), NL_OK);
+    EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    return n;
+}
+
+enum { TYPE, ERASE, BOLD };
+/* One edit in a transaction of its own. If it is accepted, the document must have `count` paragraphs, save, and go
+ * back with undo; if it is refused, nothing may have changed. */
+static void one_edit(uint64_t ctx, uint64_t doc, int what, uint64_t para, uint64_t at, const char *text, uint64_t len, int32_t want, uint64_t count) {
+    uint64_t txn = 0, before = 0, now = 0, buf = 0, long_before = length_of(ctx, doc, para);
+    uint32_t did = 0, dirty = 1;
+    EXPECT(nl_doc_paragraph_count(ctx, doc, &before), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    if (what == TYPE) EXPECT(nl_txn_insert_text(ctx, txn, para, at, (const uint8_t *)text, strlen(text)), want);
+    if (what == ERASE) EXPECT(nl_txn_delete_text(ctx, txn, para, at, len), want);
+    if (what == BOLD) EXPECT(nl_txn_set_format(ctx, txn, para, at, len, NL_FORMAT_BOLD, NL_FORMAT_BOLD), want);
+    if (want) TRUE(last_error_has(ctx, "too large"));
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_paragraph_count(ctx, doc, &now), NL_OK);
+    TRUE(now == (want ? before : count));
+    if (!want) {
+        EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+        EXPECT(nl_buf_free(ctx, buf), NL_OK);
+        EXPECT(nl_doc_undo(ctx, doc, &did), NL_OK);
+        TRUE(did == 1);
+    }
+    EXPECT(nl_doc_is_dirty(ctx, doc, &dirty), NL_OK);
+    TRUE(dirty == 0);
+    TRUE(length_of(ctx, doc, para) == long_before);
+}
+
+/* Every paragraph that an edit leaves behind must be small enough, whatever was there before. */
+static void test_long_paragraphs(uint64_t ctx) {
+    const int32_t no = NL_E_UNSUPPORTED;
+    const uint64_t most = 3145192; /* bytes of plain text in a paragraph of 3 MiB */
+    const size_t one[] = {4000000}, two[] = {2000000, 2000000}, giant[] = {7000000};
+    uint64_t doc = open_long(ctx, one, 1);
+    /* Typing, formatting and small deletions leave one paragraph that is still too large. */
+    one_edit(ctx, doc, TYPE, 0, 2000000, "x", 0, no, 0);
+    one_edit(ctx, doc, BOLD, 0, 100, NULL, 5, no, 0);
+    one_edit(ctx, doc, ERASE, 0, 100, NULL, 1, no, 0);
+    /* Enter: both halves count. */
+    one_edit(ctx, doc, TYPE, 0, 100, "\n", 0, no, 0);
+    one_edit(ctx, doc, TYPE, 0, 3999900, "\n", 0, no, 0);
+    one_edit(ctx, doc, TYPE, 0, 2000000, "\n", 0, NL_OK, 2);
+    one_edit(ctx, doc, TYPE, 0, 2000000, "x\ny\nz", 0, NL_OK, 3);
+    one_edit(ctx, doc, TYPE, 0, 4000000 - most, "\n", 0, NL_OK, 2);
+    one_edit(ctx, doc, TYPE, 0, 4000000 - most - 1, "\n", 0, no, 0);
+    one_edit(ctx, doc, TYPE, 0, most, "\n", 0, NL_OK, 2);
+    one_edit(ctx, doc, TYPE, 0, most + 1, "\n", 0, no, 0);
+    /* A deletion that leaves little enough. */
+    one_edit(ctx, doc, ERASE, 0, 100, NULL, 900000, NL_OK, 1);
+    one_edit(ctx, doc, ERASE, 0, 100, NULL, 4000000 - most, NL_OK, 1);
+    one_edit(ctx, doc, ERASE, 0, 100, NULL, 4000000 - most - 1, no, 0);
+    /* Every call counts by itself: what a transaction does later does not help. */
+    uint64_t txn = 0;
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_delete_text(ctx, txn, 0, 0, 500000), no);
+    EXPECT(nl_txn_delete_text(ctx, txn, 0, 0, 0), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 2000000, (const uint8_t *)"\n", 1), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 7, (const uint8_t *)"x", 1), NL_OK); /* both halves are ordinary now */
+    EXPECT(nl_txn_abort(ctx, txn), NL_OK);
+    TRUE(length_of(ctx, doc, 0) == 4000000);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+
+    /* Two ordinary paragraphs that would be too large as one. */
+    doc = open_long(ctx, two, 2);
+    one_edit(ctx, doc, TYPE, 0, 100, "x", 0, NL_OK, 2);
+    one_edit(ctx, doc, ERASE, 0, 2000000, NULL, 1, no, 0);
+    one_edit(ctx, doc, ERASE, 0, 1000000, NULL, 1000001, NL_OK, 1);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+
+    /* Over twice the limit no single split leaves two paragraphs that are small enough. */
+    doc = open_long(ctx, giant, 1);
+    one_edit(ctx, doc, TYPE, 0, 3500000, "\n", 0, no, 0);
+    one_edit(ctx, doc, ERASE, 0, 1000000, NULL, 4000000, NL_OK, 1);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+
+    /* An insertion into an ordinary paragraph, to the byte. */
+    char *s = malloc(most + 1);
+    memset(s, 'a', most + 1);
+    EXPECT(nl_doc_new(ctx, &doc), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, (const uint8_t *)s, most + 1), no);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, (const uint8_t *)s, most), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    free(s);
+}
+
 static uint64_t shared_ctx;
 
 static void other_thread(void *entered) {
@@ -764,6 +926,7 @@ int main(int argc, char **argv) {
     test_boundaries(ctx);
     test_layout_range(ctx);
     test_endless_line(ctx);
+    test_long_paragraphs(ctx);
     print_digest(ctx, corpus);
     test_threads(ctx);
     test_contention(ctx);
