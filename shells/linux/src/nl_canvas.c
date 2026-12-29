@@ -5,6 +5,13 @@
 #include <pango/pangocairo.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+
+#define NL_PAGE_WIDTH_MPT 612000u
 
 typedef struct {
   char *text;
@@ -20,7 +27,7 @@ struct _NightWordCanvas {
   NlDisplayList dl;
   bool has_dl;
 
-  /* Read-only UTF-8 paragraph strings fetched from nl_doc_paragraph_text for GtkAccessibleText */
+  /* Read-only UTF-8 paragraph cache from nl_doc_paragraph_text for GtkAccessibleText */
   CachedParaText *paras;
   size_t n_paras;
 
@@ -28,26 +35,38 @@ struct _NightWordCanvas {
   uint64_t caret_byte;
   uint64_t anchor_para;
   uint64_t anchor_byte;
+  int32_t goal_x_mpt;
+  bool has_goal_x;
 
   uint32_t pending_fmt_mask;
   uint32_t pending_fmt_val;
 
   double zoom;
-  uint32_t last_layout_width_mpt;
+  bool pending_scroll_to_caret;
+  double drag_start_x;
+  double drag_start_y;
+  bool dragging;
 
   GtkIMContext *im_ctx;
   char *preedit_str;
   int preedit_cursor;
+
+  /* Child accessible placeholder widgets for v1.1 display-list blocks[] */
+  GPtrArray *block_widgets;
 
   /* Theme-resolved CSS probe widgets (avoids hard-coded colors and deprecated GtkStyleContext) */
   GtkWidget *probe_paper_bg;
   GtkWidget *probe_paper_fg;
   GtkWidget *probe_accent;
   GtkWidget *probe_border;
+  GtkWidget *probe_block_bg;
+
+  gulong xft_dpi_handler_id;
 };
 
 enum {
   SIGNAL_DOCUMENT_CHANGED,
+  SIGNAL_CARET_MOVED,
   SIGNAL_FORMAT_STATE_CHANGED,
   SIGNAL_BRIDGE_ERROR,
   N_SIGNALS
@@ -61,69 +80,122 @@ G_DEFINE_FINAL_TYPE_WITH_CODE(
     NightWordCanvas, night_word_canvas, GTK_TYPE_WIDGET,
     G_IMPLEMENT_INTERFACE(GTK_TYPE_ACCESSIBLE_TEXT, night_word_canvas_accessible_text_init))
 
-static void try_register_font_file(const char *path) {
-  if (!path || !g_file_test(path, G_FILE_TEST_IS_REGULAR)) return;
-  FcBool ok = FcConfigAppFontAddFile(NULL, (const FcChar8 *)path);
-  if (!ok) {
-    g_warning("Fontconfig failed to register Carlito font at %s", path);
+/* ---------------- Font bundling & registration (PL-004, PL-016) ---------------- */
+
+static char *get_executable_dir(void) {
+#ifdef __APPLE__
+  uint32_t size = 0;
+  _NSGetExecutablePath(NULL, &size);
+  if (size > 0) {
+    char *buf = g_malloc(size + 1);
+    if (_NSGetExecutablePath(buf, &size) == 0) {
+      char *real = realpath(buf, NULL);
+      g_free(buf);
+      if (real) {
+        char *dir = g_path_get_dirname(real);
+        free(real);
+        return dir;
+      }
+    } else {
+      g_free(buf);
+    }
   }
+#else
+  char buf[4096];
+  ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+  if (n > 0) {
+    buf[n] = '\0';
+    char *real = realpath(buf, NULL);
+    if (real) {
+      char *dir = g_path_get_dirname(real);
+      free(real);
+      return dir;
+    }
+    return g_path_get_dirname(buf);
+  }
+#endif
+  return NULL;
 }
 
-static void scan_carlito_dir(const char *dir) {
-  if (!dir || !g_file_test(dir, G_FILE_TEST_IS_DIR)) return;
-  static const char *const names[] = {
+static bool register_carlito_from_dir(const char *dir) {
+  if (!dir || !g_file_test(dir, G_FILE_TEST_IS_DIR)) return false;
+  static const char *const names[4] = {
       "Carlito-Regular.ttf",
       "Carlito-Bold.ttf",
       "Carlito-Italic.ttf",
       "Carlito-BoldItalic.ttf",
-      "Carlito.ttc",
   };
-  for (size_t i = 0; i < G_N_ELEMENTS(names); i++) {
+  for (size_t i = 0; i < 4; i++) {
     char *full = g_build_filename(dir, names[i], NULL);
-    try_register_font_file(full);
+    if (!g_file_test(full, G_FILE_TEST_IS_REGULAR)) {
+      g_free(full);
+      return false;
+    }
     g_free(full);
   }
+  for (size_t i = 0; i < 4; i++) {
+    char *full = g_build_filename(dir, names[i], NULL);
+    FcBool ok = FcConfigAppFontAddFile(NULL, (const FcChar8 *)full);
+    g_free(full);
+    if (!ok) return false;
+  }
+  return true;
 }
 
-void nl_register_carlito_font(const char *argv0) {
-  static gsize once = 0;
-  if (!g_once_init_enter(&once)) return;
+bool nl_register_carlito_font(GError **error) {
+  static gboolean registered = FALSE;
+  if (registered) return true;
 
-  const char *env_dir = g_getenv("NIGHTLIFE_FONT_DIR");
-  scan_carlito_dir(env_dir);
-
-  if (argv0) {
-    char *exe_dir = g_path_get_dirname(argv0);
+  char *exe_dir = get_executable_dir();
+  if (exe_dir) {
     char *p1 = g_build_filename(exe_dir, "assets", "fonts", NULL);
-    char *p2 = g_build_filename(exe_dir, "..", "assets", "fonts", NULL);
-    char *p3 = g_build_filename(exe_dir, "..", "..", "core", "fonts", NULL);
-    char *p4 = g_build_filename(exe_dir, "..", "..", "..", "core", "fonts", NULL);
-    scan_carlito_dir(p1);
-    scan_carlito_dir(p2);
-    scan_carlito_dir(p3);
-    scan_carlito_dir(p4);
+    char *p2 = g_build_filename(exe_dir, "..", "share", "nightword", "fonts", NULL);
+    char *p3 = g_build_filename(exe_dir, "..", "assets", "fonts", NULL);
+    bool ok = register_carlito_from_dir(p1) || register_carlito_from_dir(p2) ||
+              register_carlito_from_dir(p3);
     g_free(p1);
     g_free(p2);
     g_free(p3);
-    g_free(p4);
     g_free(exe_dir);
+    if (ok) {
+      registered = TRUE;
+      return true;
+    }
   }
 
-  scan_carlito_dir("core/fonts");
-  scan_carlito_dir("../../core/fonts");
-  scan_carlito_dir("/Users/ved/nightlife/core/fonts");
-  scan_carlito_dir("/Users/ved/.t3/worktrees/nightlife/t3-d3da2ee6-a0018fc4d3cbb472/core/fonts");
-
-#ifdef __APPLE__
-  try_register_font_file(
-      "/System/Library/PrivateFrameworks/FontServices.framework/Versions/A/Resources/Fonts/ApplicationSupport/Carlito.ttc");
+#ifdef NIGHTWORD_INSTALL_FONT_DIR
+  if (register_carlito_from_dir(NIGHTWORD_INSTALL_FONT_DIR)) {
+    registered = TRUE;
+    return true;
+  }
 #endif
 
-  g_once_init_leave(&once, 1);
+  g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL,
+              "Bundled Carlito fonts (Carlito-{Regular,Bold,Italic,BoldItalic}.ttf) "
+              "were not found in executable assets/fonts or install datadir.");
+  return false;
 }
 
-static double mpt_to_px_scale(NightWordCanvas *self) {
-  return (96.0 / 72.0) * self->zoom / 1000.0;
+/* ---------------- Scaling & DPI (PL-009, PL-010) ---------------- */
+
+double night_word_canvas_get_mpt_to_px(NightWordCanvas *self) {
+  int xft_dpi = 0;
+  GtkSettings *settings = gtk_settings_get_default();
+  if (settings) {
+    g_object_get(settings, "gtk-xft-dpi", &xft_dpi, NULL);
+  }
+  double dpi = (xft_dpi > 0) ? ((double)xft_dpi / 1024.0) : 96.0;
+  return (dpi / 72.0) * self->zoom / 1000.0;
+}
+
+static double pt_to_pango_abs_px(NightWordCanvas *self, int32_t size_mpt) {
+  int xft_dpi = 0;
+  GtkSettings *settings = gtk_settings_get_default();
+  if (settings) {
+    g_object_get(settings, "gtk-xft-dpi", &xft_dpi, NULL);
+  }
+  double dpi = (xft_dpi > 0) ? ((double)xft_dpi / 1024.0) : 96.0;
+  return ((double)size_mpt / 1000.0) * (dpi / 72.0) * self->zoom * PANGO_SCALE;
 }
 
 static void emit_bridge_error(NightWordCanvas *self, GError *err) {
@@ -140,9 +212,30 @@ static void clear_cached_paras(NightWordCanvas *self) {
   self->n_paras = 0;
 }
 
+static char *collect_full_document_utf8(NightWordCanvas *self, size_t *out_len) {
+  GString *gs = g_string_new("");
+  for (size_t i = 0; i < self->n_paras; i++) {
+    if (i > 0) g_string_append_c(gs, '\n');
+    g_string_append_len(gs, self->paras[i].text, (gssize)self->paras[i].byte_len);
+  }
+  if (out_len) *out_len = gs->len;
+  return g_string_free(gs, FALSE);
+}
+
+static uint64_t total_doc_chars(NightWordCanvas *self) {
+  uint64_t total = 0;
+  for (size_t i = 0; i < self->n_paras; i++) {
+    if (i > 0) total += 1;
+    total += self->paras[i].char_len;
+  }
+  return total;
+}
+
 static void reload_cached_paras(NightWordCanvas *self) {
   clear_cached_paras(self);
-  if (!self->bridge || !self->bridge->initialized || self->doc == 0) return;
+  if (!self->bridge || !self->bridge->initialized || self->bridge->trapped || self->doc == 0) {
+    return;
+  }
   uint64_t n = 0;
   GError *err = NULL;
   if (!nl_bridge_doc_paragraph_count(self->bridge, self->doc, &n, &err)) {
@@ -205,7 +298,7 @@ static void get_ordered_selection(NightWordCanvas *self,
 static uint64_t para_byte_to_doc_char(NightWordCanvas *self, uint64_t para, uint64_t byte_off) {
   uint64_t total = 0;
   for (uint64_t i = 0; i < para && i < self->n_paras; i++) {
-    total += self->paras[i].char_len + 1; /* +1 for '\n' separator */
+    total += self->paras[i].char_len + 1;
   }
   if (para < self->n_paras) {
     const CachedParaText *p = &self->paras[para];
@@ -236,31 +329,16 @@ static void doc_char_to_para_byte(NightWordCanvas *self, uint64_t char_off,
   }
 }
 
-static uint32_t current_layout_width_mpt(NightWordCanvas *self) {
-  int w = gtk_widget_get_width(GTK_WIDGET(self));
-  if (w <= 0) return 612000u;
-  double avail_px = MAX((double)w - 48.0, 280.0);
-  double avail_mpt = avail_px / mpt_to_px_scale(self);
-  uint32_t clamped = (uint32_t)avail_mpt;
-  return MIN(clamped, 612000u);
-}
-
 static void page_origin_px(NightWordCanvas *self, double *out_x, double *out_y) {
-  double scale = mpt_to_px_scale(self);
-  double page_w_px = (self->has_dl ? self->dl.page_w : 612000) * scale;
+  double scale = night_word_canvas_get_mpt_to_px(self);
+  double page_w_px = (self->has_dl ? self->dl.page_w : (int32_t)NL_PAGE_WIDTH_MPT) * scale;
   int alloc_w = gtk_widget_get_width(GTK_WIDGET(self));
   double ox = (alloc_w > page_w_px + 48.0) ? floor((alloc_w - page_w_px) * 0.5) : 24.0;
   *out_x = ox;
   *out_y = 24.0;
 }
 
-static size_t utf8_prev_char_byte(const char *s, size_t off) {
-  if (off == 0) return 0;
-  const char *p = g_utf8_find_prev_char(s, s + off);
-  return p ? (size_t)(p - s) : 0;
-}
-
-static size_t utf8_next_char_byte(const char *s, size_t len, size_t off) {
+static size_t utf8_next_char_offset_in_run(const char *s, size_t len, size_t off) {
   if (off >= len) return len;
   const char *p = g_utf8_find_next_char(s + off, s + len);
   return p ? (size_t)(p - s) : len;
@@ -277,7 +355,7 @@ static int32_t run_x_at_byte(const NlLayoutRun *run, uint64_t byte_off) {
     size_t char_idx = 0;
     while (pos < rel && pos < run->text_len && char_idx < run->n_advances) {
       acc += run->advances[char_idx++];
-      pos = utf8_next_char_byte(run->text, run->text_len, pos);
+      pos = utf8_next_char_offset_in_run(run->text, run->text_len, pos);
     }
     return run->x + acc;
   }
@@ -304,7 +382,6 @@ static bool find_caret_geometry_mpt(NightWordCanvas *self, uint64_t para, uint64
       const NlLayoutRun *r = &line->runs[ri];
       uint64_t rend = r->byte_start + r->text_len;
       if (byte_off >= r->byte_start && byte_off <= rend) {
-        /* Prefer next line if this is the exact wrap boundary and next line is same para */
         if (byte_off == rend && ri + 1 == line->n_runs &&
             li + 1 < self->dl.n_lines && self->dl.lines[li + 1].para == para) {
           continue;
@@ -333,18 +410,65 @@ static bool find_caret_geometry_mpt(NightWordCanvas *self, uint64_t para, uint64
   return false;
 }
 
-static void update_im_cursor_location(NightWordCanvas *self) {
-  if (!self->im_ctx) return;
+void night_word_canvas_get_caret_rect_px(NightWordCanvas *self, graphene_rect_t *out_rect) {
   int32_t xm = 0, ym = 0, hm = 16500;
   find_caret_geometry_mpt(self, self->caret_para, self->caret_byte, &xm, &ym, &hm);
   double ox = 0, oy = 0;
   page_origin_px(self, &ox, &oy);
-  double s = mpt_to_px_scale(self);
+  double s = night_word_canvas_get_mpt_to_px(self);
+  *out_rect = GRAPHENE_RECT_INIT((float)(ox + xm * s), (float)(oy + ym * s),
+                                  2.0f, (float)ceil(hm * s));
+}
+
+void night_word_canvas_scroll_to_caret(NightWordCanvas *self) {
+  GtkWidget *sw = gtk_widget_get_ancestor(GTK_WIDGET(self), GTK_TYPE_SCROLLED_WINDOW);
+  if (!sw) return;
+
+  graphene_rect_t cr;
+  night_word_canvas_get_caret_rect_px(self, &cr);
+
+  GtkAdjustment *vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw));
+  if (vadj) {
+    double val = gtk_adjustment_get_value(vadj);
+    double page = gtk_adjustment_get_page_size(vadj);
+    double upper = gtk_adjustment_get_upper(vadj);
+    if (page > 0.0 && upper > page) {
+      double pad = 20.0;
+      if ((double)cr.origin.y < val + pad) {
+        gtk_adjustment_set_value(vadj, MAX(0.0, (double)cr.origin.y - pad));
+      } else if ((double)(cr.origin.y + cr.size.height) > val + page - pad) {
+        double target = (double)(cr.origin.y + cr.size.height) + pad - page;
+        gtk_adjustment_set_value(vadj, MIN(upper - page, target));
+      }
+    }
+  }
+
+  GtkAdjustment *hadj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(sw));
+  if (hadj) {
+    double val = gtk_adjustment_get_value(hadj);
+    double page = gtk_adjustment_get_page_size(hadj);
+    double upper = gtk_adjustment_get_upper(hadj);
+    if (page > 0.0 && upper > page) {
+      double pad = 24.0;
+      if ((double)cr.origin.x < val + pad) {
+        gtk_adjustment_set_value(hadj, MAX(0.0, (double)cr.origin.x - pad));
+      } else if ((double)(cr.origin.x + cr.size.width) > val + page - pad) {
+        double target = (double)(cr.origin.x + cr.size.width) + pad - page;
+        gtk_adjustment_set_value(hadj, MIN(upper - page, target));
+      }
+    }
+  }
+}
+
+static void update_im_cursor_location(NightWordCanvas *self) {
+  if (!self->im_ctx) return;
+  graphene_rect_t cr;
+  night_word_canvas_get_caret_rect_px(self, &cr);
   GdkRectangle rect = {
-      .x = (int)floor(ox + xm * s),
-      .y = (int)floor(oy + ym * s),
-      .width = 2,
-      .height = (int)ceil(hm * s),
+      .x = (int)floor(cr.origin.x),
+      .y = (int)floor(cr.origin.y),
+      .width = (int)ceil(cr.size.width),
+      .height = (int)ceil(cr.size.height),
   };
   gtk_im_context_set_cursor_location(self->im_ctx, &rect);
 }
@@ -358,7 +482,7 @@ static void hit_test_px(NightWordCanvas *self, double px, double py,
   }
   double ox = 0, oy = 0;
   page_origin_px(self, &ox, &oy);
-  double s = mpt_to_px_scale(self);
+  double s = night_word_canvas_get_mpt_to_px(self);
   int32_t xm = (int32_t)llround((px - ox) / s);
   int32_t ym = (int32_t)llround((py - oy) / s);
 
@@ -407,7 +531,7 @@ static void hit_test_px(NightWordCanvas *self, double px, double py,
             return;
           }
           cur_x += adv;
-          pos = utf8_next_char_byte(r->text, r->text_len, pos);
+          pos = utf8_next_char_offset_in_run(r->text, r->text_len, pos);
         }
         *out_byte = r->byte_start + r->text_len;
         return;
@@ -460,20 +584,45 @@ void night_word_canvas_get_active_format(NightWordCanvas *self, bool *out_b, boo
 }
 
 static void notify_caret_and_format(NightWordCanvas *self) {
+  self->pending_scroll_to_caret = true;
+  night_word_canvas_scroll_to_caret(self);
   update_im_cursor_location(self);
   gtk_accessible_text_update_caret_position(GTK_ACCESSIBLE_TEXT(self));
   gtk_accessible_text_update_selection_bound(GTK_ACCESSIBLE_TEXT(self));
+  g_signal_emit(self, signals[SIGNAL_CARET_MOVED], 0);
   g_signal_emit(self, signals[SIGNAL_FORMAT_STATE_CHANGED], 0);
   gtk_widget_queue_draw(GTK_WIDGET(self));
 }
 
-void night_word_canvas_refresh(NightWordCanvas *self) {
-  if (!self->bridge || !self->bridge->initialized || self->doc == 0) return;
+static void rebuild_block_widgets(NightWordCanvas *self) {
+  for (guint i = 0; i < self->block_widgets->len; i++) {
+    GtkWidget *bw = g_ptr_array_index(self->block_widgets, i);
+    gtk_widget_unparent(bw);
+  }
+  g_ptr_array_set_size(self->block_widgets, 0);
 
-  uint32_t w_mpt = current_layout_width_mpt(self);
+  if (!self->has_dl) return;
+  for (size_t bi = 0; bi < self->dl.n_blocks; bi++) {
+    GtkWidget *bw = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_can_target(bw, FALSE);
+    gtk_widget_set_focusable(bw, FALSE);
+    gtk_accessible_update_property(
+        GTK_ACCESSIBLE(bw),
+        GTK_ACCESSIBLE_PROPERTY_LABEL,
+        self->dl.blocks[bi].label ? self->dl.blocks[bi].label : "Non-editable block",
+        -1);
+    gtk_widget_set_parent(bw, GTK_WIDGET(self));
+    g_ptr_array_add(self->block_widgets, bw);
+  }
+}
+
+void night_word_canvas_refresh(NightWordCanvas *self) {
+  if (!self->bridge || !self->bridge->initialized || self->bridge->trapped || self->doc == 0) return;
+
+  /* PL-009: Lay out strictly at fixed page width independent of zoom and viewport width */
   NlDisplayList next_dl = {0};
   GError *err = NULL;
-  if (!nl_bridge_doc_layout(self->bridge, self->doc, w_mpt, &next_dl, &err)) {
+  if (!nl_bridge_doc_layout(self->bridge, self->doc, NL_PAGE_WIDTH_MPT, &next_dl, &err)) {
     emit_bridge_error(self, err);
     g_clear_error(&err);
     return;
@@ -481,29 +630,45 @@ void night_word_canvas_refresh(NightWordCanvas *self) {
   nl_display_list_free(&self->dl);
   self->dl = next_dl;
   self->has_dl = true;
-  self->last_layout_width_mpt = w_mpt;
 
   reload_cached_paras(self);
   clamp_pos(self, &self->caret_para, &self->caret_byte);
   clamp_pos(self, &self->anchor_para, &self->anchor_byte);
+  rebuild_block_widgets(self);
 
+  self->pending_scroll_to_caret = true;
   gtk_widget_queue_resize(GTK_WIDGET(self));
+  night_word_canvas_scroll_to_caret(self);
   update_im_cursor_location(self);
   gtk_accessible_text_update_caret_position(GTK_ACCESSIBLE_TEXT(self));
   gtk_accessible_text_update_selection_bound(GTK_ACCESSIBLE_TEXT(self));
+  g_signal_emit(self, signals[SIGNAL_CARET_MOVED], 0);
   g_signal_emit(self, signals[SIGNAL_FORMAT_STATE_CHANGED], 0);
   gtk_widget_queue_draw(GTK_WIDGET(self));
 }
 
 void night_word_canvas_set_document(NightWordCanvas *self, uint64_t doc) {
+  uint64_t old_chars = total_doc_chars(self);
+  if (old_chars > 0) {
+    gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
+                                        GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_REMOVE,
+                                        0, (unsigned int)old_chars);
+  }
   self->doc = doc;
   self->caret_para = 0;
   self->caret_byte = 0;
   self->anchor_para = 0;
   self->anchor_byte = 0;
+  self->has_goal_x = false;
   self->pending_fmt_mask = 0;
   self->pending_fmt_val = 0;
   night_word_canvas_refresh(self);
+  uint64_t new_chars = total_doc_chars(self);
+  if (new_chars > 0) {
+    gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
+                                        GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_INSERT,
+                                        0, (unsigned int)new_chars);
+  }
 }
 
 uint64_t night_word_canvas_get_document(NightWordCanvas *self) {
@@ -514,27 +679,37 @@ void night_word_canvas_set_zoom(NightWordCanvas *self, double zoom) {
   if (zoom < 0.25) zoom = 0.25;
   if (zoom > 4.0) zoom = 4.0;
   self->zoom = zoom;
-  night_word_canvas_refresh(self);
+  /* PL-009: Zoom scales rendering only; no re-layout needed */
+  self->pending_scroll_to_caret = true;
+  gtk_widget_queue_resize(GTK_WIDGET(self));
+  update_im_cursor_location(self);
+  gtk_widget_queue_draw(GTK_WIDGET(self));
 }
 
 double night_word_canvas_get_zoom(NightWordCanvas *self) {
   return self->zoom;
 }
 
-static bool delete_selection_in_txn(NightWordCanvas *self, uint64_t txn, GError **error) {
+/* ---------------- Mutations & AT-SPI announcements (PL-011, PL-013) ---------------- */
+
+static bool delete_selection_in_txn(NightWordCanvas *self, uint64_t txn,
+                                    uint64_t *out_del_char_start,
+                                    uint64_t *out_del_char_end,
+                                    GError **error) {
   uint64_t p0, b0, p1, b1;
   get_ordered_selection(self, &p0, &b0, &p1, &b1);
+  if (out_del_char_start) *out_del_char_start = para_byte_to_doc_char(self, p0, b0);
+  if (out_del_char_end) *out_del_char_end = para_byte_to_doc_char(self, p1, b1);
+
   if (p0 == p1) {
     if (!nl_bridge_txn_delete_text(self->bridge, txn, p0, b0, b1 - b0, error)) return false;
   } else {
-    /* Delete trailing bytes of p0..p1-1 + head of p1 */
     for (uint64_t p = p1; p > p0; p--) {
       if (p == p1) {
         if (b1 > 0 && !nl_bridge_txn_delete_text(self->bridge, txn, p1, 0, b1, error)) return false;
       } else {
         uint64_t plen = self->paras[p].byte_len;
         if (plen > 0 && !nl_bridge_txn_delete_text(self->bridge, txn, p, 0, plen, error)) return false;
-        /* Join with next paragraph */
         if (!nl_bridge_txn_delete_text(self->bridge, txn, p, 0, 1, error)) return false;
       }
     }
@@ -554,8 +729,10 @@ bool night_word_canvas_insert_text_at_caret(NightWordCanvas *self, const char *u
   uint64_t txn = 0;
   if (!nl_bridge_txn_begin(self->bridge, self->doc, &txn, error)) return false;
 
-  if (has_selection(self)) {
-    if (!delete_selection_in_txn(self, txn, error)) {
+  bool had_sel = has_selection(self);
+  uint64_t rem_s = 0, rem_e = 0;
+  if (had_sel) {
+    if (!delete_selection_in_txn(self, txn, &rem_s, &rem_e, error)) {
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
@@ -568,9 +745,7 @@ bool night_word_canvas_insert_text_at_caret(NightWordCanvas *self, const char *u
     return false;
   }
 
-  /* Apply pending typing format to newly inserted text */
   if (self->pending_fmt_mask != 0 && len > 0) {
-    /* Apply per-paragraph when no paragraph breaks; single-para common path */
     if (strchr(utf8, '\n') == NULL && strchr(utf8, '\r') == NULL) {
       if (!nl_bridge_txn_set_format(self->bridge, txn, ins_para, ins_byte, len,
                                     self->pending_fmt_mask, self->pending_fmt_val, error)) {
@@ -582,7 +757,12 @@ bool night_word_canvas_insert_text_at_caret(NightWordCanvas *self, const char *u
 
   if (!nl_bridge_txn_commit(self->bridge, txn, error)) return false;
 
-  /* Advance caret across paragraph breaks (\n, \r\n, \r); U+000B stays in same paragraph */
+  if (had_sel && rem_e > rem_s) {
+    gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
+                                        GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_REMOVE,
+                                        (unsigned int)rem_s, (unsigned int)rem_e);
+  }
+
   const char *p = utf8;
   uint64_t new_para = ins_para;
   uint64_t new_byte = ins_byte;
@@ -604,14 +784,17 @@ bool night_word_canvas_insert_text_at_caret(NightWordCanvas *self, const char *u
   self->caret_byte = new_byte;
   self->anchor_para = new_para;
   self->anchor_byte = new_byte;
+  self->has_goal_x = false;
 
-  uint64_t doc_char = para_byte_to_doc_char(self, ins_para, ins_byte);
+  uint64_t doc_char = had_sel ? rem_s : para_byte_to_doc_char(self, ins_para, ins_byte);
   uint64_t n_chars = (uint64_t)g_utf8_strlen(utf8, (gssize)len);
   night_word_canvas_refresh(self);
-  gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
-                                      GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_INSERT,
-                                      (unsigned int)doc_char,
-                                      (unsigned int)(doc_char + n_chars));
+  if (n_chars > 0) {
+    gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
+                                        GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_INSERT,
+                                        (unsigned int)doc_char,
+                                        (unsigned int)(doc_char + n_chars));
+  }
   g_signal_emit(self, signals[SIGNAL_DOCUMENT_CHANGED], 0);
   return true;
 }
@@ -620,18 +803,26 @@ bool night_word_canvas_backspace(NightWordCanvas *self, GError **error) {
   if (!self->bridge || self->doc == 0) return false;
   if (!has_selection(self) && self->caret_para == 0 && self->caret_byte == 0) return true;
 
+  uint64_t rem_s = 0, rem_e = 0;
   uint64_t txn = 0;
   if (!nl_bridge_txn_begin(self->bridge, self->doc, &txn, error)) return false;
 
   if (has_selection(self)) {
-    if (!delete_selection_in_txn(self, txn, error)) {
+    if (!delete_selection_in_txn(self, txn, &rem_s, &rem_e, error)) {
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
   } else if (self->caret_byte > 0) {
-    const CachedParaText *p = &self->paras[self->caret_para];
-    size_t prev = utf8_prev_char_byte(p->text, (size_t)self->caret_byte);
-    size_t dlen = (size_t)self->caret_byte - prev;
+    uint64_t prev = 0;
+    if (!nl_bridge_doc_boundary(self->bridge, self->doc, self->caret_para, self->caret_byte,
+                                NL_BOUNDARY_GRAPHEME, NL_DIR_PREV, &prev, error)) {
+      nl_bridge_txn_abort(self->bridge, txn, NULL);
+      return false;
+    }
+    if (prev >= self->caret_byte) prev = 0;
+    rem_s = para_byte_to_doc_char(self, self->caret_para, prev);
+    rem_e = para_byte_to_doc_char(self, self->caret_para, self->caret_byte);
+    uint64_t dlen = self->caret_byte - prev;
     if (!nl_bridge_txn_delete_text(self->bridge, txn, self->caret_para, prev, dlen, error)) {
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
@@ -641,6 +832,8 @@ bool night_word_canvas_backspace(NightWordCanvas *self, GError **error) {
   } else {
     uint64_t prev_p = self->caret_para - 1;
     uint64_t prev_len = self->paras[prev_p].byte_len;
+    rem_s = para_byte_to_doc_char(self, prev_p, prev_len);
+    rem_e = rem_s + 1;
     if (!nl_bridge_txn_delete_text(self->bridge, txn, prev_p, prev_len, 1, error)) {
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
@@ -652,6 +845,12 @@ bool night_word_canvas_backspace(NightWordCanvas *self, GError **error) {
   }
 
   if (!nl_bridge_txn_commit(self->bridge, txn, error)) return false;
+  self->has_goal_x = false;
+  if (rem_e > rem_s) {
+    gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
+                                        GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_REMOVE,
+                                        (unsigned int)rem_s, (unsigned int)rem_e);
+  }
   night_word_canvas_refresh(self);
   g_signal_emit(self, signals[SIGNAL_DOCUMENT_CHANGED], 0);
   return true;
@@ -666,21 +865,32 @@ bool night_word_canvas_delete_forward(NightWordCanvas *self, GError **error) {
     return true;
   }
 
+  uint64_t rem_s = 0, rem_e = 0;
   uint64_t txn = 0;
   if (!nl_bridge_txn_begin(self->bridge, self->doc, &txn, error)) return false;
   if (has_selection(self)) {
-    if (!delete_selection_in_txn(self, txn, error)) {
+    if (!delete_selection_in_txn(self, txn, &rem_s, &rem_e, error)) {
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
   } else if (self->caret_byte < cur_p->byte_len) {
-    size_t next = utf8_next_char_byte(cur_p->text, cur_p->byte_len, (size_t)self->caret_byte);
-    size_t dlen = next - (size_t)self->caret_byte;
+    uint64_t next = 0;
+    if (!nl_bridge_doc_boundary(self->bridge, self->doc, self->caret_para, self->caret_byte,
+                                NL_BOUNDARY_GRAPHEME, NL_DIR_NEXT, &next, error)) {
+      nl_bridge_txn_abort(self->bridge, txn, NULL);
+      return false;
+    }
+    if (next <= self->caret_byte) next = cur_p->byte_len;
+    rem_s = para_byte_to_doc_char(self, self->caret_para, self->caret_byte);
+    rem_e = para_byte_to_doc_char(self, self->caret_para, next);
+    uint64_t dlen = next - self->caret_byte;
     if (!nl_bridge_txn_delete_text(self->bridge, txn, self->caret_para, self->caret_byte, dlen, error)) {
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
   } else {
+    rem_s = para_byte_to_doc_char(self, self->caret_para, self->caret_byte);
+    rem_e = rem_s + 1;
     if (!nl_bridge_txn_delete_text(self->bridge, txn, self->caret_para, self->caret_byte, 1, error)) {
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
@@ -688,6 +898,12 @@ bool night_word_canvas_delete_forward(NightWordCanvas *self, GError **error) {
   }
 
   if (!nl_bridge_txn_commit(self->bridge, txn, error)) return false;
+  self->has_goal_x = false;
+  if (rem_e > rem_s) {
+    gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
+                                        GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_REMOVE,
+                                        (unsigned int)rem_s, (unsigned int)rem_e);
+  }
   night_word_canvas_refresh(self);
   g_signal_emit(self, signals[SIGNAL_DOCUMENT_CHANGED], 0);
   return true;
@@ -734,10 +950,22 @@ bool night_word_canvas_toggle_format(NightWordCanvas *self, uint32_t fmt_bit, GE
 
 bool night_word_canvas_undo(NightWordCanvas *self, GError **error) {
   if (!self->bridge || self->doc == 0) return false;
+  uint64_t old_chars = total_doc_chars(self);
   bool did = false;
   if (!nl_bridge_doc_undo(self->bridge, self->doc, &did, error)) return false;
   if (did) {
+    if (old_chars > 0) {
+      gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
+                                          GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_REMOVE,
+                                          0, (unsigned int)old_chars);
+    }
     night_word_canvas_refresh(self);
+    uint64_t new_chars = total_doc_chars(self);
+    if (new_chars > 0) {
+      gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
+                                          GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_INSERT,
+                                          0, (unsigned int)new_chars);
+    }
     g_signal_emit(self, signals[SIGNAL_DOCUMENT_CHANGED], 0);
   }
   return true;
@@ -745,13 +973,75 @@ bool night_word_canvas_undo(NightWordCanvas *self, GError **error) {
 
 bool night_word_canvas_redo(NightWordCanvas *self, GError **error) {
   if (!self->bridge || self->doc == 0) return false;
+  uint64_t old_chars = total_doc_chars(self);
   bool did = false;
   if (!nl_bridge_doc_redo(self->bridge, self->doc, &did, error)) return false;
   if (did) {
+    if (old_chars > 0) {
+      gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
+                                          GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_REMOVE,
+                                          0, (unsigned int)old_chars);
+    }
     night_word_canvas_refresh(self);
+    uint64_t new_chars = total_doc_chars(self);
+    if (new_chars > 0) {
+      gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
+                                          GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_INSERT,
+                                          0, (unsigned int)new_chars);
+    }
     g_signal_emit(self, signals[SIGNAL_DOCUMENT_CHANGED], 0);
   }
   return true;
+}
+
+/* ---------------- Plain-text Clipboard (PL-014) ---------------- */
+
+char *night_word_canvas_get_selected_text(NightWordCanvas *self) {
+  if (!has_selection(self) || self->n_paras == 0) return NULL;
+  uint64_t p0, b0, p1, b1;
+  get_ordered_selection(self, &p0, &b0, &p1, &b1);
+  GString *gs = g_string_new("");
+  for (uint64_t p = p0; p <= p1 && p < self->n_paras; p++) {
+    if (p > p0) g_string_append_c(gs, '\n');
+    uint64_t s = (p == p0) ? b0 : 0;
+    uint64_t e = (p == p1) ? b1 : self->paras[p].byte_len;
+    if (e > s) g_string_append_len(gs, self->paras[p].text + s, (gssize)(e - s));
+  }
+  return g_string_free(gs, FALSE);
+}
+
+bool night_word_canvas_copy(NightWordCanvas *self, GdkClipboard *clipboard) {
+  if (!clipboard) return false;
+  char *sel = night_word_canvas_get_selected_text(self);
+  if (!sel) return false;
+  gdk_clipboard_set_text(clipboard, sel);
+  g_free(sel);
+  return true;
+}
+
+bool night_word_canvas_cut(NightWordCanvas *self, GdkClipboard *clipboard, GError **error) {
+  if (!has_selection(self)) return true;
+  if (clipboard) night_word_canvas_copy(self, clipboard);
+  return night_word_canvas_backspace(self, error);
+}
+
+static void on_clipboard_read_text(GObject *src, GAsyncResult *res, gpointer user_data) {
+  NightWordCanvas *self = NIGHT_WORD_CANVAS(user_data);
+  GError *err = NULL;
+  char *txt = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(src), res, &err);
+  if (txt) {
+    if (!night_word_canvas_insert_text_at_caret(self, txt, &err)) {
+      emit_bridge_error(self, err);
+    }
+    g_free(txt);
+  }
+  g_clear_error(&err);
+  g_object_unref(self);
+}
+
+void night_word_canvas_paste(NightWordCanvas *self, GdkClipboard *clipboard) {
+  if (!clipboard) return;
+  gdk_clipboard_read_text_async(clipboard, NULL, on_clipboard_read_text, g_object_ref(self));
 }
 
 void night_word_canvas_select_all(NightWordCanvas *self) {
@@ -760,6 +1050,7 @@ void night_word_canvas_select_all(NightWordCanvas *self) {
   self->anchor_byte = 0;
   self->caret_para = self->n_paras - 1;
   self->caret_byte = self->paras[self->caret_para].byte_len;
+  self->has_goal_x = false;
   notify_caret_and_format(self);
 }
 
@@ -772,12 +1063,56 @@ void night_word_canvas_select_range(NightWordCanvas *self,
   self->caret_byte = end_byte;
   clamp_pos(self, &self->anchor_para, &self->anchor_byte);
   clamp_pos(self, &self->caret_para, &self->caret_byte);
+  self->has_goal_x = false;
+  notify_caret_and_format(self);
+}
+
+void night_word_canvas_move_to_document_end(NightWordCanvas *self, bool extend) {
+  if (self->n_paras == 0) return;
+  self->caret_para = self->n_paras - 1;
+  self->caret_byte = self->paras[self->caret_para].byte_len;
+  if (!extend) {
+    self->anchor_para = self->caret_para;
+    self->anchor_byte = self->caret_byte;
+  }
+  self->has_goal_x = false;
   notify_caret_and_format(self);
 }
 
 void night_word_canvas_get_caret(NightWordCanvas *self, uint64_t *out_para, uint64_t *out_byte) {
   if (out_para) *out_para = self->caret_para;
   if (out_byte) *out_byte = self->caret_byte;
+}
+
+void night_word_canvas_get_caret_line_col(NightWordCanvas *self, uint64_t *out_line, uint64_t *out_col) {
+  uint64_t ln = self->caret_para + 1;
+  uint64_t col = 1;
+  if (self->has_dl && self->dl.n_lines > 0) {
+    for (size_t li = 0; li < self->dl.n_lines; li++) {
+      const NlLayoutLine *line = &self->dl.lines[li];
+      if (line->para != self->caret_para) continue;
+      uint64_t ls = (line->n_runs > 0) ? line->runs[0].byte_start : 0;
+      uint64_t le = ls;
+      if (line->n_runs > 0) {
+        const NlLayoutRun *last = &line->runs[line->n_runs - 1];
+        le = last->byte_start + last->text_len;
+      }
+      if (self->caret_byte >= ls && self->caret_byte <= le) {
+        if (self->caret_byte == le && li + 1 < self->dl.n_lines &&
+            self->dl.lines[li + 1].para == self->caret_para) {
+          continue;
+        }
+        ln = li + 1;
+        if (self->caret_para < self->n_paras && ls <= self->paras[self->caret_para].byte_len) {
+          size_t clamped = (size_t)MIN(self->caret_byte - ls, self->paras[self->caret_para].byte_len - ls);
+          col = (uint64_t)g_utf8_strlen(self->paras[self->caret_para].text + ls, (gssize)clamped) + 1;
+        }
+        break;
+      }
+    }
+  }
+  if (out_line) *out_line = ln;
+  if (out_col) *out_col = col;
 }
 
 const NlDisplayList *night_word_canvas_get_display_list(NightWordCanvas *self) {
@@ -816,12 +1151,21 @@ static void on_im_preedit_end(GtkIMContext *ctx, gpointer user_data) {
   gtk_widget_queue_draw(GTK_WIDGET(self));
 }
 
-static void move_caret_horizontal(NightWordCanvas *self, int dir, bool extend) {
+static void move_caret_horizontal(NightWordCanvas *self, int dir, bool word_step, bool extend) {
   if (self->n_paras == 0) return;
+  uint32_t kind = word_step ? NL_BOUNDARY_WORD : NL_BOUNDARY_GRAPHEME;
+  GError *err = NULL;
+
   if (dir < 0) {
     if (self->caret_byte > 0) {
-      self->caret_byte = utf8_prev_char_byte(self->paras[self->caret_para].text,
-                                             (size_t)self->caret_byte);
+      uint64_t next_off = self->caret_byte;
+      if (nl_bridge_doc_boundary(self->bridge, self->doc, self->caret_para, self->caret_byte,
+                                 kind, NL_DIR_PREV, &next_off, &err)) {
+        self->caret_byte = next_off;
+      } else {
+        emit_bridge_error(self, err);
+        g_clear_error(&err);
+      }
     } else if (self->caret_para > 0) {
       self->caret_para--;
       self->caret_byte = self->paras[self->caret_para].byte_len;
@@ -829,7 +1173,14 @@ static void move_caret_horizontal(NightWordCanvas *self, int dir, bool extend) {
   } else {
     const CachedParaText *p = &self->paras[self->caret_para];
     if (self->caret_byte < p->byte_len) {
-      self->caret_byte = utf8_next_char_byte(p->text, p->byte_len, (size_t)self->caret_byte);
+      uint64_t next_off = self->caret_byte;
+      if (nl_bridge_doc_boundary(self->bridge, self->doc, self->caret_para, self->caret_byte,
+                                 kind, NL_DIR_NEXT, &next_off, &err)) {
+        self->caret_byte = next_off;
+      } else {
+        emit_bridge_error(self, err);
+        g_clear_error(&err);
+      }
     } else if (self->caret_para + 1 < self->n_paras) {
       self->caret_para++;
       self->caret_byte = 0;
@@ -839,6 +1190,7 @@ static void move_caret_horizontal(NightWordCanvas *self, int dir, bool extend) {
     self->anchor_para = self->caret_para;
     self->anchor_byte = self->caret_byte;
   }
+  self->has_goal_x = false;
   self->pending_fmt_mask = 0;
   notify_caret_and_format(self);
 }
@@ -847,6 +1199,10 @@ static void move_caret_vertical(NightWordCanvas *self, int dir, bool extend) {
   if (!self->has_dl || self->dl.n_lines == 0) return;
   int32_t xm = 0, ym = 0, hm = 16500;
   find_caret_geometry_mpt(self, self->caret_para, self->caret_byte, &xm, &ym, &hm);
+  if (!self->has_goal_x) {
+    self->goal_x_mpt = xm;
+    self->has_goal_x = true;
+  }
   int32_t target_ym = (dir < 0) ? (ym - hm / 2) : (ym + hm + hm / 2);
   if (target_ym < self->dl.lines[0].y) target_ym = self->dl.lines[0].y;
   const NlLayoutLine *last = &self->dl.lines[self->dl.n_lines - 1];
@@ -854,9 +1210,9 @@ static void move_caret_vertical(NightWordCanvas *self, int dir, bool extend) {
 
   double ox = 0, oy = 0;
   page_origin_px(self, &ox, &oy);
-  double s = mpt_to_px_scale(self);
+  double s = night_word_canvas_get_mpt_to_px(self);
   uint64_t np = 0, nb = 0;
-  hit_test_px(self, ox + xm * s, oy + target_ym * s, &np, &nb);
+  hit_test_px(self, ox + self->goal_x_mpt * s, oy + target_ym * s, &np, &nb);
   self->caret_para = np;
   self->caret_byte = nb;
   if (!extend) {
@@ -864,6 +1220,70 @@ static void move_caret_vertical(NightWordCanvas *self, int dir, bool extend) {
     self->anchor_byte = nb;
   }
   self->pending_fmt_mask = 0;
+  notify_caret_and_format(self);
+}
+
+static void move_caret_page(NightWordCanvas *self, int dir, bool extend) {
+  if (!self->has_dl || self->dl.n_lines == 0) return;
+  GtkWidget *sw = gtk_widget_get_ancestor(GTK_WIDGET(self), GTK_TYPE_SCROLLED_WINDOW);
+  double page_px = 500.0;
+  if (sw) {
+    GtkAdjustment *vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw));
+    if (vadj && gtk_adjustment_get_page_size(vadj) > 0.0) {
+      page_px = gtk_adjustment_get_page_size(vadj);
+    }
+  }
+  double s = night_word_canvas_get_mpt_to_px(self);
+  int32_t step_mpt = (int32_t)llround((page_px * 0.85) / s);
+  int32_t xm = 0, ym = 0, hm = 16500;
+  find_caret_geometry_mpt(self, self->caret_para, self->caret_byte, &xm, &ym, &hm);
+  if (!self->has_goal_x) {
+    self->goal_x_mpt = xm;
+    self->has_goal_x = true;
+  }
+  int32_t target_ym = ym + dir * step_mpt;
+  if (target_ym < self->dl.lines[0].y) target_ym = self->dl.lines[0].y;
+  const NlLayoutLine *last = &self->dl.lines[self->dl.n_lines - 1];
+  if (target_ym > last->y + last->h - 1) target_ym = last->y + last->h - 1;
+
+  double ox = 0, oy = 0;
+  page_origin_px(self, &ox, &oy);
+  uint64_t np = 0, nb = 0;
+  hit_test_px(self, ox + self->goal_x_mpt * s, oy + target_ym * s, &np, &nb);
+  self->caret_para = np;
+  self->caret_byte = nb;
+  if (!extend) {
+    self->anchor_para = np;
+    self->anchor_byte = nb;
+  }
+  notify_caret_and_format(self);
+}
+
+static void move_caret_visual_line_edge(NightWordCanvas *self, bool to_end, bool extend) {
+  if (!self->has_dl || self->dl.n_lines == 0) return;
+  for (size_t li = 0; li < self->dl.n_lines; li++) {
+    const NlLayoutLine *line = &self->dl.lines[li];
+    if (line->para != self->caret_para) continue;
+    uint64_t ls = (line->n_runs > 0) ? line->runs[0].byte_start : 0;
+    uint64_t le = ls;
+    if (line->n_runs > 0) {
+      const NlLayoutRun *last = &line->runs[line->n_runs - 1];
+      le = last->byte_start + last->text_len;
+    }
+    if (self->caret_byte >= ls && self->caret_byte <= le) {
+      if (self->caret_byte == le && li + 1 < self->dl.n_lines &&
+          self->dl.lines[li + 1].para == self->caret_para) {
+        continue;
+      }
+      self->caret_byte = to_end ? le : ls;
+      break;
+    }
+  }
+  if (!extend) {
+    self->anchor_para = self->caret_para;
+    self->anchor_byte = self->caret_byte;
+  }
+  self->has_goal_x = false;
   notify_caret_and_format(self);
 }
 
@@ -880,11 +1300,33 @@ static gboolean on_key_pressed(GtkEventControllerKey *ctrl, guint keyval, guint 
   bool primary = (state & (GDK_CONTROL_MASK | GDK_META_MASK)) != 0;
   GError *err = NULL;
 
-  if (primary && (keyval == GDK_KEY_a || keyval == GDK_KEY_A)) {
-    night_word_canvas_select_all(self);
-    return TRUE;
+  if (primary) {
+    switch (keyval) {
+      case GDK_KEY_Left:
+      case GDK_KEY_KP_Left:
+        move_caret_horizontal(self, -1, true, shift);
+        return TRUE;
+      case GDK_KEY_Right:
+      case GDK_KEY_KP_Right:
+        move_caret_horizontal(self, +1, true, shift);
+        return TRUE;
+      case GDK_KEY_Home:
+        self->caret_para = 0;
+        self->caret_byte = 0;
+        if (!shift) {
+          self->anchor_para = 0;
+          self->anchor_byte = 0;
+        }
+        self->has_goal_x = false;
+        notify_caret_and_format(self);
+        return TRUE;
+      case GDK_KEY_End:
+        night_word_canvas_move_to_document_end(self, shift);
+        return TRUE;
+      default:
+        return FALSE; /* Let window-level registry shortcuts handle Ctrl/Cmd+A/C/X/V/B/I/U/S/Z/Y/N/O/W */
+    }
   }
-  if (primary) return FALSE; /* Let window-level shortcuts handle Ctrl/Cmd+B/I/U/S/Z/Y/N/O */
 
   switch (keyval) {
     case GDK_KEY_BackSpace:
@@ -902,7 +1344,6 @@ static gboolean on_key_pressed(GtkEventControllerKey *ctrl, guint keyval, guint 
       return TRUE;
     case GDK_KEY_Return:
     case GDK_KEY_KP_Enter:
-      /* Shift+Return inserts a U+000B soft line break; plain Return splits paragraph */
       if (!night_word_canvas_insert_text_at_caret(self, shift ? "\x0b" : "\n", &err)) {
         emit_bridge_error(self, err);
         g_clear_error(&err);
@@ -916,11 +1357,11 @@ static gboolean on_key_pressed(GtkEventControllerKey *ctrl, guint keyval, guint 
       return TRUE;
     case GDK_KEY_Left:
     case GDK_KEY_KP_Left:
-      move_caret_horizontal(self, -1, shift);
+      move_caret_horizontal(self, -1, false, shift);
       return TRUE;
     case GDK_KEY_Right:
     case GDK_KEY_KP_Right:
-      move_caret_horizontal(self, +1, shift);
+      move_caret_horizontal(self, +1, false, shift);
       return TRUE;
     case GDK_KEY_Up:
     case GDK_KEY_KP_Up:
@@ -930,23 +1371,17 @@ static gboolean on_key_pressed(GtkEventControllerKey *ctrl, guint keyval, guint 
     case GDK_KEY_KP_Down:
       move_caret_vertical(self, +1, shift);
       return TRUE;
+    case GDK_KEY_Page_Up:
+      move_caret_page(self, -1, shift);
+      return TRUE;
+    case GDK_KEY_Page_Down:
+      move_caret_page(self, +1, shift);
+      return TRUE;
     case GDK_KEY_Home:
-      self->caret_byte = 0;
-      if (!shift) {
-        self->anchor_para = self->caret_para;
-        self->anchor_byte = 0;
-      }
-      notify_caret_and_format(self);
+      move_caret_visual_line_edge(self, false, shift);
       return TRUE;
     case GDK_KEY_End:
-      if (self->caret_para < self->n_paras) {
-        self->caret_byte = self->paras[self->caret_para].byte_len;
-      }
-      if (!shift) {
-        self->anchor_para = self->caret_para;
-        self->anchor_byte = self->caret_byte;
-      }
-      notify_caret_and_format(self);
+      move_caret_visual_line_edge(self, true, shift);
       return TRUE;
     default:
       break;
@@ -986,20 +1421,26 @@ static void on_click_pressed(GtkGestureClick *gesture, int n_press, double x, do
 
   uint64_t np = 0, nb = 0;
   hit_test_px(self, x, y, &np, &nb);
-  GdkModifierType mods = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
+  GdkModifierType mods =
+      gesture ? gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture)) : 0;
   bool shift = (mods & GDK_SHIFT_MASK) != 0;
 
   if (n_press == 2 && self->n_paras > 0 && np < self->n_paras) {
-    /* Double-click selects word */
-    const char *txt = self->paras[np].text;
-    size_t len = self->paras[np].byte_len;
-    size_t s = (size_t)nb, e = (size_t)nb;
-    while (s > 0 && txt[s - 1] != ' ' && txt[s - 1] != '\t') s--;
-    while (e < len && txt[e] != ' ' && txt[e] != '\t') e++;
+    /* PL-013: Double-click word selection via core nl_bridge_doc_boundary */
+    uint64_t ws = nb, we = nb;
+    GError *err = NULL;
+    if (!nl_bridge_doc_boundary(self->bridge, self->doc, np, nb,
+                                NL_BOUNDARY_WORD, NL_DIR_PREV, &ws, &err)) {
+      g_clear_error(&err);
+    }
+    if (!nl_bridge_doc_boundary(self->bridge, self->doc, np, ws,
+                                NL_BOUNDARY_WORD, NL_DIR_NEXT, &we, &err)) {
+      g_clear_error(&err);
+    }
     self->anchor_para = np;
-    self->anchor_byte = s;
+    self->anchor_byte = ws;
     self->caret_para = np;
-    self->caret_byte = e;
+    self->caret_byte = we;
   } else {
     self->caret_para = np;
     self->caret_byte = nb;
@@ -1008,8 +1449,58 @@ static void on_click_pressed(GtkGestureClick *gesture, int n_press, double x, do
       self->anchor_byte = nb;
     }
   }
+  self->has_goal_x = false;
   self->pending_fmt_mask = 0;
   notify_caret_and_format(self);
+}
+
+/* PL-012: Mouse drag selection */
+static void on_drag_begin(GtkGestureDrag *gesture, double start_x, double start_y, gpointer user_data) {
+  NightWordCanvas *self = NIGHT_WORD_CANVAS(user_data);
+  gtk_widget_grab_focus(GTK_WIDGET(self));
+  self->drag_start_x = start_x;
+  self->drag_start_y = start_y;
+  self->dragging = true;
+
+  GdkModifierType mods =
+      gesture ? gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture)) : 0;
+  bool shift = (mods & GDK_SHIFT_MASK) != 0;
+  uint64_t np = 0, nb = 0;
+  hit_test_px(self, start_x, start_y, &np, &nb);
+  self->caret_para = np;
+  self->caret_byte = nb;
+  if (!shift) {
+    self->anchor_para = np;
+    self->anchor_byte = nb;
+  }
+  self->has_goal_x = false;
+  notify_caret_and_format(self);
+}
+
+static void on_drag_update(GtkGestureDrag *gesture, double offset_x, double offset_y, gpointer user_data) {
+  (void)gesture;
+  NightWordCanvas *self = NIGHT_WORD_CANVAS(user_data);
+  if (!self->dragging) return;
+  uint64_t np = 0, nb = 0;
+  hit_test_px(self, self->drag_start_x + offset_x, self->drag_start_y + offset_y, &np, &nb);
+  self->caret_para = np;
+  self->caret_byte = nb;
+  self->has_goal_x = false;
+  notify_caret_and_format(self);
+}
+
+static void on_drag_end(GtkGestureDrag *gesture, double offset_x, double offset_y, gpointer user_data) {
+  (void)gesture;
+  (void)offset_x;
+  (void)offset_y;
+  NightWordCanvas *self = NIGHT_WORD_CANVAS(user_data);
+  self->dragging = false;
+}
+
+void night_word_canvas_drag_select_points(NightWordCanvas *self, double x0, double y0, double x1, double y1) {
+  on_drag_begin(NULL, x0, y0, self);
+  on_drag_update(NULL, x1 - x0, y1 - y0, self);
+  on_drag_end(NULL, x1 - x0, y1 - y0, self);
 }
 
 /* ---------------- GtkWidget layout & snapshot ---------------- */
@@ -1018,10 +1509,11 @@ static void night_word_canvas_measure(GtkWidget *widget, GtkOrientation orientat
                                       int *minimum, int *natural, int *min_base, int *nat_base) {
   (void)for_size;
   NightWordCanvas *self = NIGHT_WORD_CANVAS(widget);
-  double s = mpt_to_px_scale(self);
+  double s = night_word_canvas_get_mpt_to_px(self);
   if (orientation == GTK_ORIENTATION_HORIZONTAL) {
-    int nat_w = (int)ceil((self->has_dl ? self->dl.page_w : 612000) * s + 48.0);
-    *minimum = 320;
+    int nat_w = (int)ceil((self->has_dl ? self->dl.page_w : (int32_t)NL_PAGE_WIDTH_MPT) * s + 48.0);
+    /* PL-002 / PL-009: report full zoomed page width as minimum so GtkViewport enables horizontal scroll */
+    *minimum = MAX(nat_w, 320);
     *natural = MAX(nat_w, 320);
   } else {
     int32_t single_h = (self->has_dl ? self->dl.page_h : 792000);
@@ -1032,8 +1524,15 @@ static void night_word_canvas_measure(GtkWidget *widget, GtkOrientation orientat
       int64_t needed = (int64_t)last->y + last->h + self->dl.page_margin;
       if (needed > content_h) content_h = needed;
     }
+    if (self->has_dl) {
+      for (size_t bi = 0; bi < self->dl.n_blocks; bi++) {
+        int64_t needed = (int64_t)self->dl.blocks[bi].y + self->dl.blocks[bi].h + self->dl.page_margin;
+        if (needed > content_h) content_h = needed;
+      }
+    }
     int nat_h = (int)ceil((double)content_h * s + 48.0);
-    *minimum = 240;
+    /* PL-002: report full content height as minimum so GtkViewport scrolls multi-page docs */
+    *minimum = MAX(nat_h, 240);
     *natural = MAX(nat_h, 240);
   }
   *min_base = -1;
@@ -1044,25 +1543,36 @@ static void night_word_canvas_size_allocate(GtkWidget *widget, int width, int he
   NightWordCanvas *self = NIGHT_WORD_CANVAS(widget);
   GTK_WIDGET_CLASS(night_word_canvas_parent_class)->size_allocate(widget, width, height, baseline);
 
-  /* Measure hidden CSS probe children so gtk_widget_get_color resolves theme named colors cleanly */
-  GtkWidget *probes[] = {self->probe_paper_bg, self->probe_paper_fg, self->probe_accent, self->probe_border};
+  GtkWidget *probes[] = {
+      self->probe_paper_bg, self->probe_paper_fg, self->probe_accent,
+      self->probe_border, self->probe_block_bg};
   GtkAllocation zero_alloc = {0, 0, 1, 1};
   for (size_t i = 0; i < G_N_ELEMENTS(probes); i++) {
     if (probes[i]) gtk_widget_size_allocate(probes[i], &zero_alloc, -1);
   }
 
-  uint32_t w_mpt = current_layout_width_mpt(self);
-  if (self->bridge && self->doc != 0 && w_mpt != self->last_layout_width_mpt) {
-    NlDisplayList next_dl = {0};
-    GError *err = NULL;
-    if (nl_bridge_doc_layout(self->bridge, self->doc, w_mpt, &next_dl, &err)) {
-      nl_display_list_free(&self->dl);
-      self->dl = next_dl;
-      self->has_dl = true;
-      self->last_layout_width_mpt = w_mpt;
-    } else {
-      g_clear_error(&err);
+  /* Allocate accessible placeholder block widgets at exact coordinates */
+  if (self->has_dl && self->block_widgets->len == self->dl.n_blocks) {
+    double s = night_word_canvas_get_mpt_to_px(self);
+    double ox = 0, oy = 0;
+    page_origin_px(self, &ox, &oy);
+    int bx = (int)floor(ox + self->dl.page_margin * s);
+    int bw_px = MAX(1, (int)ceil((self->dl.page_w - 2 * self->dl.page_margin) * s));
+    for (size_t bi = 0; bi < self->dl.n_blocks; bi++) {
+      GtkWidget *bw = g_ptr_array_index(self->block_widgets, (guint)bi);
+      GtkAllocation balloc = {
+          .x = bx,
+          .y = (int)floor(oy + self->dl.blocks[bi].y * s),
+          .width = bw_px,
+          .height = MAX(1, (int)ceil(self->dl.blocks[bi].h * s)),
+      };
+      gtk_widget_size_allocate(bw, &balloc, -1);
     }
+  }
+
+  if (self->pending_scroll_to_caret) {
+    self->pending_scroll_to_caret = false;
+    night_word_canvas_scroll_to_caret(self);
   }
 }
 
@@ -1073,16 +1583,18 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
   GdkRGBA paper_fg = {0};
   GdkRGBA accent = {0};
   GdkRGBA border_col = {0};
+  GdkRGBA block_bg = {0};
   gtk_widget_get_color(self->probe_paper_bg, &paper_bg);
   gtk_widget_get_color(self->probe_paper_fg, &paper_fg);
   gtk_widget_get_color(self->probe_accent, &accent);
   gtk_widget_get_color(self->probe_border, &border_col);
+  gtk_widget_get_color(self->probe_block_bg, &block_bg);
 
-  double s = mpt_to_px_scale(self);
+  double s = night_word_canvas_get_mpt_to_px(self);
   double ox = 0, oy = 0;
   page_origin_px(self, &ox, &oy);
 
-  int32_t page_w_mpt = self->has_dl ? self->dl.page_w : 612000;
+  int32_t page_w_mpt = self->has_dl ? self->dl.page_w : (int32_t)NL_PAGE_WIDTH_MPT;
   int32_t single_page_h_mpt = self->has_dl ? self->dl.page_h : 792000;
   uint64_t pages = (self->has_dl && self->dl.pages > 0) ? self->dl.pages : 1;
   int64_t page_h_mpt = (int64_t)pages * single_page_h_mpt;
@@ -1096,7 +1608,6 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
                                                  (float)(page_w_mpt * s),
                                                  (float)((double)page_h_mpt * s));
 
-  /* Page sheet border + background (all resolved from Libadwaita theme tokens) */
   graphene_rect_t border_rect = GRAPHENE_RECT_INIT(page_rect.origin.x - 1.0f, page_rect.origin.y - 1.0f,
                                                    page_rect.size.width + 2.0f, page_rect.size.height + 2.0f);
   gtk_snapshot_append_color(snapshot, &border_col, &border_rect);
@@ -1105,6 +1616,47 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
     float py = (float)(oy + (double)(pg * (uint64_t)single_page_h_mpt) * s);
     graphene_rect_t sep = GRAPHENE_RECT_INIT((float)ox, py, (float)(page_w_mpt * s), 1.0f);
     gtk_snapshot_append_color(snapshot, &border_col, &sep);
+  }
+
+  /* PL-008: Draw v1.1 non-editable placeholder blocks */
+  if (self->has_dl && self->dl.n_blocks > 0) {
+    PangoContext *pctx = gtk_widget_get_pango_context(widget);
+    float bx = (float)(ox + self->dl.page_margin * s);
+    float bw = (float)((page_w_mpt - 2 * self->dl.page_margin) * s);
+    for (size_t bi = 0; bi < self->dl.n_blocks; bi++) {
+      const NlLayoutBlock *blk = &self->dl.blocks[bi];
+      float by = (float)(oy + blk->y * s);
+      float bh = (float)(blk->h * s);
+      graphene_rect_t outer = GRAPHENE_RECT_INIT(bx, by, bw, bh);
+      graphene_rect_t inner = GRAPHENE_RECT_INIT(bx + 1.0f, by + 1.0f, MAX(0.0f, bw - 2.0f), MAX(0.0f, bh - 2.0f));
+      gtk_snapshot_append_color(snapshot, &border_col, &outer);
+      gtk_snapshot_append_color(snapshot, &block_bg, &inner);
+
+      if (blk->label && *blk->label) {
+        PangoLayout *blayout = pango_layout_new(pctx);
+        PangoFontDescription *desc = pango_font_description_new();
+        pango_font_description_set_family(desc, "Carlito");
+        pango_font_description_set_absolute_size(desc, pt_to_pango_abs_px(self, 10000));
+        pango_font_description_set_style(desc, PANGO_STYLE_ITALIC);
+        pango_layout_set_font_description(blayout, desc);
+        pango_font_description_free(desc);
+
+        PangoAttrList *attrs = pango_attr_list_new();
+        pango_attr_list_insert(attrs, pango_attr_font_features_new("kern 0, liga 0, clig 0"));
+        pango_layout_set_attributes(blayout, attrs);
+        pango_attr_list_unref(attrs);
+
+        pango_layout_set_text(blayout, blk->label, -1);
+        int pw = 0, ph = 0;
+        pango_layout_get_pixel_size(blayout, &pw, &ph);
+        float ty = by + MAX(2.0f, (bh - (float)ph) * 0.5f);
+        gtk_snapshot_save(snapshot);
+        gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(bx + 8.0f, ty));
+        gtk_snapshot_append_layout(snapshot, blayout, &paper_fg);
+        gtk_snapshot_restore(snapshot);
+        g_object_unref(blayout);
+      }
+    }
   }
 
   /* Selection highlight pass */
@@ -1147,7 +1699,6 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
       for (size_t ri = 0; ri < line->n_runs; ri++) {
         const NlLayoutRun *r = &line->runs[ri];
         if (!r->text || r->text_len == 0) continue;
-        /* Tabs and pure U+000B soft-break characters occupy advance width without visible glyphs */
         if (r->text_len == 1 && (r->text[0] == '\t' || r->text[0] == '\x0b')) continue;
 
         const char *draw_txt = r->text;
@@ -1171,14 +1722,12 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
         PangoLayout *layout = pango_layout_new(pctx);
         PangoFontDescription *desc = pango_font_description_new();
         pango_font_description_set_family(desc, (r->font && *r->font) ? r->font : "Carlito");
-        pango_font_description_set_absolute_size(desc,
-            ((double)r->size / 1000.0) * (96.0 / 72.0) * self->zoom * PANGO_SCALE);
+        pango_font_description_set_absolute_size(desc, pt_to_pango_abs_px(self, r->size));
         pango_font_description_set_weight(desc, r->bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
         pango_font_description_set_style(desc, r->italic ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
         pango_layout_set_font_description(layout, desc);
         pango_font_description_free(desc);
 
-        /* Disable kerning and ligatures so Pango matches core milli-point advance widths */
         PangoAttrList *attrs = pango_attr_list_new();
         pango_attr_list_insert(attrs, pango_attr_font_features_new("kern 0, liga 0, clig 0"));
         if (r->underline) {
@@ -1205,22 +1754,23 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
 
   /* Caret + optional IME preedit overlay */
   if (gtk_widget_has_focus(widget)) {
-    int32_t cxm = 0, cym = 0, chm = 16500;
-    find_caret_geometry_mpt(self, self->caret_para, self->caret_byte, &cxm, &cym, &chm);
-    float cx = (float)(ox + cxm * s);
-    float cy = (float)(oy + cym * s);
-    float ch = (float)(chm * s);
+    graphene_rect_t cr;
+    night_word_canvas_get_caret_rect_px(self, &cr);
+    float cx = cr.origin.x;
+    float cy = cr.origin.y;
+    float ch = cr.size.height;
 
     if (self->preedit_str && *self->preedit_str) {
       PangoContext *pctx = gtk_widget_get_pango_context(widget);
       PangoLayout *playout = pango_layout_new(pctx);
       PangoFontDescription *desc = pango_font_description_new();
       pango_font_description_set_family(desc, "Carlito");
-      pango_font_description_set_absolute_size(desc, 11.0 * (96.0 / 72.0) * self->zoom * PANGO_SCALE);
+      pango_font_description_set_absolute_size(desc, pt_to_pango_abs_px(self, 11000));
       pango_layout_set_font_description(playout, desc);
       pango_font_description_free(desc);
 
       PangoAttrList *attrs = pango_attr_list_new();
+      pango_attr_list_insert(attrs, pango_attr_font_features_new("kern 0, liga 0, clig 0"));
       pango_attr_list_insert(attrs, pango_attr_underline_new(PANGO_UNDERLINE_SINGLE));
       pango_layout_set_attributes(playout, attrs);
       pango_attr_list_unref(attrs);
@@ -1244,16 +1794,15 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
   }
 }
 
-/* ---------------- GtkAccessibleText implementation ---------------- */
+/* ---------------- GtkAccessibleText implementation (PL-003, PL-011) ---------------- */
 
-static char *collect_full_document_utf8(NightWordCanvas *self, size_t *out_len) {
-  GString *gs = g_string_new("");
-  for (size_t i = 0; i < self->n_paras; i++) {
-    if (i > 0) g_string_append_c(gs, '\n');
-    g_string_append_len(gs, self->paras[i].text, (gssize)self->paras[i].byte_len);
+/* PL-003: GBytes returned to GTK AT-SPI MUST include a trailing NUL terminator */
+static GBytes *make_nul_terminated_bytes(const char *ptr, size_t byte_len) {
+  if (!ptr || byte_len == 0) {
+    return g_bytes_new_take(g_strdup(""), 1);
   }
-  if (out_len) *out_len = gs->len;
-  return g_string_free(gs, FALSE);
+  char *copy = g_strndup(ptr, byte_len);
+  return g_bytes_new_take(copy, byte_len + 1);
 }
 
 static GBytes *a11y_get_contents(GtkAccessibleText *text, unsigned int start, unsigned int end) {
@@ -1265,11 +1814,11 @@ static GBytes *a11y_get_contents(GtkAccessibleText *text, unsigned int start, un
   unsigned int e = MIN(end, (unsigned int)total_chars);
   if (e <= s) {
     g_free(full);
-    return g_bytes_new_static("", 0);
+    return make_nul_terminated_bytes("", 0);
   }
   const char *p0 = g_utf8_offset_to_pointer(full, (glong)s);
   const char *p1 = g_utf8_offset_to_pointer(full, (glong)e);
-  GBytes *res = g_bytes_new(p0, (gsize)(p1 - p0));
+  GBytes *res = make_nul_terminated_bytes(p0, (size_t)(p1 - p0));
   g_free(full);
   return res;
 }
@@ -1288,7 +1837,7 @@ static GBytes *a11y_get_contents_at(GtkAccessibleText *text, unsigned int offset
     *start = 0;
     *end = 0;
     g_free(full);
-    return g_bytes_new_static("", 0);
+    return make_nul_terminated_bytes("", 0);
   }
 
   switch (granularity) {
@@ -1297,27 +1846,53 @@ static GBytes *a11y_get_contents_at(GtkAccessibleText *text, unsigned int offset
       e = MIN(off + 1, total_chars);
       break;
     case GTK_ACCESSIBLE_TEXT_GRANULARITY_WORD: {
-      const char *cur = g_utf8_offset_to_pointer(full, (glong)off);
-      const char *ws = cur;
-      while (ws > full) {
-        const char *prev = g_utf8_find_prev_char(full, ws);
-        gunichar ch = g_utf8_get_char(prev);
-        if (g_unichar_isspace(ch)) break;
-        ws = prev;
+      uint64_t p = 0, b = 0;
+      doc_char_to_para_byte(self, off, &p, &b);
+      uint64_t ws = b, we = b;
+      GError *err = NULL;
+      if (!nl_bridge_doc_boundary(self->bridge, self->doc, p, b, NL_BOUNDARY_WORD, NL_DIR_PREV, &ws, &err)) {
+        g_clear_error(&err);
       }
-      const char *we = cur;
-      while (*we) {
-        gunichar ch = g_utf8_get_char(we);
-        if (g_unichar_isspace(ch)) break;
-        we = g_utf8_next_char(we);
+      if (!nl_bridge_doc_boundary(self->bridge, self->doc, p, ws, NL_BOUNDARY_WORD, NL_DIR_NEXT, &we, &err)) {
+        g_clear_error(&err);
       }
-      s = (unsigned int)g_utf8_pointer_to_offset(full, ws);
-      e = (unsigned int)g_utf8_pointer_to_offset(full, we);
+      s = (unsigned int)para_byte_to_doc_char(self, p, ws);
+      e = (unsigned int)para_byte_to_doc_char(self, p, we);
+      break;
+    }
+    case GTK_ACCESSIBLE_TEXT_GRANULARITY_LINE: {
+      uint64_t p = 0, b = 0;
+      doc_char_to_para_byte(self, off, &p, &b);
+      bool matched = false;
+      if (self->has_dl) {
+        for (size_t li = 0; li < self->dl.n_lines; li++) {
+          const NlLayoutLine *line = &self->dl.lines[li];
+          if (line->para != p) continue;
+          uint64_t ls = (line->n_runs > 0) ? line->runs[0].byte_start : 0;
+          uint64_t le = ls;
+          if (line->n_runs > 0) {
+            const NlLayoutRun *last = &line->runs[line->n_runs - 1];
+            le = last->byte_start + last->text_len;
+          }
+          if (b >= ls && b <= le) {
+            if (b == le && li + 1 < self->dl.n_lines && self->dl.lines[li + 1].para == p) {
+              continue;
+            }
+            s = (unsigned int)para_byte_to_doc_char(self, p, ls);
+            e = (unsigned int)para_byte_to_doc_char(self, p, le);
+            matched = true;
+            break;
+          }
+        }
+      }
+      if (!matched) {
+        s = (unsigned int)para_byte_to_doc_char(self, p, 0);
+        e = (p < self->n_paras) ? (unsigned int)(s + self->paras[p].char_len) : total_chars;
+      }
       break;
     }
     case GTK_ACCESSIBLE_TEXT_GRANULARITY_SENTENCE:
     case GTK_ACCESSIBLE_TEXT_GRANULARITY_PARAGRAPH:
-    case GTK_ACCESSIBLE_TEXT_GRANULARITY_LINE:
     default: {
       uint64_t p = 0, b = 0;
       doc_char_to_para_byte(self, off, &p, &b);
@@ -1446,7 +2021,7 @@ static gboolean a11y_get_extents(GtkAccessibleText *text, unsigned int start, un
   find_caret_geometry_mpt(self, p, b, &xm, &ym, &hm);
   double ox = 0, oy = 0;
   page_origin_px(self, &ox, &oy);
-  double s = mpt_to_px_scale(self);
+  double s = night_word_canvas_get_mpt_to_px(self);
   *extents = GRAPHENE_RECT_INIT((float)(ox + xm * s), (float)(oy + ym * s), 4.0f, (float)(hm * s));
   return TRUE;
 }
@@ -1504,6 +2079,16 @@ static void night_word_canvas_accessible_text_init(GtkAccessibleTextInterface *i
 
 /* ---------------- GObject lifecycle ---------------- */
 
+static void on_xft_dpi_changed(GObject *settings, GParamSpec *pspec, gpointer user_data) {
+  (void)settings;
+  (void)pspec;
+  NightWordCanvas *self = NIGHT_WORD_CANVAS(user_data);
+  self->pending_scroll_to_caret = true;
+  gtk_widget_queue_resize(GTK_WIDGET(self));
+  update_im_cursor_location(self);
+  gtk_widget_queue_draw(GTK_WIDGET(self));
+}
+
 static GtkWidget *make_color_probe(GtkWidget *parent, const char *css_class) {
   GtkWidget *w = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_set_can_target(w, FALSE);
@@ -1515,6 +2100,8 @@ static GtkWidget *make_color_probe(GtkWidget *parent, const char *css_class) {
 
 static void night_word_canvas_init(NightWordCanvas *self) {
   self->zoom = 1.0;
+  self->block_widgets = g_ptr_array_new();
+
   gtk_widget_set_focusable(GTK_WIDGET(self), TRUE);
   gtk_widget_set_can_focus(GTK_WIDGET(self), TRUE);
   gtk_widget_set_hexpand(GTK_WIDGET(self), TRUE);
@@ -1522,12 +2109,20 @@ static void night_word_canvas_init(NightWordCanvas *self) {
 
   gtk_accessible_update_property(GTK_ACCESSIBLE(self),
                                  GTK_ACCESSIBLE_PROPERTY_LABEL, "NightWord document canvas",
+                                 GTK_ACCESSIBLE_PROPERTY_MULTI_LINE, TRUE,
                                  -1);
 
   self->probe_paper_bg = make_color_probe(GTK_WIDGET(self), "nl-probe-paper-bg");
   self->probe_paper_fg = make_color_probe(GTK_WIDGET(self), "nl-probe-paper-fg");
   self->probe_accent = make_color_probe(GTK_WIDGET(self), "nl-probe-accent");
   self->probe_border = make_color_probe(GTK_WIDGET(self), "nl-probe-border");
+  self->probe_block_bg = make_color_probe(GTK_WIDGET(self), "nl-probe-block-bg");
+
+  GtkSettings *settings = gtk_settings_get_default();
+  if (settings) {
+    self->xft_dpi_handler_id = g_signal_connect(
+        settings, "notify::gtk-xft-dpi", G_CALLBACK(on_xft_dpi_changed), self);
+  }
 
   self->im_ctx = gtk_im_multicontext_new();
   gtk_im_context_set_client_widget(self->im_ctx, GTK_WIDGET(self));
@@ -1550,14 +2145,35 @@ static void night_word_canvas_init(NightWordCanvas *self) {
   gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_PRIMARY);
   g_signal_connect(click, "pressed", G_CALLBACK(on_click_pressed), self);
   gtk_widget_add_controller(GTK_WIDGET(self), GTK_EVENT_CONTROLLER(click));
+
+  GtkGesture *drag = gtk_gesture_drag_new();
+  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(drag), GDK_BUTTON_PRIMARY);
+  g_signal_connect(drag, "drag-begin", G_CALLBACK(on_drag_begin), self);
+  g_signal_connect(drag, "drag-update", G_CALLBACK(on_drag_update), self);
+  g_signal_connect(drag, "drag-end", G_CALLBACK(on_drag_end), self);
+  gtk_widget_add_controller(GTK_WIDGET(self), GTK_EVENT_CONTROLLER(drag));
 }
 
 static void night_word_canvas_dispose(GObject *obj) {
   NightWordCanvas *self = NIGHT_WORD_CANVAS(obj);
+  if (self->xft_dpi_handler_id > 0) {
+    GtkSettings *settings = gtk_settings_get_default();
+    if (settings) g_signal_handler_disconnect(settings, self->xft_dpi_handler_id);
+    self->xft_dpi_handler_id = 0;
+  }
+  if (self->block_widgets) {
+    for (guint i = 0; i < self->block_widgets->len; i++) {
+      GtkWidget *bw = g_ptr_array_index(self->block_widgets, i);
+      gtk_widget_unparent(bw);
+    }
+    g_ptr_array_free(self->block_widgets, TRUE);
+    self->block_widgets = NULL;
+  }
   g_clear_pointer(&self->probe_paper_bg, gtk_widget_unparent);
   g_clear_pointer(&self->probe_paper_fg, gtk_widget_unparent);
   g_clear_pointer(&self->probe_accent, gtk_widget_unparent);
   g_clear_pointer(&self->probe_border, gtk_widget_unparent);
+  g_clear_pointer(&self->probe_block_bg, gtk_widget_unparent);
   if (self->im_ctx) {
     gtk_im_context_set_client_widget(self->im_ctx, NULL);
     g_clear_object(&self->im_ctx);
@@ -1582,6 +2198,9 @@ static void night_word_canvas_class_init(NightWordCanvasClass *klass) {
 
   signals[SIGNAL_DOCUMENT_CHANGED] = g_signal_new(
       "document-changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+      G_TYPE_NONE, 0);
+  signals[SIGNAL_CARET_MOVED] = g_signal_new(
+      "caret-moved", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
       G_TYPE_NONE, 0);
   signals[SIGNAL_FORMAT_STATE_CHANGED] = g_signal_new(
       "format-state-changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
