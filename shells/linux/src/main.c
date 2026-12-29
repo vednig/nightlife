@@ -151,6 +151,10 @@ static int on_command_line(GApplication *app, GApplicationCommandLine *cmdline, 
 }
 
 int main(int argc, char **argv) {
+#ifdef __APPLE__
+  /* Ensure PangoCairo uses Fontconfig so FcConfigAppFontAddFile(Carlito-*.ttf) takes effect on macOS. */
+  g_setenv("PANGOCAIRO_BACKEND", "fc", FALSE);
+#endif
   nl_register_carlito_font(argv[0]);
 
   AppState st = {0};

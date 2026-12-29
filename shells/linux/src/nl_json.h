@@ -40,6 +40,7 @@ typedef struct {
   int32_t page_w;
   int32_t page_h;
   int32_t page_margin;
+  uint64_t pages;
   NlLayoutLine *lines;
   size_t n_lines;
 } NlDisplayList;

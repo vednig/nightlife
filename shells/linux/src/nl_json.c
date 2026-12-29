@@ -497,6 +497,8 @@ bool nl_parse_display_list(const char *json, size_t len, NlDisplayList *out, cha
   out->page_w = jv_int32(obj_get(page, "w"), 612000);
   out->page_h = jv_int32(obj_get(page, "h"), 792000);
   out->page_margin = jv_int32(obj_get(page, "margin"), 72000);
+  out->pages = jv_u64(obj_get(root, "pages"), 1);
+  if (out->pages == 0) out->pages = 1;
 
   const Jv *lines = obj_get(root, "lines");
   if (lines && lines->type == JV_ARRAY && lines->u.arr.len > 0) {
@@ -664,10 +666,19 @@ bool nl_parse_command_list(const char *json, size_t len, NlCommandList *out, cha
     }
     for (size_t i = 0; i < out->n_entries; i++) {
       const Jv *item = arr->u.arr.items[i];
-      out->entries[i].command_id = jv_strdup(obj_get(item, "command_id"), "");
+      const Jv *jid = obj_get(item, "id");
+      if (!jid) jid = obj_get(item, "command_id");
+      out->entries[i].command_id = jv_strdup(jid, "");
       out->entries[i].label = jv_strdup(obj_get(item, "label"), "");
-      out->entries[i].shortcut_win = jv_strdup(obj_get(item, "shortcut_win"), "-");
-      out->entries[i].shortcut_mac = jv_strdup(obj_get(item, "shortcut_mac"), "-");
+
+      const Jv *jsc = obj_get(item, "shortcut");
+      if (jsc && jsc->type == JV_OBJECT) {
+        out->entries[i].shortcut_win = jv_strdup(obj_get(jsc, "default"), "-");
+        out->entries[i].shortcut_mac = jv_strdup(obj_get(jsc, "apple"), "-");
+      } else {
+        out->entries[i].shortcut_win = jv_strdup(obj_get(item, "shortcut_win"), "-");
+        out->entries[i].shortcut_mac = jv_strdup(obj_get(item, "shortcut_mac"), "-");
+      }
       out->entries[i].tab = jv_strdup(obj_get(item, "tab"), "");
       out->entries[i].group = jv_strdup(obj_get(item, "group"), "");
       out->entries[i].milestone = jv_strdup(obj_get(item, "milestone"), "");

@@ -14,6 +14,7 @@ struct _NightWordWindow {
   bool content_loss_confirmed;
   bool updating_toggles;
   bool force_close;
+  bool write_failed_dirty;
 
   AdwWindowTitle *window_title;
   AdwViewStack *view_stack;
@@ -48,14 +49,19 @@ static void show_error_from_gerror(NightWordWindow *self, const char *title, GEr
   show_error_dialog(self, title, err->message);
 }
 
-static void update_title_and_status(NightWordWindow *self) {
-  bool dirty = false;
+static bool is_effectively_dirty(NightWordWindow *self) {
+  bool core_dirty = false;
   if (self->bridge && self->doc != 0) {
     GError *err = NULL;
-    if (!nl_bridge_doc_is_dirty(self->bridge, self->doc, &dirty, &err)) {
+    if (!nl_bridge_doc_is_dirty(self->bridge, self->doc, &core_dirty, &err)) {
       g_clear_error(&err);
     }
   }
+  return core_dirty || self->write_failed_dirty;
+}
+
+static void update_title_and_status(NightWordWindow *self) {
+  bool dirty = is_effectively_dirty(self);
 
   char *base = self->current_file ? g_file_get_basename(self->current_file) : g_strdup("Untitled.docx");
   char *title_str = g_strdup_printf("%s%s", dirty ? "• " : "", base);
@@ -238,6 +244,7 @@ static void show_fidelity_dialog(NightWordWindow *self) {
 }
 
 static bool write_doc_atomic(NightWordWindow *self, GFile *file, GError **error) {
+  bool was_dirty = is_effectively_dirty(self);
   GBytes *bytes = NULL;
   if (!nl_bridge_doc_save_docx(self->bridge, self->doc, &bytes, error)) {
     return false;
@@ -249,7 +256,14 @@ static bool write_doc_atomic(NightWordWindow *self, GFile *file, GError **error)
       file, (const char *)raw, len, NULL, FALSE,
       G_FILE_CREATE_REPLACE_DESTINATION, NULL, NULL, error);
   g_bytes_unref(bytes);
-  return ok == TRUE;
+  if (!ok) {
+    /* Core cleared dirty before disk write; keep shell dirty state if write failed */
+    self->write_failed_dirty = was_dirty || true;
+    update_title_and_status(self);
+    return false;
+  }
+  self->write_failed_dirty = false;
+  return true;
 }
 
 static void perform_save_as(NightWordWindow *self);
@@ -355,6 +369,7 @@ bool night_word_window_open_path(NightWordWindow *self, const char *path, GError
   }
   self->doc = new_doc;
   self->content_loss_confirmed = false;
+  self->write_failed_dirty = false;
   g_set_object(&self->current_file, file);
   g_object_unref(file);
 
@@ -389,6 +404,7 @@ void night_word_window_new_document(NightWordWindow *self) {
   }
   self->doc = new_doc;
   self->content_loss_confirmed = false;
+  self->write_failed_dirty = false;
   g_clear_object(&self->current_file);
   night_word_canvas_set_document(self->canvas, self->doc);
   refresh_fidelity(self);
@@ -492,17 +508,17 @@ static void handle_format_bit(NightWordWindow *self, uint32_t bit) {
 
 static void act_bold(GSimpleAction *a, GVariant *p, gpointer ud) {
   (void)a; (void)p;
-  handle_format_bit(NIGHT_WORD_WINDOW(ud), NL_FMT_BOLD);
+  handle_format_bit(NIGHT_WORD_WINDOW(ud), NL_FORMAT_BOLD);
 }
 
 static void act_italic(GSimpleAction *a, GVariant *p, gpointer ud) {
   (void)a; (void)p;
-  handle_format_bit(NIGHT_WORD_WINDOW(ud), NL_FMT_ITALIC);
+  handle_format_bit(NIGHT_WORD_WINDOW(ud), NL_FORMAT_ITALIC);
 }
 
 static void act_underline(GSimpleAction *a, GVariant *p, gpointer ud) {
   (void)a; (void)p;
-  handle_format_bit(NIGHT_WORD_WINDOW(ud), NL_FMT_UNDERLINE);
+  handle_format_bit(NIGHT_WORD_WINDOW(ud), NL_FORMAT_UNDERLINE);
 }
 
 static void act_zoom_in(GSimpleAction *a, GVariant *p, gpointer ud) {
@@ -529,9 +545,9 @@ static void act_return_home(GSimpleAction *a, GVariant *p, gpointer ud) {
 static void on_fmt_btn_toggled(GtkToggleButton *btn, gpointer user_data) {
   NightWordWindow *self = NIGHT_WORD_WINDOW(user_data);
   if (self->updating_toggles) return;
-  if (btn == self->bold_btn) handle_format_bit(self, NL_FMT_BOLD);
-  else if (btn == self->italic_btn) handle_format_bit(self, NL_FMT_ITALIC);
-  else if (btn == self->underline_btn) handle_format_bit(self, NL_FMT_UNDERLINE);
+  if (btn == self->bold_btn) handle_format_bit(self, NL_FORMAT_BOLD);
+  else if (btn == self->italic_btn) handle_format_bit(self, NL_FORMAT_ITALIC);
+  else if (btn == self->underline_btn) handle_format_bit(self, NL_FORMAT_UNDERLINE);
 }
 
 static void on_banner_button_clicked(AdwBanner *banner, gpointer user_data) {
@@ -569,14 +585,7 @@ static gboolean on_close_request(GtkWindow *win, gpointer user_data) {
   (void)win;
   NightWordWindow *self = NIGHT_WORD_WINDOW(user_data);
   if (self->force_close) return FALSE;
-  bool dirty = false;
-  if (self->bridge && self->doc != 0) {
-    GError *err = NULL;
-    if (!nl_bridge_doc_is_dirty(self->bridge, self->doc, &dirty, &err)) {
-      g_clear_error(&err);
-    }
-  }
-  if (!dirty) return FALSE;
+  if (!is_effectively_dirty(self)) return FALSE;
 
   AdwAlertDialog *dlg = ADW_ALERT_DIALOG(adw_alert_dialog_new(
       "Save Changes Before Closing?",
@@ -959,7 +968,7 @@ bool night_word_window_test_insert_and_save(NightWordWindow *self,
                                             const char *save_path,
                                             GError **error) {
   if (apply_bold) {
-    if (!night_word_canvas_toggle_format(self->canvas, NL_FMT_BOLD, error)) return false;
+    if (!night_word_canvas_toggle_format(self->canvas, NL_FORMAT_BOLD, error)) return false;
   }
   if (insert_text && *insert_text) {
     if (!night_word_canvas_insert_text_at_caret(self->canvas, insert_text, error)) return false;

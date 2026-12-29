@@ -37,17 +37,17 @@ endif()
 if(NOT NIGHTLIFE_CORE_LIB AND NIGHTLIFE_BRIDGE_OUT)
   if(APPLE)
     set(_candidates
+      "${NIGHTLIFE_BRIDGE_OUT}/macos-arm64/libnightlife_core.a"
+      "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_core.a"
       "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_macos_arm64.a"
-      "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_macos.a"
       "${NIGHTLIFE_BRIDGE_OUT}/libnightlife.a"
-      "${NIGHTLIFE_BRIDGE_OUT}/macos-arm64/libnightlife.a"
     )
   else()
     set(_candidates
+      "${NIGHTLIFE_BRIDGE_OUT}/linux-x64/libnightlife_core.a"
+      "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_core.a"
       "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_linux_x64.a"
-      "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_linux.a"
       "${NIGHTLIFE_BRIDGE_OUT}/libnightlife.a"
-      "${NIGHTLIFE_BRIDGE_OUT}/linux-x64/libnightlife.a"
     )
   endif()
   foreach(_c IN LISTS _candidates)

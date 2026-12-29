@@ -107,7 +107,11 @@ const char *blood_last_trap_msg(void) {
   return g_fake_trap_msg[0] ? g_fake_trap_msg : "";
 }
 
-void blood_thread_enter(void) {
+int32_t blood_thread_enter(void) {
+  return 0;
+}
+
+void blood_thread_leave(void) {
 }
 
 static char *xstrdup_n(const char *s, size_t n) {
@@ -670,11 +674,11 @@ static void parse_docx_xml(FakeDoc *doc, const char *xml, size_t len) {
       } else if (lt + 7 <= pend && memcmp(lt, "</w:rPr>", 8) == 0) {
         in_rpr = false;
       } else if (in_rpr && tag_matches(lt + 1, pend, "w:b")) {
-        if (!strstr(lt, "w:val=\"0\"") && !strstr(lt, "w:val=\"false\"")) cur_fmt |= NL_FMT_BOLD;
+        if (!strstr(lt, "w:val=\"0\"") && !strstr(lt, "w:val=\"false\"")) cur_fmt |= NL_FORMAT_BOLD;
       } else if (in_rpr && tag_matches(lt + 1, pend, "w:i")) {
-        if (!strstr(lt, "w:val=\"0\"") && !strstr(lt, "w:val=\"false\"")) cur_fmt |= NL_FMT_ITALIC;
+        if (!strstr(lt, "w:val=\"0\"") && !strstr(lt, "w:val=\"false\"")) cur_fmt |= NL_FORMAT_ITALIC;
       } else if (in_rpr && tag_matches(lt + 1, pend, "w:u")) {
-        if (!strstr(lt, "w:val=\"none\"")) cur_fmt |= NL_FMT_UNDERLINE;
+        if (!strstr(lt, "w:val=\"none\"")) cur_fmt |= NL_FORMAT_UNDERLINE;
       } else if (tag_matches(lt + 1, pend, "w:t") && !(gt > lt && gt[-1] == '/')) {
         const char *tend = pend;
         const char *tscan = gt + 1;
@@ -742,9 +746,9 @@ static char *serialize_document_xml(const FakeSnapshot *snap) {
       sb_append(&sb, "<w:r>");
       if (fmt != 0) {
         sb_append(&sb, "<w:rPr>");
-        if (fmt & NL_FMT_BOLD) sb_append(&sb, "<w:b/>");
-        if (fmt & NL_FMT_ITALIC) sb_append(&sb, "<w:i/>");
-        if (fmt & NL_FMT_UNDERLINE) sb_append(&sb, "<w:u w:val=\"single\"/>");
+        if (fmt & NL_FORMAT_BOLD) sb_append(&sb, "<w:b/>");
+        if (fmt & NL_FORMAT_ITALIC) sb_append(&sb, "<w:i/>");
+        if (fmt & NL_FORMAT_UNDERLINE) sb_append(&sb, "<w:u w:val=\"single\"/>");
         sb_append(&sb, "</w:rPr>");
       }
       sb_append(&sb, "<w:t xml:space=\"preserve\">");
@@ -1452,7 +1456,7 @@ int32_t nl_doc_layout(uint64_t ctx_id, uint64_t doc_id, uint32_t width_milli_pt,
       while (pos < p->len) {
         uint32_t cp = 0;
         size_t clen = utf8_decode_one(p->text + pos, p->len - pos, &cp);
-        int32_t cadv = fake_carlito_char_advance_mpt(cp, (p->fmt[pos] & NL_FMT_BOLD) != 0);
+        int32_t cadv = fake_carlito_char_advance_mpt(cp, (p->fmt[pos] & NL_FORMAT_BOLD) != 0);
         if (pos > line_start && cur_w + cadv > content_w) {
           if (last_space_end > line_start) pos = last_space_end;
           break;
@@ -1495,7 +1499,7 @@ int32_t nl_doc_layout(uint64_t ctx_id, uint64_t doc_id, uint32_t width_milli_pt,
         while (cp_pos < rj) {
           uint32_t cp = 0;
           size_t clen = utf8_decode_one(p->text + cp_pos, rj - cp_pos, &cp);
-          int32_t cadv = fake_carlito_char_advance_mpt(cp, (fmt & NL_FMT_BOLD) != 0);
+          int32_t cadv = fake_carlito_char_advance_mpt(cp, (fmt & NL_FORMAT_BOLD) != 0);
           run_w += cadv;
           if (!first_adv) sb_append(&adv_sb, ",");
           first_adv = false;
@@ -1510,8 +1514,8 @@ int32_t nl_doc_layout(uint64_t ctx_id, uint64_t doc_id, uint32_t width_milli_pt,
         sb_append_json_str(&sb, p->text + ri, rj - ri);
         snprintf(num, sizeof(num),
                  ",\"byte_start\":%zu,\"font\":\"Carlito\",\"size\":11000,\"b\":%d,\"i\":%d,\"u\":%d,\"advances\":",
-                 ri, (fmt & NL_FMT_BOLD) ? 1 : 0, (fmt & NL_FMT_ITALIC) ? 1 : 0,
-                 (fmt & NL_FMT_UNDERLINE) ? 1 : 0);
+                 ri, (fmt & NL_FORMAT_BOLD) ? 1 : 0, (fmt & NL_FORMAT_ITALIC) ? 1 : 0,
+                 (fmt & NL_FORMAT_UNDERLINE) ? 1 : 0);
         sb_append(&sb, num);
         sb_append(&sb, adv_sb.data);
         sb_append(&sb, "}");

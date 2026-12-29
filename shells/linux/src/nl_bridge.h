@@ -15,13 +15,15 @@ GQuark nl_bridge_error_quark(void);
 typedef struct {
   uint64_t ctx;
   bool initialized;
+  bool thread_entered;
+  bool trapped;
 } NlBridge;
 
 bool nl_bridge_init(NlBridge *b, GError **error);
 void nl_bridge_shutdown(NlBridge *b);
 
-/* Checked bridge call helper: checks blood_last_trap_code() and nl_ctx_last_error(). */
-int32_t nl_check(NlBridge *b, int32_t status, const char *op, GError **error);
+/* Checked bridge call helper: wraps nightlife.h nl_check() and nl_ctx_last_error(). */
+int32_t nl_bridge_check(NlBridge *b, int32_t status, const char *op, GError **error);
 
 bool nl_bridge_doc_new(NlBridge *b, uint64_t *out_doc, GError **error);
 bool nl_bridge_doc_open_docx(NlBridge *b, const uint8_t *bytes, size_t len, uint64_t *out_doc, GError **error);

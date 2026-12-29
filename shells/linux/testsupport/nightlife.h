@@ -34,14 +34,19 @@ enum {
 };
 
 enum {
-  NL_FMT_BOLD = 1u << 0,
-  NL_FMT_ITALIC = 1u << 1,
-  NL_FMT_UNDERLINE = 1u << 2
+  NL_FORMAT_BOLD = 1u << 0,
+  NL_FORMAT_ITALIC = 1u << 1,
+  NL_FORMAT_UNDERLINE = 1u << 2
 };
 
 int32_t blood_last_trap_code(void);
 const char *blood_last_trap_msg(void);
-void blood_thread_enter(void);
+int32_t blood_thread_enter(void);
+void blood_thread_leave(void);
+
+static inline int32_t nl_check(int32_t status) {
+  return blood_last_trap_code() != 0 ? NL_E_TRAP : status;
+}
 
 uint32_t nl_abi_version(void);
 int32_t nl_ctx_new(uint32_t client_major, uint32_t client_minor, uint64_t *out_ctx);
