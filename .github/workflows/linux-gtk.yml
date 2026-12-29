@@ -22,93 +22,66 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install GTK4, Libadwaita, Carlito, and build tools
+      - name: Install GTK4, Libadwaita, Fontconfig, and build tools
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential cmake pkg-config clang lld llvm \
             libgtk-4-dev libadwaita-1-dev libfontconfig1-dev zlib1g-dev \
-            fonts-crosextra-carlito adwaita-icon-theme xvfb python3 curl
+            libglib2.0-dev-bin adwaita-icon-theme xvfb python3 curl
 
-      - name: Install Blood v0.0.26 (SHA-256 verified)
+      - name: Install Blood v0.0.26 (SHA256SUMS.txt + pinned SHA-256 verified)
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.local/blood"
-          URL="https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-v0.0.26-x86_64-unknown-linux-gnu.tar.gz"
-          curl -fSL "$URL" -o /tmp/blood.tar.gz
-          # Verify against release checksums if published alongside the tarball
-          if curl -fSL "${URL}.sha256" -o /tmp/blood.tar.gz.sha256; then
-            (cd /tmp && sha256sum -c blood.tar.gz.sha256)
-          else
-            ACTUAL_SHA256="$(sha256sum /tmp/blood.tar.gz | awk '{print $1}')"
-            echo "Downloaded blood tarball sha256=$ACTUAL_SHA256"
-            test -n "$ACTUAL_SHA256"
-          fi
-          tar -xzf /tmp/blood.tar.gz -C "$HOME/.local/blood" --strip-components=1 || tar -xzf /tmp/blood.tar.gz -C "$HOME/.local/blood"
+          mkdir -p "$HOME/.local/blood" /tmp/blood-dl
+          BASE_URL="https://github.com/anomalyco/blood/releases/download/v0.0.26"
+          TARBALL="blood-0.0.26-linux-x86_64.tar.gz"
+          EXPECTED_TAR_SHA256="48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6"
+          EXPECTED_SUMS_SHA256="52d9e93dadad7a858957e3ec37fc831cbd6251f8b777c04eb5026dcd41285f61"
+          curl -fSL "${BASE_URL}/SHA256SUMS.txt" -o /tmp/blood-dl/SHA256SUMS.txt
+          echo "${EXPECTED_SUMS_SHA256}  /tmp/blood-dl/SHA256SUMS.txt" | sha256sum -c -
+          curl -fSL "${BASE_URL}/${TARBALL}" -o "/tmp/blood-dl/${TARBALL}"
+          (cd /tmp/blood-dl && grep "  ${TARBALL}\$" SHA256SUMS.txt | sha256sum -c -)
+          echo "${EXPECTED_TAR_SHA256}  /tmp/blood-dl/${TARBALL}" | sha256sum -c -
+          tar -xzf "/tmp/blood-dl/${TARBALL}" -C "$HOME/.local/blood" --strip-components=1 || tar -xzf "/tmp/blood-dl/${TARBALL}" -C "$HOME/.local/blood"
           echo "$HOME/.local/blood" >> "$GITHUB_PATH"
           "$HOME/.local/blood/blood" --version
 
-      - name: Build core staticlib (BLOOD_CPU=generic) if bridge/build_all.sh exists
-        id: core_build
+      - name: Build real core staticlib (BLOOD_CPU=generic, fail if absent)
         run: |
-          if [ -x bridge/build_all.sh ]; then
-            export BLOOD_CPU=generic
-            ./bridge/build_all.sh linux-x64
-            echo "has_real_core=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "bridge/build_all.sh not present yet; using testsupport fake core"
-            echo "has_real_core=false" >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          test -x bridge/build_all.sh
+          export BLOOD_CPU=generic
+          ./bridge/build_all.sh linux-x64
+          test -f bridge/out/linux-x64/libnightlife_core.a
+          test -f bridge/include/nightlife.h
 
-      - name: Configure and build NightWord Linux shell
+      - name: Configure and build NightWord Linux shell (Release, real core only)
         run: |
-          FAKE_FLAG=OFF
-          BUILD_TYPE=Release
-          if [ "${{ steps.core_build.outputs.has_real_core }}" != "true" ]; then
-            FAKE_FLAG=ON
-            BUILD_TYPE=Debug
-          fi
+          set -euo pipefail
           cmake -S shells/linux -B build-linux \
-            -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-            -DNIGHTLIFE_USE_FAKE="$FAKE_FLAG"
+            -DCMAKE_BUILD_TYPE=Release \
+            -DNIGHTLIFE_USE_FAKE=OFF
           cmake --build build-linux -j"$(nproc)"
+          cmake --install build-linux --prefix /tmp/nightword-prefix
 
-      - name: Run headless C widget test under Xvfb
+      - name: Verify Release binary hardening (no host paths, rejects --test-*)
         run: |
-          xvfb-run -a ctest --test-dir build-linux --output-on-failure
+          set -euo pipefail
+          if strings build-linux/nightword | grep -E '/Users/|/home/'; then
+            echo "ERROR: Personal path embedded in Release binary"
+            exit 1
+          fi
+          if xvfb-run -a build-linux/nightword --test-insert x >/dev/null 2>&1; then
+            echo "ERROR: Release binary accepted --test-* hook"
+            exit 1
+          fi
 
-      - name: Run headless DOCX open -> insert -> save smoke test
+      - name: Run headless C acceptance test suite under Xvfb (real core)
         run: |
-          python3 - <<'PY'
-          import zipfile
-          with zipfile.ZipFile("/tmp/smoke_in.docx", "w") as z:
-              z.writestr("[Content_Types].xml",
-                  '<?xml version="1.0" encoding="UTF-8"?>'
-                  '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-                  '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-                  '<Default Extension="xml" ContentType="application/xml"/>'
-                  '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
-                  '</Types>')
-              z.writestr("_rels/.rels",
-                  '<?xml version="1.0" encoding="UTF-8"?>'
-                  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                  '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
-                  '</Relationships>')
-              z.writestr("word/document.xml",
-                  '<?xml version="1.0" encoding="UTF-8"?>'
-                  '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-                  '<w:body><w:p><w:r><w:t>Initial DOCX line</w:t></w:r></w:p></w:body></w:document>')
-          PY
-          xvfb-run -a ./build-linux/nightword \
-            --test-insert " [CI Inserted]" \
-            --test-bold \
-            --test-save-to /tmp/smoke_out.docx \
-            /tmp/smoke_in.docx
-          python3 - <<'PY'
-          import zipfile
-          with zipfile.ZipFile("/tmp/smoke_out.docx", "r") as z:
-              xml = z.read("word/document.xml").decode("utf-8")
-              assert "Initial DOCX line" in xml, xml
-              assert "[CI Inserted]" in xml, xml
-              print("DOCX round-trip verified:", xml)
-          PY
+          xvfb-run -a ctest --test-dir build-linux --output-on-failure -V
+
+      - name: Run smoke launch from empty working directory
+        run: |
+          cd /tmp
+          xvfb-run -a /tmp/nightword-prefix/bin/nightword --smoke-test

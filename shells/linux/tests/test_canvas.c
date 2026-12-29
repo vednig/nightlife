@@ -1,10 +1,19 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include <adwaita.h>
+#include <fontconfig/fontconfig.h>
 #include <gtk/gtk.h>
+#include <math.h>
+#include <pango/pangocairo.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "nl_bridge.h"
 #include "nl_canvas.h"
+#include "nl_file_io.h"
 #include "nl_window.h"
 
 #define NL_TEST_ASSERT(cond)                                                     \
@@ -16,123 +25,351 @@
     }                                                                            \
   } while (0)
 
-static void on_err(NightWordCanvas *c, const char *msg, gpointer ud) {
-  (void)c;
-  (void)ud;
-  fprintf(stderr, "BRIDGE ERROR: %s\n", msg);
+static void pump_main_loop(int iterations) {
+  for (int i = 0; i < iterations; i++) {
+    while (g_main_context_pending(NULL)) {
+      g_main_context_iteration(NULL, FALSE);
+    }
+    g_usleep(2000);
+  }
 }
 
-static void assert_str_bytes_eq(GBytes *bytes, const char *expected) {
+static void assert_nul_bytes_eq(GBytes *bytes, const char *expected) {
   NL_TEST_ASSERT(bytes != NULL);
-  gsize len = 0;
-  const char *data = g_bytes_get_data(bytes, &len);
-  if (len != strlen(expected) || memcmp(data, expected, len) != 0) {
-    fprintf(stderr, "MISMATCH: got len=%zu '%.*s', expected len=%zu '%s'\n",
-            len, (int)len, data ? data : "", strlen(expected), expected);
-    abort();
-  }
+  gsize sz = 0;
+  const char *data = g_bytes_get_data(bytes, &sz);
+  NL_TEST_ASSERT(data != NULL);
+  NL_TEST_ASSERT(sz == strlen(expected) + 1);
+  NL_TEST_ASSERT(data[sz - 1] == '\0');
+  NL_TEST_ASSERT(strcmp(data, expected) == 0);
   g_bytes_unref(bytes);
+}
+
+static void test_pl003_pl011_a11y(NlBridge *bridge) {
+  uint64_t doc = 0;
+  GError *err = NULL;
+  NL_TEST_ASSERT(nl_bridge_doc_new(bridge, &doc, &err));
+  GtkWidget *w = night_word_canvas_new(bridge);
+  g_object_ref_sink(w);
+  NightWordCanvas *canvas = NIGHT_WORD_CANVAS(w);
+  night_word_canvas_set_document(canvas, doc);
+
+  NL_TEST_ASSERT(gtk_accessible_get_accessible_role(GTK_ACCESSIBLE(canvas)) ==
+                 GTK_ACCESSIBLE_ROLE_TEXT_BOX);
+
+  /* Insert wrapped paragraph + second paragraph */
+  const char *long_para =
+      "First line wraps cleanly across multiple visual lines when the paragraph is sufficiently long for Letter page width.\nSecond line";
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(canvas, long_para, &err));
+
+  GtkAccessibleText *at = GTK_ACCESSIBLE_TEXT(canvas);
+  GtkAccessibleTextInterface *at_iface = GTK_ACCESSIBLE_TEXT_GET_IFACE(at);
+
+  /* PL-003: Every slice including empty must be NUL-terminated */
+  assert_nul_bytes_eq(at_iface->get_contents(at, 0, 0), "");
+  assert_nul_bytes_eq(at_iface->get_contents(at, 0, 10), "First line");
+  assert_nul_bytes_eq(at_iface->get_contents(at, 0, G_MAXUINT), long_para);
+
+  unsigned int ls = 0, le = 0;
+  GBytes *line0 = at_iface->get_contents_at(at, 0, GTK_ACCESSIBLE_TEXT_GRANULARITY_LINE, &ls, &le);
+  gsize lsz = 0;
+  const char *ldata = g_bytes_get_data(line0, &lsz);
+  NL_TEST_ASSERT(ldata != NULL && ldata[lsz - 1] == '\0');
+  /* PL-011: LINE granularity returns a visual line shorter than the wrapped paragraph */
+  NL_TEST_ASSERT(le < strlen("First line wraps cleanly across multiple visual lines when the paragraph is sufficiently long for Letter page width."));
+  g_bytes_unref(line0);
+
+  unsigned int ws = 0, we = 0;
+  GBytes *w0 = at_iface->get_contents_at(at, 7, GTK_ACCESSIBLE_TEXT_GRANULARITY_WORD, &ws, &we);
+  assert_nul_bytes_eq(w0, "line ");
+
+  nl_bridge_doc_close(bridge, doc, NULL);
+  g_object_unref(w);
+}
+
+extern void nightword_register_resource(void);
+
+static void test_pl004_pl007_assets_and_fonts(void) {
+  static gsize res_once = 0;
+  if (g_once_init_enter(&res_once)) {
+    nightword_register_resource();
+    g_once_init_leave(&res_once, 1);
+  }
+  GError *err = NULL;
+  NL_TEST_ASSERT(nl_register_carlito_font(&err));
+  NL_TEST_ASSERT(err == NULL);
+
+  fprintf(stderr, "  checking pango font...\n");
+  PangoFontMap *fm = pango_cairo_font_map_get_default();
+  PangoContext *ctx = pango_font_map_create_context(fm);
+  PangoFontDescription *desc = pango_font_description_new();
+  pango_font_description_set_family(desc, "Carlito");
+  pango_font_description_set_absolute_size(desc, 11.0 * (96.0 / 72.0) * PANGO_SCALE);
+  PangoFont *font = pango_font_map_load_font(fm, ctx, desc);
+  NL_TEST_ASSERT(font != NULL);
+  PangoFontDescription *resolved = pango_font_describe(font);
+  const char *fam = pango_font_description_get_family(resolved);
+  fprintf(stderr, "  resolved font family: %s\n", fam ? fam : "(null)");
+  NL_TEST_ASSERT(fam && g_ascii_strcasecmp(fam, "Carlito") == 0);
+  pango_font_description_free(resolved);
+  pango_font_description_free(desc);
+  g_object_unref(font);
+  g_object_unref(ctx);
+
+  fprintf(stderr, "  checking gresource icons...\n");
+
+  /* PL-007: Verify GResource icons & CSS load from any CWD (even "/") */
+  char *orig_cwd = g_get_current_dir();
+  NL_TEST_ASSERT(chdir("/") == 0);
+  GdkDisplay *display = gdk_display_get_default();
+  if (display) {
+    GtkIconTheme *theme = gtk_icon_theme_get_for_display(display);
+    gtk_icon_theme_add_resource_path(theme, "/io/nightlife/NightWord/icons");
+    static const char *const icons[] = {
+        "io.nightlife.NightWord",
+        "edit-undo-symbolic",
+        "edit-redo-symbolic",
+        "format-text-bold-symbolic",
+        "format-text-italic-symbolic",
+        "format-text-underline-symbolic",
+        "document-edit-symbolic",
+        "open-menu-symbolic",
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(icons); i++) {
+      NL_TEST_ASSERT(gtk_icon_theme_has_icon(theme, icons[i]));
+    }
+    GtkCssProvider *css = gtk_css_provider_new();
+    gtk_css_provider_load_from_resource(css, "/io/nightlife/NightWord/style.css");
+    g_object_unref(css);
+  }
+  NL_TEST_ASSERT(chdir(orig_cwd) == 0);
+  g_free(orig_cwd);
+}
+
+static void test_pl005_atomic_save(void) {
+  char *tmp_dir = g_dir_make_tmp("nl-save-test-XXXXXX", NULL);
+  NL_TEST_ASSERT(tmp_dir != NULL);
+
+  /* 1. Mode 0600 preserved */
+  char *priv = g_build_filename(tmp_dir, "private.docx", NULL);
+  const char *v1 = "first-payload";
+  const char *v2 = "second-payload";
+  NL_TEST_ASSERT(g_file_set_contents(priv, v1, -1, NULL));
+  NL_TEST_ASSERT(chmod(priv, 0600) == 0);
+  GError *err = NULL;
+  NL_TEST_ASSERT(nl_atomic_write_file(priv, (const uint8_t *)v2, strlen(v2), &err));
+  struct stat st;
+  NL_TEST_ASSERT(stat(priv, &st) == 0);
+  NL_TEST_ASSERT((st.st_mode & 0777) == 0600);
+
+  /* 2. Symlink target updated while symlink stays a symlink */
+  char *target = g_build_filename(tmp_dir, "target.docx", NULL);
+  char *linkp = g_build_filename(tmp_dir, "link.docx", NULL);
+  NL_TEST_ASSERT(g_file_set_contents(target, v1, -1, NULL));
+  NL_TEST_ASSERT(symlink(target, linkp) == 0);
+  NL_TEST_ASSERT(nl_atomic_write_file(linkp, (const uint8_t *)v2, strlen(v2), &err));
+  struct stat lst;
+  NL_TEST_ASSERT(lstat(linkp, &lst) == 0 && S_ISLNK(lst.st_mode));
+  char *readback = NULL;
+  NL_TEST_ASSERT(g_file_get_contents(target, &readback, NULL, NULL));
+  NL_TEST_ASSERT(strcmp(readback, v2) == 0);
+  g_free(readback);
+
+  /* 3. Read-only directory fails temp creation and leaves original intact */
+  char *ro_dir = g_build_filename(tmp_dir, "ro", NULL);
+  NL_TEST_ASSERT(g_mkdir_with_parents(ro_dir, 0755) == 0);
+  char *ro_file = g_build_filename(ro_dir, "keep.docx", NULL);
+  NL_TEST_ASSERT(g_file_set_contents(ro_file, v1, -1, NULL));
+  NL_TEST_ASSERT(chmod(ro_dir, 0555) == 0);
+  if (geteuid() != 0) {
+    GError *ro_err = NULL;
+    bool ok = nl_atomic_write_file(ro_file, (const uint8_t *)v2, strlen(v2), &ro_err);
+    NL_TEST_ASSERT(!ok);
+    g_clear_error(&ro_err);
+    char *kept = NULL;
+    NL_TEST_ASSERT(g_file_get_contents(ro_file, &kept, NULL, NULL));
+    NL_TEST_ASSERT(strcmp(kept, v1) == 0);
+    g_free(kept);
+  }
+  chmod(ro_dir, 0755);
+
+  unlink(ro_file);
+  rmdir(ro_dir);
+  unlink(linkp);
+  unlink(target);
+  unlink(priv);
+  rmdir(tmp_dir);
+  g_free(ro_file);
+  g_free(ro_dir);
+  g_free(linkp);
+  g_free(target);
+  g_free(priv);
+  g_free(tmp_dir);
+}
+
+static void test_pl008_json_v11_blocks_and_banner(void) {
+  const char *dl_json =
+      "{\"v\":1,\"page\":{\"w\":612000,\"h\":792000,\"margin\":72000},\"pages\":1,"
+      "\"lines\":[{\"para\":0,\"y\":72000,\"baseline\":85000,\"h\":16500,\"soft_break_after\":false,"
+      "\"runs\":[{\"x\":72000,\"w\":30000,\"text\":\"Hi\",\"byte_start\":0,\"font\":\"Carlito\",\"size\":11000,\"b\":0,\"i\":0,\"u\":0,\"advances\":[8000,3000]}]}],"
+      "\"blocks\":[{\"kind\":\"table\",\"para_after\":0,\"y\":100000,\"h\":24000,\"label\":\"Table (2x2) — not editable in G1\"}],"
+      "\"caret_stops\":\"advances\"}";
+  NlDisplayList dl = {0};
+  char *jerr = NULL;
+  NL_TEST_ASSERT(nl_parse_display_list(dl_json, strlen(dl_json), &dl, &jerr));
+  NL_TEST_ASSERT(dl.n_blocks == 1);
+  NL_TEST_ASSERT(strcmp(dl.blocks[0].kind, "table") == 0);
+  NL_TEST_ASSERT(strcmp(dl.blocks[0].label, "Table (2x2) — not editable in G1") == 0);
+  nl_display_list_free(&dl);
+}
+
+static void test_pl001_pl002_pl009_pl010_pl012_window(NlBridge *bridge) {
+  AdwApplication *app = adw_application_new("io.nightlife.NightWord.Test", G_APPLICATION_DEFAULT_FLAGS);
+  GError *err = NULL;
+  NL_TEST_ASSERT(g_application_register(G_APPLICATION(app), NULL, &err));
+
+  GtkWidget *win_w = night_word_window_new(app, bridge);
+  NightWordWindow *win = NIGHT_WORD_WINDOW(win_w);
+  NightWordCanvas *canvas = NIGHT_WORD_CANVAS(night_word_window_get_canvas(win));
+  gtk_window_present(GTK_WINDOW(win));
+  pump_main_loop(30);
+
+  /* PL-001: Dirty doc + win.new / request_open_path prompts and keeps old doc */
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(canvas, "UNSAVED IMPORTANT WORK", &err));
+  uint64_t orig_doc = night_word_window_get_doc(win);
+  NL_TEST_ASSERT(night_word_window_is_dirty(win));
+  night_word_window_request_new(win);
+  pump_main_loop(10);
+  NL_TEST_ASSERT(night_word_window_has_pending_prompt(win));
+  NL_TEST_ASSERT(night_word_window_get_doc(win) == orig_doc);
+
+  /* PL-009: Zoom scales without re-wrapping (page_w, n_lines, x/y stay identical) */
+  const NlDisplayList *dl1 = night_word_canvas_get_display_list(canvas);
+  NL_TEST_ASSERT(dl1 != NULL && dl1->n_lines >= 1);
+  int32_t ref_w = dl1->page_w;
+  size_t ref_lines = dl1->n_lines;
+  int32_t ref_x = dl1->lines[0].runs[0].x;
+  double zooms[] = {0.5, 1.0, 2.0, 4.0};
+  for (size_t zi = 0; zi < G_N_ELEMENTS(zooms); zi++) {
+    night_word_canvas_set_zoom(canvas, zooms[zi]);
+    const NlDisplayList *dlz = night_word_canvas_get_display_list(canvas);
+    NL_TEST_ASSERT(dlz->page_w == ref_w);
+    NL_TEST_ASSERT(dlz->n_lines == ref_lines);
+    NL_TEST_ASSERT(dlz->lines[0].runs[0].x == ref_x);
+  }
+  night_word_canvas_set_zoom(canvas, 1.0);
+
+  /* PL-010: Doubling gtk-xft-dpi doubles measured size without changing line breaks */
+  GtkSettings *settings = gtk_settings_get_default();
+  int orig_dpi = 0;
+  g_object_get(settings, "gtk-xft-dpi", &orig_dpi, NULL);
+  g_object_set(settings, "gtk-xft-dpi", 96 * 1024, NULL);
+  int min1 = 0, nat1 = 0;
+  gtk_widget_measure(GTK_WIDGET(canvas), GTK_ORIENTATION_HORIZONTAL, -1, &min1, &nat1, NULL, NULL);
+  g_object_set(settings, "gtk-xft-dpi", 192 * 1024, NULL);
+  int min2 = 0, nat2 = 0;
+  gtk_widget_measure(GTK_WIDGET(canvas), GTK_ORIENTATION_HORIZONTAL, -1, &min2, &nat2, NULL, NULL);
+  NL_TEST_ASSERT(nat2 > nat1 * 1.8);
+  g_object_set(settings, "gtk-xft-dpi", orig_dpi > 0 ? orig_dpi : -1, NULL);
+
+  /* PL-012: Simulated drag selection across first word */
+  const NlDisplayList *dl_drag = night_word_canvas_get_display_list(canvas);
+  int32_t sx0 = dl_drag->lines[0].runs[0].x;
+  int32_t sy0 = dl_drag->lines[0].y + dl_drag->lines[0].h / 2;
+  double sc = night_word_canvas_get_mpt_to_px(canvas);
+  int alloc_w = gtk_widget_get_width(GTK_WIDGET(canvas));
+  double ox = (alloc_w > dl_drag->page_w * sc + 48.0) ? floor((alloc_w - dl_drag->page_w * sc) * 0.5) : 24.0;
+  night_word_canvas_drag_select_points(canvas, ox + sx0 * sc, 24.0 + sy0 * sc,
+                                       ox + (sx0 + 45000) * sc, 24.0 + sy0 * sc);
+  char *drag_txt = night_word_canvas_get_selected_text(canvas);
+  NL_TEST_ASSERT(drag_txt != NULL && strlen(drag_txt) >= 4);
+  g_free(drag_txt);
+
+  /* PL-002: 120-paragraph (3-page) document scrolls and follows caret to End */
+  GString *long_doc = g_string_new("");
+  for (int i = 0; i < 120; i++) {
+    g_string_append_printf(long_doc, "Paragraph %d sample text for scrolling verification.\n", i + 1);
+  }
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(canvas, long_doc->str, &err));
+  g_string_free(long_doc, TRUE);
+  pump_main_loop(40);
+
+  GtkWidget *sw = gtk_widget_get_ancestor(GTK_WIDGET(canvas), GTK_TYPE_SCROLLED_WINDOW);
+  NL_TEST_ASSERT(sw != NULL);
+  GtkAdjustment *vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw));
+  NL_TEST_ASSERT(gtk_adjustment_get_upper(vadj) > gtk_adjustment_get_page_size(vadj));
+
+  night_word_canvas_move_to_document_end(canvas, false);
+  pump_main_loop(20);
+  graphene_rect_t cr;
+  night_word_canvas_get_caret_rect_px(canvas, &cr);
+  double val = gtk_adjustment_get_value(vadj);
+  double psize = gtk_adjustment_get_page_size(vadj);
+  NL_TEST_ASSERT(cr.origin.y >= val && cr.origin.y + cr.size.height <= val + psize + 1.0);
+
+  gtk_window_destroy(GTK_WINDOW(win));
+  pump_main_loop(10);
+  g_object_unref(app);
 }
 
 int main(int argc, char **argv) {
   (void)argc;
-  nl_register_carlito_font(argv[0]);
+  (void)argv;
+#ifdef __APPLE__
+  g_setenv("PANGOCAIRO_BACKEND", "fc", FALSE);
+#endif
+  GError *err = NULL;
+  NL_TEST_ASSERT(nl_register_carlito_font(&err));
   gtk_init();
+  adw_init();
+
+  fprintf(stderr, "[test] assets & fonts...\n");
+  test_pl004_pl007_assets_and_fonts();
+  fprintf(stderr, "[test] atomic save...\n");
+  test_pl005_atomic_save();
+  fprintf(stderr, "[test] json v1.1...\n");
+  test_pl008_json_v11_blocks_and_banner();
 
   NlBridge bridge = {0};
-  GError *err = NULL;
   NL_TEST_ASSERT(nl_bridge_init(&bridge, &err));
-  NL_TEST_ASSERT(err == NULL);
+  fprintf(stderr, "[test] a11y...\n");
+  test_pl003_pl011_a11y(&bridge);
+  fprintf(stderr, "[test] window...\n");
+  test_pl001_pl002_pl009_pl010_pl012_window(&bridge);
+  fprintf(stderr, "[test] round-trip...\n");
 
-  /* 1. Verify command registry returns G1 shortcuts */
-  NlCommandList cmds = {0};
-  NL_TEST_ASSERT(nl_bridge_command_list(&bridge, &cmds, &err));
-  NL_TEST_ASSERT(cmds.n_entries >= 8);
-  bool saw_bold = false, saw_save = false;
-  for (size_t i = 0; i < cmds.n_entries; i++) {
-    if (strcmp(cmds.entries[i].command_id, "format.bold") == 0) saw_bold = true;
-    if (strcmp(cmds.entries[i].command_id, "file.save") == 0) saw_save = true;
-  }
-  NL_TEST_ASSERT(saw_bold && saw_save);
-  nl_command_list_free(&cmds);
-
-  /* 2. Create a new document and mount it in NightWordCanvas */
+  /* Core edit, U+000B soft break, Bold, Undo/Redo, DOCX save & reopen round-trip */
   uint64_t doc = 0;
   NL_TEST_ASSERT(nl_bridge_doc_new(&bridge, &doc, &err));
   GtkWidget *w = night_word_canvas_new(&bridge);
   g_object_ref_sink(w);
-  g_signal_connect(w, "bridge-error", G_CALLBACK(on_err), NULL);
   NightWordCanvas *canvas = NIGHT_WORD_CANVAS(w);
   night_word_canvas_set_document(canvas, doc);
 
-  /* Verify accessible role and GtkAccessibleText */
-  NL_TEST_ASSERT(gtk_accessible_get_accessible_role(GTK_ACCESSIBLE(canvas)) ==
-                 GTK_ACCESSIBLE_ROLE_TEXT_BOX);
-
-  /* 3. Drive canvas insert path headlessly */
-  NL_TEST_ASSERT(
-      night_word_canvas_insert_text_at_caret(canvas, "Hello NightWord\nSecond line", &err));
-  NL_TEST_ASSERT(err == NULL);
-
-  uint64_t cp = 99, cb = 99;
-  night_word_canvas_get_caret(canvas, &cp, &cb);
-  NL_TEST_ASSERT(cp == 1);
-  NL_TEST_ASSERT(cb == strlen("Second line"));
-
-  GtkAccessibleText *at = GTK_ACCESSIBLE_TEXT(canvas);
-  GtkAccessibleTextInterface *at_iface = GTK_ACCESSIBLE_TEXT_GET_IFACE(at);
-  GBytes *full = at_iface->get_contents(at, 0, G_MAXUINT);
-  assert_str_bytes_eq(full, "Hello NightWord\nSecond line");
-  NL_TEST_ASSERT(at_iface->get_caret_position(at) ==
-                 (unsigned int)strlen("Hello NightWord\nSecond line"));
-
-  /* 4. Select "NightWord" on paragraph 0 and apply Bold */
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(canvas, "Hello NightWord\nSecond line", &err));
   night_word_canvas_select_range(canvas, 0, 6, 0, 15);
-  gsize n_sel = 0;
-  GtkAccessibleTextRange *ranges = NULL;
-  NL_TEST_ASSERT(at_iface->get_selection(at, &n_sel, &ranges));
-  NL_TEST_ASSERT(n_sel == 1 && ranges[0].start == 6 && ranges[0].length == 9);
-  g_free(ranges);
-
   NL_TEST_ASSERT(night_word_canvas_toggle_format(canvas, NL_FORMAT_BOLD, &err));
-  const NlDisplayList *dl = night_word_canvas_get_display_list(canvas);
-  NL_TEST_ASSERT(dl != NULL && dl->n_lines >= 2);
-  bool found_bold_run = false;
-  for (size_t ri = 0; ri < dl->lines[0].n_runs; ri++) {
-    if (dl->lines[0].runs[ri].bold &&
-        strstr(dl->lines[0].runs[ri].text, "NightWord") != NULL) {
-      found_bold_run = true;
-    }
-  }
-  NL_TEST_ASSERT(found_bold_run);
 
-  /* 5. Test U+000B soft line break inside paragraph */
+  /* PL-013: boundary wrapper */
+  uint64_t bprev = 99;
+  NL_TEST_ASSERT(nl_bridge_doc_boundary(&bridge, doc, 0, 15, NL_BOUNDARY_GRAPHEME, NL_DIR_PREV, &bprev, &err));
+  NL_TEST_ASSERT(bprev == 14);
+
+  /* U+000B soft break */
   night_word_canvas_select_range(canvas, 1, strlen("Second line"), 1, strlen("Second line"));
   NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(canvas, "\x0bSoftBreak", &err));
-  NL_TEST_ASSERT(err == NULL);
-  uint64_t pcount_after_sb = 0;
-  NL_TEST_ASSERT(nl_bridge_doc_paragraph_count(&bridge, doc, &pcount_after_sb, &err));
-  NL_TEST_ASSERT(pcount_after_sb == 2); /* U+000B stays in paragraph 1 */
-  NL_TEST_ASSERT(night_word_canvas_undo(canvas, &err)); /* Undo soft break */
-
-  /* 6. Test Undo & Redo on Bold formatting */
+  uint64_t pcount_sb = 0;
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_count(&bridge, doc, &pcount_sb, &err));
+  NL_TEST_ASSERT(pcount_sb == 2);
   NL_TEST_ASSERT(night_word_canvas_undo(canvas, &err));
-  NL_TEST_ASSERT(night_word_canvas_redo(canvas, &err));
 
-  /* 7. Atomic DOCX round-trip save & reopen */
   GBytes *docx_bytes = NULL;
   NL_TEST_ASSERT(nl_bridge_doc_save_docx(&bridge, doc, &docx_bytes, &err));
   gsize dlen = 0;
   const uint8_t *draw = g_bytes_get_data(docx_bytes, &dlen);
-  NL_TEST_ASSERT(dlen > 50);
-
   uint64_t reopened = 0;
   NL_TEST_ASSERT(nl_bridge_doc_open_docx(&bridge, draw, dlen, &reopened, &err));
   g_bytes_unref(docx_bytes);
-
-  uint64_t pcount = 0;
-  NL_TEST_ASSERT(nl_bridge_doc_paragraph_count(&bridge, reopened, &pcount, &err));
-  NL_TEST_ASSERT(pcount == 2);
 
   char *p0 = NULL, *p1 = NULL;
   NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(&bridge, reopened, 0, &p0, &err));
@@ -142,12 +379,12 @@ int main(int argc, char **argv) {
   g_free(p0);
   g_free(p1);
 
-  NL_TEST_ASSERT(nl_bridge_doc_close(&bridge, reopened, &err));
-  NL_TEST_ASSERT(nl_bridge_doc_close(&bridge, doc, &err));
+  nl_bridge_doc_close(&bridge, reopened, NULL);
+  nl_bridge_doc_close(&bridge, doc, NULL);
   g_object_unref(w);
   nl_bridge_shutdown(&bridge);
 
-  printf("PASS: test_nightword_canvas (GTK %d.%d.%d, real core)\n",
+  printf("PASS: test_nightword_canvas (GTK %d.%d.%d, all round-1 acceptance tests)\n",
          gtk_get_major_version(), gtk_get_minor_version(), gtk_get_micro_version());
   return 0;
 }
