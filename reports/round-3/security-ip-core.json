@@ -1,0 +1,109 @@
+{
+  "critic": "security-ip",
+  "round": 3,
+  "target": "t3/docx-core-bridge-slice@652d4a5",
+  "score": 72,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "SEC-21",
+      "severity": "major",
+      "area": "memory amplification on edit of a very long paragraph (new)",
+      "evidence": "core/model/document.blood:411 (formatted), core/model/document.blood:374 (removed), core/model/document.blood:343 (inserted, then split), core/model/document.blood:201 (the 3 MiB check runs only after the copy) and core/model/document.blood:327 (the early check covers only insertions without a line break); command: /usr/bin/time -l ./limits fat1.docx paste:1:1",
+      "expected": "A keystroke on a hostile document stays under 512 MB. An edit that will be refused is refused before the paragraph is copied.",
+      "actual": "A 34,761-byte file opens at 363 MB. Backspace, Bold on one letter and deleting a selection each reach 701 MB. Enter reaches 1,070-1,133 MiB (1.14-1.19 billion bytes max RSS). Every one then returns NL_E_UNSUPPORTED, so each key press pays the same again. Typing a plain letter is refused early and stays at 363 MB. On a phone, a peak of this size from one key press risks the app being killed with unsaved edits (not run on a device).",
+      "repro": "Setup, in a checkout of 652d4a5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits (call it LIMITS). PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG, SETTINGS). R='<w:r><w:rPr><w:rStyle w:val=\"'+'s'*100000+'\"/></w:rPr>'+'<w:sym/>'*10+'<w:t>abcd</w:t></w:r>'; fat1.docx = PKG('<w:p>'+R*245+'</w:p>'). Run ./limits fat1.docx bold ; delete:0:1 ; paste:1:1 (one run each). The same with 245 one-run paragraphs and a delete of the whole document peaks at 702 MB.",
+      "required_fix": "Refuse before copying: in insert_text (with or without line breaks), delete_text and set_format, compare the paragraph's known weight (stored in Paragraph.weight) with limits.paragraph first, and allow only the operations that can bring it under the limit. Make the split path work without three copies.",
+      "acceptance_test": "A limits.py case on this file runs bold, backspace, Enter and select-all delete, each under 512 MB."
+    },
+    {
+      "id": "SEC-22",
+      "severity": "major",
+      "area": "parser hardening / memory not charged to the budget while reading (new variant of SEC-02)",
+      "evidence": "core/codecs/docx/scope.blood:97 (scope memory is only added up in Scopes.held) and core/codecs/docx/read.blood:206 (charged once, in finish, after every paragraph has been read); command: /usr/bin/time -l ./limits scopes32.docx",
+      "expected": "Open of any input up to 10 MB stays under 512 MB, whether the file is accepted or refused.",
+      "actual": "An 8,372,078-byte file is refused with 'This document is too large to open safely.' only after a peak of 588-593 MiB (607-622 million bytes max RSS; wall 2.6-3.4 s, CPU 1.5-1.6 s). limits.py has no case with many distinct declarations.",
+      "repro": "Setup, in a checkout of 652d4a5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits (call it LIMITS). PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG, SETTINGS). body=''.join('<w:p><w:hyperlink'+''.join(f' xmlns:p{k}=\"{i}\"' for k in range(32))+'></w:hyperlink></w:p>' for i in range(110000)); scopes32.docx = PKG(body). Run /usr/bin/time -l ./limits scopes32.docx.",
+      "required_fix": "Charge each new scope to the reader's room when Scopes.below creates it, including the key held in `known` and the per-name allocations, and stop as soon as the room is used up.",
+      "acceptance_test": "This file is refused under 450 MB max RSS; add it to hostile.py."
+    },
+    {
+      "id": "SEC-23",
+      "severity": "major",
+      "area": "honest refusal / ordinary deletion refused with a false reason (new, from the SEC-16 fix)",
+      "evidence": "core/model/document.blood:396 (the merged paragraph keeps every anchor of the range and is then held to limits.paragraph, core/model/weight.blood:25) and core/bridge/ops.blood:13 ('The document would become too large. Nothing was changed.'); command: ./limits real5000.docx delete:0:854999",
+      "expected": "Select All then Delete, or deleting a large selection, works on any document that opens and can be edited. A refusal states the true reason.",
+      "actual": "A 24,157-byte document of 5,000 ordinary paragraphs (855 KB of text, two misspelled words each, so four w:proofErr marks) opens at 31 MB, and Select All + Delete returns NL_E_UNSUPPORTED with 'The document would become too large. Nothing was changed.' The deletion would make it far smaller. 1,800 one-line paragraphs with a picture each (1.5 KB of alt text) are refused the same way; The same file with 3,000 paragraphs still works. No data is lost, but the message is false and the user has no way to do what they asked except in smaller pieces.",
+      "repro": "Setup, in a checkout of 652d4a5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits (call it LIMITS). PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG, SETTINGS). sp='<w:proofErr w:type=\"spellStart\"/><w:r w:rsidR=\"00A1B2C3\"><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\"/></w:rPr><w:t>wrod</w:t></w:r><w:proofErr w:type=\"spellEnd\"/>'; t='<w:r><w:t xml:space=\"preserve\"> and some ordinary sentence text that fills the line. </w:t></w:r>'; p='<w:p w:rsidR=\"00A1B2C3\"><w:pPr><w:pStyle w:val=\"Normal\"/></w:pPr>'+t+sp+t+sp+t+'</w:p>'; real5000.docx = PKG(p*5000). Run ./limits real5000.docx delete:0:854999.",
+      "required_fix": "Do not hold the result of a deletion to the per-paragraph edit limit (the document budget already bounds it), or do not count anchors against it, or drop marks that are meaningless after their text is gone (proofErr). Keep the result editable. Where a refusal remains, say what it is about (a paragraph too long), not that the document would grow.",
+      "acceptance_test": "Select All + Delete succeeds on both documents, the result saves, reopens and accepts typing."
+    },
+    {
+      "id": "SEC-24",
+      "severity": "minor",
+      "area": "contract accuracy / very long paragraphs cannot be split",
+      "evidence": "docs/BRIDGE.md:256 and bridge/include/nightlife.h:24 ('opens and can be split') against core/model/document.blood:201 (both halves of a split must be 3 MiB or less); command: ./limits p7m.docx paste:1:2000000",
+      "expected": "A paragraph over 3 MiB can be split, as the contract says.",
+      "actual": "A split is accepted only when both halves end up at 3 MiB or less. A paragraph of 7,000,000 characters can never be split, and a 4,000,000-character one only near the middle. Enter returns 'The document would become too large. Nothing was changed.' Deleting enough in one go still works.",
+      "repro": "Setup, in a checkout of 652d4a5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits (call it LIMITS). PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG, SETTINGS). p7m.docx = PKG('<w:p><w:r><w:t>'+'a'*7000000+'</w:t></w:r></w:p>'). Run ./limits p7m.docx paste:1:2000000 (also 1:1000 and 1:3000000).",
+      "required_fix": "Let a split through whenever it makes the longest paragraph shorter, or change both contract texts and the message.",
+      "acceptance_test": "A 7,000,000-character paragraph is split repeatedly until every part is editable, or the contract states the real rule."
+    },
+    {
+      "id": "SEC-25",
+      "severity": "minor",
+      "area": "responsiveness / keystroke over 50 ms on long hostile paragraphs",
+      "evidence": "bridge/tests/limits.py:17 (the gate allows 100 ms, not 50) and core/layout/lines.blood (the whole paragraph is broken again); command: ./limits k_spaces.docx keys:100",
+      "expected": "A keystroke, with layout of one screen, or a caret movement takes 50 ms or less.",
+      "actual": "Apple M4, slowest of 30-100 keystrokes plus layout_range: 3,100,000 spaces in one paragraph 82-96 ms; 1,560,000 combining marks 75-79 ms; 440,000 emoji+ZWJ pairs 52-54 ms. In a 16.5 MB CJK paragraph, which is read-only but where the caret still moves, nl_doc_boundary takes 93 ms (grapheme), 175 ms (word) and 250-256 ms (word start). No hang; slower hardware will be worse.",
+      "repro": "Setup, in a checkout of 652d4a5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits (call it LIMITS). PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG, SETTINGS). k_spaces.docx = PKG('<w:p><w:r><w:t xml:space=\"preserve\">'+' '*3100000+'</w:t></w:r></w:p>'); likewise 'a'+'\\u0301'*1560000. Run ./limits k_spaces.docx keys:100. For the caret, open PKG with '\\u6f22'*5500000 and time nl_doc_boundary(para 0, offset 16500000, kind 3, PREV).",
+      "required_fix": "Lower the paragraph edit limit or cache segmentation anchors and line breaks so that cost does not follow paragraph length; tighten STEP_MS keys to 50.",
+      "acceptance_test": "Each listed case takes 50 ms or less on this Mac."
+    },
+    {
+      "id": "SEC-26",
+      "severity": "minor",
+      "area": "open time at the 2 s bound",
+      "evidence": "core/codecs/docx/file.blood:245 (element_name searches every settings part twice, walking back up to 64 bytes per hit) after core/codecs/docx/file.blood:96 (check_parts already inflated it); command: /usr/bin/time -l ./limits slow_open.docx",
+      "expected": "Open of any input up to 10 MB takes 2 s or less, with some margin for slower devices. The builder states 0.64 s for every open.",
+      "actual": "A 532,568-byte file is accepted after 2.06-2.17 s CPU (2.07-2.22 s wall) in three runs, and 1.78-1.80 s in two later runs, on an Apple M4. Settings parts alone give 1.5-1.9 s. A phone would be well over 2 s (not run).",
+      "repro": "Setup, in a checkout of 652d4a5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits (call it LIMITS). PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG, SETTINGS). body='<w:p>'+'<w:r><w:drawing/></w:r>'*1000000+'</w:p>'; four parts word/s0..s3.xml, each '<x>'+'trackRevisions'*(((268000000-len(body)-100000)//4)//14)+'</x>', each with an Override of the settings content type; slow_open.docx = PKG(body, parts, overrides).",
+      "required_fix": "Search at most one settings part (the one the main part points to), cap its size (a few MB), and do not inflate a part twice.",
+      "acceptance_test": "slow_open.docx opens or is refused in under 1 s CPU on this Mac."
+    },
+    {
+      "id": "SEC-27",
+      "severity": "nit",
+      "area": "no bound across documents",
+      "evidence": "docs/BRIDGE.md:253 (the budget is per document) and core/bridge/context.blood (no context or process total); command: probe that opens one 5 KB file six times in one context",
+      "expected": "The total a process can be made to hold is bounded, or the shells are told that it is not.",
+      "actual": "Six opens of a 5,161-byte file (499,000 empty paragraphs) hold 231, 434, 633, 833, 1,036 and 1,236 MB. Context creation itself is bounded: 509 of 1,200 succeed, the rest return NL_E_INTERNAL without a trap.",
+      "repro": "Setup, in a checkout of 652d4a5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits (call it LIMITS). PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG, SETTINGS). PKG('<w:p><w:r><w:t>a</w:t></w:r></w:p>'+'<w:p/>'*499000); nl_doc_open_docx six times on one context without closing.",
+      "required_fix": "Say in the builder notes that each open document may hold several hundred MB and that shells should close documents, or add a process-wide ceiling.",
+      "acceptance_test": "The note or the ceiling exists."
+    }
+  ],
+  "novel_probes": [
+    "VERDICT BASIS: all round-2 blockers are closed on their fixtures. No new blocker. Three majors remain (SEC-21, SEC-22, SEC-23). This is the last round allowed, so they need an owner decision or a targeted re-check.",
+    "STATUS SEC-01: closed (30 KB fixture: 16 ms, 28 MB). STATUS SEC-03: closed (640k names: 108 ms, 108 MB).",
+    "STATUS SEC-02: closed for every listed fixture (4M and 10M paragraphs, 15 settings parts, tables, proofErr, letters, drawings, anchors: at most 399 MB, refused or open); the same 512 MB bound is still broken by a new path, SEC-22.",
+    "STATUS SEC-04: closed (20k overrides x 16k entries 6 ms; 8M and 60M content types refused in 12 and 28 ms; 255 accepted, 256 refused).",
+    "STATUS SEC-05: closed (200k runs: open 53 ms, slowest keystroke 6 ms). STATUS SEC-06: closed; 15 name variants all return NL_E_FORMAT.",
+    "STATUS SEC-11: closed (all three fixtures refused in under 3 ms, at most 10 MB; a 63-character prefix opens at 95 MB). STATUS SEC-12: closed (comment and instruction fixtures at most 65 MB, save 0).",
+    "STATUS SEC-13: closed (long-name fixtures refused at once). STATUS SEC-14: closed (report 6 ms or less). STATUS SEC-15: closed (delete of 200k and 499k empty paragraphs 44-122 ms).",
+    "STATUS SEC-16: original fixtures closed (100 keystrokes stay at or under 117 MB; long paragraphs refuse edits). The same class of peak memory returns through refused edits, SEC-21, and the fix causes SEC-23 and SEC-24.",
+    "STATUS SEC-17: closed (4,000-line paste into 1 MB pStyle or alias is refused, 91-118 MB, document unchanged and saves).",
+    "STATUS SEC-18: closed. Grown to the real budget by 1 MB inserts (67 accepted), 104 more on a 15 MB file, and 200k-line pastes: every state saved and reopened. A scratch property test with shrunken budgets (72 seeds x 60 trials x up to 30 transactions of insert, delete, join, split, format, undo, redo and abort over the corpus, plus 36 seeds of documents with long, default and alias prefixes, quotes in attributes, fields, sdt ids and section breaks) found no failed save, failed reopen or underestimate of total, out or nodes. Weight.held alone is not a strict upper bound (39 bytes low in one paragraph case on 11-structure.docx), which the slack in total covers.",
+    "STATUS SEC-19: closed; two runs of bridge/tests/run_tests.sh from a clean checkout report every step ok, native included: 63 hostile files, 78 runs. STATUS SEC-20: closed.",
+    "STATUS PERF-002: stays closed (200k distinct names open in 49 ms).",
+    "Not re-reviewed (outside this core round): SEC-07, SEC-08, SEC-09, SEC-10, IP-01 to IP-04.",
+    "Stated deviation (strings copied and charged, not interned): safe for pastes. A paste over budget is refused before it is built up (at most 119 MB), the message is shown, the text and saved bytes are unchanged. It is not honest for deletions and Enter (SEC-23, SEC-24), and it does not cover the copies made before a refusal (SEC-21).",
+    "Undo and redo: 100 keystrokes on a 3 MB paragraph keep 22 steps at 144 MB; repeated undo-all and redo-all, and a 450k-paragraph delete followed by a 220k-line paste, stay at or under 441 MB. As documented, such a large delete can no longer be undone after the next edit.",
+    "Also within bounds: maximum-node files (7.5M elements, 6.4M comments: refused, at most 422 MiB); 700k table blocks (14 ms per keystroke); 5,000 structure-aware mutants of 18 valid files through open, insert, save, reopen (196 opened, 0 traps or failures); control-character, surrogate and out-of-range entities save as XML that a strict parser accepts.",
+    "Macros inert: a file with vbaProject.bin, a DDEAUTO fldSimple and INCLUDEPICTURE was opened, edited and saved; vbaProject.bin, content types and rels are byte-identical, the report lists the macro part, the marker file was not created, and nm -u shows no exec, system, spawn, fork, socket or open import. PASS.",
+    "Messages: every refusal seen is a fixed sentence with no part name, path or secret; the library holds no /Users/, /home/ or temporary paths. PASS.",
+    "Marks: 'ms-excel' and 'ms-powerpoint' are only compared with a file's content type (core/codecs/docx/file.blood:191); both cases show 'This is a spreadsheet or a presentation, not a text document.' The command list has no mark. PASS.",
+    "Method: macOS 15.8.3, Apple M4, 16 GB. Probes used the prebuilt bridge/out/macos-arm64/libnightlife_core.a; the header equals the checkout's. Load average was 4-18, so CPU time is quoted where it matters.",
+    "CANNOT_RUN: Windows and Linux were not run (no host here). Android was not run. iOS only ran the builder's contract test in a simulator."
+  ]
+}
