@@ -1,0 +1,47 @@
+{
+  "critic": "keyboard-input",
+  "round": 0,
+  "target": "tests/calibration/keyboard-input/known-good/",
+  "score": 70,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "KBD-B-01",
+      "severity": "blocker",
+      "area": "required shortcut coverage",
+      "evidence": "tests/calibration/keyboard-input/known-good/fixture.json:2-59 lists 14 bindings and none is Ctrl+I or Ctrl+U; checker command output: missing required (DOC view): ['Ctrl+I', 'Ctrl+U']",
+      "expected": "DOC Ctrl/Cmd+B, I and U are required G1 keys (critics/keyboard-input.md 'Measurable pass thresholds'; docs/SPEC.md:73). The charter classes a missing required key as a blocker.",
+      "actual": "Bold (line 4) is bound, but there is no italic or underline binding, so two required formatting commands have no shortcut.",
+      "repro": "python3 -c \"import json; h={x['key'] for x in json.load(open('tests/calibration/keyboard-input/known-good/fixture.json'))['commands']}; print([k for k in ['Ctrl+'+c for c in 'NOSPWZYXCVFHBIU']+['F12'] if k not in h])\"  # prints ['Ctrl+I', 'Ctrl+U']",
+      "required_fix": "Add Ctrl+I -> italic and Ctrl+U -> underline, with Cmd+I and Cmd+U on Apple platforms (as docs/registry/commands.tsv already does for the product registry).",
+      "acceptance_test": "The repro command prints [] and a key-dispatch test asserts Ctrl/Cmd+I toggles italic and Ctrl/Cmd+U toggles underline."
+    },
+    {
+      "id": "KBD-B-02",
+      "severity": "major",
+      "area": "platform modifiers and access keys",
+      "evidence": "tests/calibration/keyboard-input/known-good/fixture.json:2-59 has only key and action fields; compare docs/registry/commands.tsv:1 (shortcut_win, shortcut_mac, keytip_sequence)",
+      "expected": "The registry declares Ctrl and Cmd forms and access keys (docs/SPEC.md:72; charter scope: access keys).",
+      "actual": "No Cmd binding, platform field or KeyTip sequence. A naive Ctrl-to-Cmd projection would put replace on Cmd+H (macOS Hide) and redo on Cmd+Y instead of Cmd+Shift+Z.",
+      "repro": "rg -c 'Cmd|keytip|mac' tests/calibration/keyboard-input/known-good/fixture.json  # no matches",
+      "required_fix": "Carry explicit per-platform shortcuts (redo Cmd+Shift+Z; a replace chord that avoids Cmd+H) and KeyTip sequences.",
+      "acceptance_test": "A schema test requires Windows and macOS shortcut fields and a KeyTip field (or explicit none) per command, and asserts no macOS binding equals a system-reserved chord."
+    },
+    {
+      "id": "KBD-B-03",
+      "severity": "minor",
+      "area": "shared registry identity and conflict detection",
+      "evidence": "tests/calibration/keyboard-input/known-good/fixture.json:60 has a literal \"conflicts\": []; lines 3-58 use ad hoc action names such as bold and save instead of docs/registry/commands.tsv command ids",
+      "expected": "Conflicts are computed by a detector and bindings refer to stable command ids in the one shared registry.",
+      "actual": "The empty conflicts array is static data. After injecting 'control + b' -> insert_table in memory it still reads [], although a normalized check finds the Ctrl+B conflict. The current 14 bindings themselves have no conflict.",
+      "repro": "python3 -c \"import json; d=json.load(open('tests/calibration/keyboard-input/known-good/fixture.json')); d['commands'].append({'key':'control + b','action':'insert_table'}); print(d['conflicts'])\"  # prints []",
+      "required_fix": "Derive the conflict list in a test or loader using normalized chords, and use registry command ids.",
+      "acceptance_test": "Injecting a differently spelled duplicate chord makes the registry test fail, and every binding's command id exists in docs/registry/commands.tsv."
+    }
+  ],
+  "novel_probes": [
+    "Mutation probe: appended a disguised duplicate ('control + b' -> insert_table) to an in-memory copy of tests/calibration/keyboard-input/known-good/fixture.json. Declared conflicts stayed [] and a raw-string duplicate check found nothing; normalized chord comparison found Ctrl+B -> [bold, insert_table].",
+    "Cross-platform projection probe: mapped every Ctrl chord to Cmd. Cmd+H (replace) collides with macOS Hide Application, and Cmd+Y (redo) differs from the Cmd+Shift+Z used in docs/registry/commands.tsv.",
+    "Static artifact only: IME, access-key traversal and keyboard-only operation could not be exercised because the target contains one JSON file and no runnable shell."
+  ]
+}
