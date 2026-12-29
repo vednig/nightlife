@@ -22,6 +22,7 @@ import org.nightlife.nightword.commands.CommandRegistry
 import org.nightlife.nightword.editor.ClipboardRefused
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.MAX_CLIP_CHARS
+import org.nightlife.nightword.editor.MAX_PASTE_BYTES
 import org.nightlife.nightword.files.DocumentIo
 import java.io.IOException
 
@@ -130,6 +131,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         ClipboardRefused.Reason.TOO_LARGE -> getApplication<Application>().getString(R.string.clipboard_too_large, MAX_CLIP_CHARS)
         ClipboardRefused.Reason.NOT_COPIED -> string(R.string.clipboard_not_copied)
         ClipboardRefused.Reason.NOT_PASTED -> string(R.string.clipboard_not_pasted)
+        ClipboardRefused.Reason.PASTE_TOO_LARGE ->
+            getApplication<Application>().getString(R.string.clipboard_paste_too_large, MAX_PASTE_BYTES shr 20)
     }
 
     fun requestNew() = unlessDirty {

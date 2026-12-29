@@ -2,12 +2,16 @@ package org.nightlife.nightword.view
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.TextClipboard
 import org.nightlife.nightword.editor.copyTo
 import org.nightlife.nightword.editor.cutTo
 import org.nightlife.nightword.editor.pasteFrom
+import org.nightlife.nightword.editor.readClipText
+import java.io.FileNotFoundException
 
 /**
  * Plain-text cut, copy and paste with Android's clipboard. Each throws
@@ -32,6 +36,22 @@ object PlainClipboard {
 
         override fun holds(text: String) = first()?.text?.toString() == text
 
-        override fun get() = first()?.coerceToText(context)?.toString()
+        /**
+         * As `coerceToText`, which reads whatever is behind a URI into memory, but through
+         * [readClipText] and its limit.
+         */
+        override fun get(): String? {
+            val item = first() ?: return null
+            item.text?.let { return it.toString() }
+            val uri = item.uri ?: return item.intent?.toUri(Intent.URI_INTENT_SCHEME)
+            val text = try {
+                context.contentResolver.openTypedAssetFileDescriptor(uri, "text/*", null)
+                    ?.use { file -> file.createInputStream().use(::readClipText) }
+            } catch (e: FileNotFoundException) {
+                null // Nothing that can be read as text.
+            }
+            // A link pastes as itself; a content URI means nothing to a reader.
+            return text ?: uri.toString().takeUnless { uri.scheme == ContentResolver.SCHEME_CONTENT }
+        }
     }
 }

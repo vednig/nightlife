@@ -56,6 +56,7 @@
     <string name="clipboard_too_large">The selection is too long for the clipboard. Cut or copy at most %1$,d characters at a time. Nothing was changed.</string>
     <string name="clipboard_not_copied">The text could not be put on the clipboard, so nothing was changed.</string>
     <string name="clipboard_not_pasted">The clipboard could not be read. Nothing was changed.</string>
+    <string name="clipboard_paste_too_large">The clipboard holds more than %1$d MB of text, which is too much to paste. Nothing was changed.</string>
     <string name="saved_notice">Saved</string>
     <string name="save_failed">The file could not be written. Your changes are still open. %1$s</string>
     <string name="open_failed">The file could not be opened. %1$s</string>

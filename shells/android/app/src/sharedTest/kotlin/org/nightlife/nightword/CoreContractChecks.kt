@@ -15,6 +15,8 @@ import org.nightlife.nightword.bridge.NightlifeCore
 import org.nightlife.nightword.bridge.NightlifeError
 import org.nightlife.nightword.bridge.NlNative
 import org.nightlife.nightword.commands.CommandRegistry
+import org.nightlife.nightword.editor.MAX_PASTE_BYTES
+import org.nightlife.nightword.editor.readClipText
 import org.nightlife.nightword.editor.ClipboardRefused
 import org.nightlife.nightword.editor.MAX_CLIP_CHARS
 import org.nightlife.nightword.editor.TextClipboard
@@ -24,6 +26,8 @@ import org.nightlife.nightword.editor.pasteFrom
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.Pos
 import org.nightlife.nightword.view.PageModel
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * The JNI glue, the checked wrapper and the editor session against whichever core is linked.
@@ -281,6 +285,51 @@ abstract class CoreContractChecks {
         assertEquals(ClipboardRefused.Reason.NOT_PASTED, error.reason)
         assertEquals("keep", session.index.text)
         assertFalse(core.isDirty(session.doc))
+    }
+
+    /** What a URI-backed clip is read through. */
+    @Test fun clipTextBehindAStreamIsReadUpToTheLimitAndNoFurther() {
+        assertEquals("né\ntwo", readClipText("né\ntwo".byteInputStream()))
+        assertEquals(MAX_PASTE_BYTES, readClipText(ByteArray(MAX_PASTE_BYTES) { 'x'.code.toByte() }.inputStream()).length)
+        var given = 0L
+        val endless = object : InputStream() {
+            override fun read() = 'x'.code
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                b.fill('x'.code.toByte(), off, off + len)
+                given += len
+                return len
+            }
+        }
+        val error = assertThrows(ClipboardRefused::class.java) { readClipText(endless) }
+        assertEquals(ClipboardRefused.Reason.PASTE_TOO_LARGE, error.reason)
+        assertTrue("$given bytes were read", given <= MAX_PASTE_BYTES + 64 * 1024)
+    }
+
+    @Test fun aPasteOverTheLimitOrCutShortChangesNothing() {
+        val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep"))))
+        session.selectAll()
+        fun clipboard(read: () -> String) = object : MemoryClipboard() {
+            override fun get() = read()
+        }
+        val tooLong = ByteArray(MAX_PASTE_BYTES + 1) { 'x'.code.toByte() }
+        val broken = object : InputStream() {
+            override fun read(): Int = throw IOException("the provider went away")
+        }
+        val cases = listOf(
+            Triple("a stream over the limit", clipboard { readClipText(tooLong.inputStream()) }, ClipboardRefused.Reason.PASTE_TOO_LARGE),
+            // Two bytes each, so over the limit although the character count is not.
+            Triple("text over the limit", clipboard { "é".repeat(MAX_PASTE_BYTES / 2 + 1) }, ClipboardRefused.Reason.PASTE_TOO_LARGE),
+            Triple("a stream that fails", clipboard { readClipText(broken) }, ClipboardRefused.Reason.NOT_PASTED),
+        )
+        for ((what, from, reason) in cases) {
+            val error = assertThrows(what, ClipboardRefused::class.java) { session.pasteFrom(from) }
+            assertEquals(what, reason, error.reason)
+            assertEquals(what, "keep", session.index.text)
+            assertEquals(what, Pos(0, 0) to Pos(0, 4), session.start to session.end)
+            assertFalse(what, core.isDirty(session.doc))
+        }
+        session.pasteFrom(clipboard { readClipText("pasted".byteInputStream()) })
+        assertEquals("pasted", session.index.text)
     }
 
     /** Bold must judge the whole selection, fetching it a few pages at a time. */
