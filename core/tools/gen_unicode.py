@@ -66,6 +66,9 @@ def render(d):
     for r, c in rows(d, "DerivedGeneralCategory.txt", wanted):
         if c[0] in ("Mn", "Me", "Cf", "Cc", "Zl", "Zp"):
             zero.update(r)
+        elif c[0][0] == "L" or c[0] in ("Nd", "Nl"):
+            for i in r:
+                p[i] |= 1 << 18
     for i in zero - prepend:
         p[i] |= 1 << 12
     for r, c in rows(d, "LineBreak.txt", wanted):

@@ -122,7 +122,7 @@ static uint8_t *take(uint64_t ctx, uint64_t buf, uint64_t *n) {
 
 /* From a random place in p, walk the boundaries both ways: always on, never into a character. */
 static void walk(uint64_t ctx, uint64_t doc, uint64_t para, const uint8_t *p, uint64_t len) {
-    uint32_t kind = 1 + (uint32_t)below(2);
+    uint32_t kind = 1 + (uint32_t)below(4);
     uint64_t at = below(len + 1), next = 0;
     if (at < len && (p[at] & 0xC0) == 0x80) {
         CALL(S(7), nl_doc_boundary(ctx, doc, para, at, kind, 1, &next));

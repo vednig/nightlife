@@ -114,12 +114,16 @@ static uint8_t *read_file(const char *dir, const char *name, size_t *len) {
 
 static void test_version_and_context(void) {
     uint64_t ctx = 7;
-    TRUE(nl_abi_version() == 0x00010002u);
+    TRUE(nl_abi_version() == 0x00010003u);
     TRUE(blood_last_trap_code() == 0);
     EXPECT(nl_ctx_new(2, 0, &ctx), NL_E_VERSION);
     TRUE(ctx == 0);
     EXPECT(nl_ctx_new(0, 0, &ctx), NL_E_VERSION);
-    EXPECT(nl_ctx_new(1, 3, &ctx), NL_E_VERSION);
+    EXPECT(nl_ctx_new(1, 4, &ctx), NL_E_VERSION);
+    for (uint32_t older = 0; older <= 3; older++) {
+        EXPECT(nl_ctx_new(1, older, &ctx), NL_OK);
+        EXPECT(nl_ctx_free(ctx), NL_OK);
+    }
     EXPECT(nl_ctx_new(1, 0, NULL), NL_E_INVALID_ARG);
     EXPECT(nl_ctx_new(1, 0, &ctx), NL_OK);
     TRUE(ctx != 0);
@@ -447,7 +451,10 @@ static void test_boundaries(uint64_t ctx) {
         {8, 1, 0, 4},   {8, 1, 1, 22},  {11, 1, 0, 4},  {15, 1, 1, 22}, {18, 1, 0, 4}, /* inside the family */
         {29, 1, 1, 29}, {29, 1, 0, 28}, {0, 2, 0, 0},   {0, 2, 1, 3},   {1, 2, 0, 0},  {1, 2, 1, 3},
         {11, 2, 0, 4},  {11, 2, 1, 22}, {23, 2, 1, 28}, {25, 2, 0, 23}, {25, 2, 1, 28}, {28, 2, 0, 23},
-        {28, 2, 1, 29}, {29, 2, 1, 29}, {29, 2, 0, 28}, {23, 2, 0, 22}};
+        {28, 2, 1, 29}, {29, 2, 1, 29}, {29, 2, 0, 28}, {23, 2, 0, 22},
+        /* Words are "e\u0301" 0-3 and "don't" 23-28; the family, the spaces and the full stop are none. */
+        {0, 3, 1, 23},  {3, 3, 1, 23},  {11, 3, 1, 23}, {23, 3, 1, 29}, {29, 3, 0, 23}, {25, 3, 0, 23}, {23, 3, 0, 0}, {0, 3, 0, 0},
+        {0, 4, 1, 3},   {3, 4, 1, 28},  {25, 4, 1, 28}, {28, 4, 1, 29}, {29, 4, 0, 28}, {28, 4, 0, 3},  {3, 4, 0, 0},  {29, 4, 1, 29}};
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         at = 99;
         EXPECT(nl_doc_boundary(ctx, doc, 0, cases[i].from, cases[i].kind, cases[i].dir, &at), NL_OK);
@@ -461,12 +468,12 @@ static void test_boundaries(uint64_t ctx) {
     EXPECT(nl_doc_boundary(ctx, doc, 0, UINT64_MAX, 2, 0, &at), NL_E_RANGE);
     EXPECT(nl_doc_boundary(ctx, doc, 1, 0, 1, 1, &at), NL_E_RANGE);
     EXPECT(nl_doc_boundary(ctx, doc, 0, 0, 0, 1, &at), NL_E_INVALID_ARG);
-    EXPECT(nl_doc_boundary(ctx, doc, 0, 0, 3, 1, &at), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_boundary(ctx, doc, 0, 0, 5, 1, &at), NL_E_INVALID_ARG);
     EXPECT(nl_doc_boundary(ctx, doc, 0, 0, 1, 2, &at), NL_E_INVALID_ARG);
     EXPECT(nl_doc_boundary(ctx, doc, 0, 0, 1, 1, NULL), NL_E_INVALID_ARG);
     EXPECT(nl_doc_close(ctx, doc), NL_OK);
     doc = doc_with(ctx, "", 0);
-    for (uint32_t k = 1; k <= 2; k++)
+    for (uint32_t k = 1; k <= 4; k++)
         for (uint32_t dir = 0; dir <= 1; dir++) {
             at = 99;
             EXPECT(nl_doc_boundary(ctx, doc, 0, 0, k, dir, &at), NL_OK);

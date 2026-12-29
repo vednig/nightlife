@@ -76,3 +76,29 @@ test "long text uses its anchors and still agrees with a walk from the start" {
     assert next_word("don't go", 0) == 5 && next_word("don't go", 5) == 6 && prev_word("don't go", 8) == 6
     assert next_grapheme("", 0) == 0 && prev_word("", 0) == 0
 }
+
+test "word starts and ends skip white space and punctuation" {
+    let s = "  \"Don't stop,\" 3.14 — 漢字 e\u{301}te\u{301}\t👩‍👧 … a_b."
+    let starts: Vec<u64> = []
+    let ends: Vec<u64> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let end = next_word(s, i)
+        if is_word(s, i, end) { starts.push(i); ends.push(end) }
+        i = end
+    }
+    let words: Vec<str> = []
+    for k in 0..starts.len() { words.push(s[starts[k]..ends[k]].clone()) }
+    assert words == ["Don't", "stop", "3.14", "漢", "字", "e\u{301}te\u{301}", "a_b"]
+    for at in 0..=s.len() {
+        if !s.is_char_boundary(at) { continue }
+        for edges in [(starts.clone(), false), (ends.clone(), true)] {
+            let next = s.len()
+            let prev: u64 = 0
+            for m in edges.0 { if m < at { prev = m } }
+            for m in edges.0 { if m > at { next = m; break } }
+            assert next_word_edge(s, at, edges.1) == next && prev_word_edge(s, at, edges.1) == prev
+        }
+    }
+    assert next_word_edge("", 0, true) == 0 && prev_word_edge(" . ", 3, false) == 0 && next_word_edge(" . ", 0, false) == 3
+}

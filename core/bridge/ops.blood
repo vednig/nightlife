@@ -70,10 +70,12 @@ pub fn State.mark_saved(mut s: State, doc: u64) fails { Fault } {
 
 pub const GRAPHEME: u32 = 1
 pub const WORD: u32 = 2
+pub const WORD_START: u32 = 3
+pub const WORD_END: u32 = 4
 
 pub fn State.boundary(s: State, doc: u64, para: u64, at: u64, kind: u32, dir: u32) -> u64 fails { Fault } {
     let d = s.doc(doc)?
-    if kind != GRAPHEME && kind != WORD { fail bad(E_INVALID_ARG, "the boundary kind must be 1 (grapheme) or 2 (word)") }
+    if kind < GRAPHEME || kind > WORD_END { fail bad(E_INVALID_ARG, "the boundary kind must be 1 (grapheme), 2 (word), 3 (word start) or 4 (word end)") }
     if dir > 1 { fail bad(E_INVALID_ARG, "the direction must be 0 (previous) or 1 (next)") }
     let p = d.doc.paragraph(para) catch { e => fail edit_fault(e) }
     if at > p.len() { fail edit_fault(.OutOfRange) }
@@ -81,8 +83,11 @@ pub fn State.boundary(s: State, doc: u64, para: u64, at: u64, kind: u32, dir: u3
     let text = p.text()
     if kind == GRAPHEME {
         if dir == 0 { nightlife.unicode.prev_grapheme(text, at) } else { nightlife.unicode.next_grapheme(text, at) }
-    } else {
+    } else if kind == WORD {
         if dir == 0 { nightlife.unicode.prev_word(text, at) } else { nightlife.unicode.next_word(text, at) }
+    } else {
+        let ends = kind == WORD_END
+        if dir == 0 { nightlife.unicode.prev_word_edge(text, at, ends) } else { nightlife.unicode.next_word_edge(text, at, ends) }
     }
 }
 

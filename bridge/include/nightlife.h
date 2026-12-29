@@ -1,5 +1,5 @@
 /*
- * Nightlife core — C ABI v1.2. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
+ * Nightlife core — C ABI v1.3. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
  * bridge/tests/header_diff.sh checks these prototypes against the ones the Blood compiler emits.
  *
  * Rules that hold for every function
@@ -17,9 +17,12 @@
  *
  * Text
  *  - UTF-8 in and out. Offsets are bytes in a paragraph's text.
- *  - Limits: a file of 256 MiB, 256 MiB unpacked, 64 MiB per part, 4000000 XML nodes, 16 MiB of text
- *    and 500000 paragraphs open; more is NL_E_UNSUPPORTED. Insertions may grow a document to 8 MiB of
- *    text and 250000 paragraphs.
+ *  - Limits: a file of 256 MiB, 256 MiB unpacked, 64 MiB per part, and a memory budget of 320 MiB for
+ *    everything an open document holds and needs to be saved. A file over a limit is NL_E_UNSUPPORTED,
+ *    and so is an edit that would go over the budget; it changes nothing. What opened or was accepted can
+ *    always be saved and opened again. About 16 MiB of plain text or 500000 short paragraphs fit.
+ *  - A paragraph of more than 3 MiB (text and formatting) opens and can be split; other edits in it are
+ *    NL_E_UNSUPPORTED. Undo keeps 100 steps, fewer when they hold more than 64 MiB.
  *  - A soft line break inside a paragraph is U+000B (one byte). '\n' never occurs in paragraph text.
  */
 #ifndef NIGHTLIFE_H
@@ -33,7 +36,7 @@ extern "C" {
 #endif
 
 #define NL_ABI_MAJOR 1
-#define NL_ABI_MINOR 2
+#define NL_ABI_MINOR 3
 
 #define NL_OK 0
 #define NL_E_INVALID_HANDLE 1
@@ -54,12 +57,14 @@ extern "C" {
 
 #define NL_BOUNDARY_GRAPHEME 1u /* extended grapheme cluster (UAX #29) */
 #define NL_BOUNDARY_WORD 2u     /* word start or end (UAX #29) */
+#define NL_BOUNDARY_WORD_START 3u /* start of a word: of a UAX #29 segment with a letter or a digit */
+#define NL_BOUNDARY_WORD_END 4u   /* end of such a word */
 #define NL_DIR_PREV 0u
 #define NL_DIR_NEXT 1u
 
 /* ---- Version and context ---- */
 
-/* (major << 16) | minor; v1.2 is 0x00010002. */
+/* (major << 16) | minor; v1.3 is 0x00010003. */
 uint32_t nl_abi_version(void);
 /* NL_E_VERSION if the major version differs or client_minor is newer than the core's. */
 int32_t nl_ctx_new(uint32_t client_major, uint32_t client_minor, uint64_t *out_ctx);
@@ -105,7 +110,9 @@ int32_t nl_doc_fidelity_report(uint64_t ctx, uint64_t doc, uint64_t *out_buf);
 int32_t nl_doc_is_dirty(uint64_t ctx, uint64_t doc, uint32_t *out_dirty);
 /* The NL_BOUNDARY_* boundary before or after byte_offset in the paragraph; the offset itself at the
  * paragraph's start (NL_DIR_PREV) or end (NL_DIR_NEXT). An offset inside a cluster is fine, one inside
- * a UTF-8 character is NL_E_RANGE. Word boundaries are both starts and ends of words. */
+ * a UTF-8 character is NL_E_RANGE. NL_BOUNDARY_WORD stops at starts and ends of words, white space and
+ * punctuation alike; NL_BOUNDARY_WORD_START and _END at words only, and at the paragraph's start or end
+ * when there is no further word that way. */
 int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t byte_offset, uint32_t kind, uint32_t dir, uint64_t *out_byte_offset);
 
 /* ---- Transactions: every mutation happens inside one ---- */
@@ -126,14 +133,15 @@ int32_t nl_txn_commit(uint64_t ctx, uint64_t txn);
 /* Restores the model exactly as it was at nl_txn_begin. */
 int32_t nl_txn_abort(uint64_t ctx, uint64_t txn);
 
-/* *out_did is 1 if a step was taken, 0 if there was none. Depth 100. NL_E_TXN_STATE during a transaction. */
+/* *out_did is 1 if a step was taken, 0 if there was none. NL_E_TXN_STATE during a transaction. */
 int32_t nl_doc_undo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
 int32_t nl_doc_redo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
 
 /* ---- Layout and commands ---- */
 
 /* Display list as JSON, docs/BRIDGE.md. width_milli_pt is the page width (36000..100000000), e.g.
- * 612000 for US Letter; 0 takes it from the document. Widths assume no kerning and no ligatures: draw with both turned off. */
+ * 612000 for US Letter; 0 takes it from the document. Widths assume no kerning and no ligatures: draw with both turned off.
+ * NL_E_UNSUPPORTED if the list is longer than 64 MiB; ask for a range then. */
 int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t *out_buf);
 /* The same, with only the lines and blocks that reach into [y_from, y_to) of the canvas, plus "total_h"
  * and "rev". Use this one to draw: the core keeps the layout, so after an edit only the paragraphs it
