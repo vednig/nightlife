@@ -285,7 +285,7 @@ test "growth limits refuse an insertion and change nothing" {
     d.begin()?
     d.insert_text(0, 0, "a")?
     let before = d.weight()
-    assert code_of(try d.insert_text(0, 0, "x".repeat(150_000))) == "EditError.TooLarge"
+    assert code_of(try d.insert_text(0, 0, "x".repeat(150_000))) == "EditError.TooLong"
     assert code_of(try d.insert_text(0, 0, "x\n".repeat(4000))) == "EditError.TooLarge"
     assert flat(d) == "a" && d.weight() == before
     d.insert_text(0, 0, "x\n".repeat(1000))?
@@ -436,4 +436,52 @@ test "SEC-16: the history keeps a bounded amount, and at least the last step" {
     assert d.undo_depth() < 5 && d.undo_depth() > 0
     let len = d.paragraph(0)?.len()
     assert d.undo()? && d.paragraph(0)?.len() == len - 25_000 && d.redo()? && d.paragraph(0)?.len() == len
+}
+
+test "lines pasted before an anchor at the start leave one of it, after the text" {
+    let d = doc_of([[mark("<m1>"), t("ab", 0), mark("<m2>")]])
+    d.begin()?
+    d.insert_text(0, 0, "\ny\nz")?
+    assert shape(d.paragraph(0)?) == "[0:]" && shape(d.paragraph(1)?) == "[0:y]" && shape(d.paragraph(2)?) == "<m1>[0:zab]<m2>"
+}
+
+test "SEC-23: deleting and splitting take no notice of a full history, and older steps make room" {
+    let blocks: Vec<Block> = []
+    for i in 0..400 { blocks.push(Block.of(Paragraph { inlines: [t("word $i", 0), mark("<mark/>"), t(" more", 1)] })) }
+    let plain = Document.new(move blocks)
+    let size = plain.weight().total()
+    let d = Document.within(plain.blocks.clone(), Weight {}, Limits { document: size, history: 20_000 }, Costs {})
+    let len = 399
+    for i in 0..400 { len += d.paragraph(i)?.len() }
+    d.begin()?
+    assert code_of(try d.insert_text(0, 0, "x")) == "EditError.TooLarge"
+    d.delete_text(0, 0, len)?
+    d.commit()?
+    assert d.paragraph_count() == 1 && d.paragraph(0)?.len() == 0 && d.undo_depth() == 1
+    assert d.undo()? && d.paragraph_count() == 400 && d.redo()?
+    // The next step pushes out the one that is more than the whole history may hold.
+    d.begin()?
+    d.insert_text(0, 0, "x")?
+    d.commit()?
+    assert d.undo_depth() == 1 && d.undo()? && !d.undo()? && d.paragraph_count() == 1
+}
+
+test "SEC-24: a paragraph too long to type in can be split until its parts are not" {
+    let d = Document.within([Block.of(Paragraph { inlines: [t("0123456789".repeat(1000), 0)] })], Weight {}, Limits { paragraph: 3000 }, Costs {})
+    d.begin()?
+    assert code_of(try d.insert_text(0, 5, "x")) == "EditError.TooLong"
+    assert code_of(try d.insert_text(0, 5000, "x\n")) == "EditError.TooLong"
+    assert code_of(try d.set_format(0, 0, 5, BOLD, BOLD)) == "EditError.TooLong"
+    d.set_format(0, 0, 5, BOLD, 0)?
+    d.insert_text(0, 9000, "\n")?
+    d.insert_text(0, 10, "\n\n")?
+    d.delete_text(2, 0, 1)?
+    assert [d.paragraph(i)?.len() for i in 0..4] == [10, 0, 8989, 1000]
+    assert code_of(try d.insert_text(2, 5, "x")) == "EditError.TooLong"
+    d.insert_text(2, 4500, "\n")?
+    d.insert_text(2, 2500, "\n")?
+    d.insert_text(2, 5, "x")?
+    // Joining makes a long one again.
+    d.delete_text(2, 2501, 1)?
+    assert d.paragraph(2)?.len() == 4501
 }

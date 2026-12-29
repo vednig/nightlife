@@ -1,0 +1,326 @@
+/// How a range of blocks turns into other blocks without copying what stays: new paragraphs are made of runs
+/// of items that are moved out of the old ones, and of fresh items. Carrying a recipe out gives the recipe
+/// that undoes it, which holds only what is no longer in the document.
+namespace nightlife.model
+
+/// `Run.src` of items in `Recipe.fresh`.
+priv const FRESH: u32 = 4_294_967_295
+/// `Run.fmt` of items that keep their format.
+priv const KEEP: u32 = 4_294_967_295
+
+/// Items `[from, to)` of old block `src`, which counts from the start of the range, or of the fresh ones.
+@derive(Copy)
+pub struct Run {
+    pub src: u32
+    pub from: u32
+    pub to: u32
+    pub fmt: u32
+}
+
+/// All of a paragraph but its items. Without a weight it is weighed once it is made.
+pub enum Head {
+    Same { src: u32, origin: Option<Span>, weight: Option<Weight> }
+    New { p: Box<Paragraph>, weight: Option<Weight> }
+}
+
+pub enum Part {
+    /// A block that is not in the old range.
+    Whole { b: Block }
+    /// An old block as it is.
+    Moved { src: u32 }
+    /// A paragraph of `runs[from..to]`.
+    Made { head: Head, from: u32, to: u32 }
+}
+
+pub struct Recipe {
+    pub parts: Vec<Part>
+    pub runs: Vec<Run>
+    pub fresh: Vec<Inline>
+}
+
+pub fn Recipe.new() -> Recipe { Recipe { parts: [], runs: [], fresh: [] } }
+
+priv const BLOCK_HELD: u64 = 96
+
+/// Memory it holds.
+pub fn Recipe.held(x: Recipe) -> u64 {
+    let n = x.parts.len() * BLOCK_HELD + x.runs.len() * 16
+    for it in x.fresh { n += it.held() }
+    for part in x.parts {
+        match part {
+            .Whole { b } => if b is .Para { p } { n += p.view().weight.held },
+            .Made { head, .. } => if head is .New { p, .. } { n += p.view().held() },
+            .Moved { .. } => (),
+        }
+    }
+    n
+}
+
+priv fn nothing() -> Inline { .Opaque { raw: "", look: .Hidden, scope: 0 } }
+
+priv fn take(mut from: Vec<Inline>, i: u64) -> Inline { from.replace(i, nothing()) ?? nothing() }
+
+/// `it` with format `fmt`, and the format it had.
+priv fn styled_as(move it: Inline, fmt: u32) -> (Inline, u32) {
+    match move it {
+        .Text { text, props, attrs, fmt: old, scope } => (.Text { text: move text, props: move props, attrs: move attrs, fmt, scope }, old),
+        other => (move other, KEEP),
+    }
+}
+
+/// Where items of an old paragraph went: to block `block`, from index `at` on.
+@derive(Copy)
+priv struct Went { src: u32, from: u32, to: u32, block: u32, at: u32, fmt: u32 }
+
+/// Blocks `cur` replaced as `x` says, and the recipe for the way back.
+pub fn carry_out(move cur: Vec<Block>, move x: Recipe, costs: Costs) -> (Vec<Block>, Recipe) {
+    let Recipe { parts, runs, fresh } = move x
+    // Paragraphs that are taken apart.
+    let used: Vec<bool> = Vec.filled(cur.len(), false)
+    for part in parts {
+        if part is .Made { head, from, to } {
+            if head is .Same { src, .. } { used[src.to_u64()] = true }
+            for k in from.to_u64()..to.to_u64() { if runs[k].src != FRESH { used[runs[k].src.to_u64()] = true } }
+        }
+    }
+    let whole: Vec<Option<Block>> = Vec.with_capacity(cur.len())
+    let open: Vec<Paragraph> = []
+    let slot: Vec<u64> = Vec.with_capacity(cur.len())
+    let j: u64 = 0
+    for b in move cur {
+        slot.push(open.len())
+        if used[j] {
+            match move b {
+                .Para { p } => { open.push(p.take()); whole.push(.None) },
+                other => whole.push(.Some(move other)),
+            }
+        } else { whole.push(.Some(move b)) }
+        j += 1
+    }
+    let moved: Vec<Option<u32>> = Vec.filled(used.len(), .None)
+    let same: Vec<Option<Part>> = []
+    for _ in 0..used.len() { same.push(.None) }
+    let went: Vec<Went> = []
+    let made: Vec<Block> = Vec.with_capacity(parts.len())
+    for part in move parts {
+        let at = made.len().to_u32()
+        match move part {
+            .Whole { b } => made.push(move b),
+            .Moved { src } => {
+                let i = src.to_u64()
+                if (whole.replace(i, .None) ?? .None) is .Some(b) { made.push(move b); moved[i] = .Some(at) }
+            },
+            .Made { head, from, to } => {
+                let count: u64 = 0
+                for k in from.to_u64()..to.to_u64() { count += (runs[k].to - runs[k].from).to_u64() }
+                let items: Vec<Inline> = Vec.with_capacity(std.num.max(count, 1))
+                for k in from.to_u64()..to.to_u64() {
+                    let r = runs[k]
+                    if r.src != FRESH && r.fmt == KEEP { went.push(Went { src: r.src, from: r.from, to: r.to, block: at, at: items.len().to_u32(), fmt: KEEP }) }
+                    for i in r.from..r.to {
+                        let it = if r.src == FRESH { take(mut fresh, i.to_u64()) } else { take(mut open[slot[r.src.to_u64()]].inlines, i.to_u64()) }
+                        if r.fmt != KEEP {
+                            let (now, was) = styled_as(move it, r.fmt)
+                            if r.src != FRESH { went.push(Went { src: r.src, from: i, to: i + 1, block: at, at: items.len().to_u32(), fmt: was }) }
+                            items.push(move now)
+                        } else { items.push(move it) }
+                    }
+                }
+                let p: Paragraph = match move head {
+                    .Same { src, origin, weight } => {
+                        let s = slot[src.to_u64()]
+                        same[src.to_u64()] = .Some(.Made { head: .Same { src: at, origin: open[s].origin, weight: .Some(open[s].weight) }, from: 0, to: 0 })
+                        let q = Paragraph {
+                            inlines: move items, props: std.mem.take(mut open[s].props), attrs: std.mem.take(mut open[s].attrs), scope: open[s].scope,
+                            page_before: open[s].page_before, section: std.mem.take(mut open[s].section), origin, lost_sections: open[s].lost_sections,
+                        }
+                        q.weight = weight ?? weigh(q, costs)
+                        move q
+                    },
+                    .New { p: boxed, weight } => {
+                        let q = boxed.take()
+                        q.inlines = move items
+                        q.weight = weight ?? weigh(q, costs)
+                        move q
+                    },
+                }
+                made.push(Block.of(move p))
+            },
+        }
+    }
+    went.sort_by_key({ w => (w.src.to_u64() << 32) | w.from.to_u64() })
+    let back = Recipe { parts: Vec.with_capacity(used.len()), runs: [], fresh: [] }
+    let gone: u64 = 0
+    for p in open { gone += p.inlines.len() }
+    for w in went { gone -= (w.to - w.from).to_u64() }
+    back.fresh = Vec.with_capacity(gone)
+    let w: u64 = 0
+    for i in 0..used.len() {
+        if moved[i] is .Some(b) { back.parts.push(.Moved { src: b }); continue }
+        if (whole.replace(i, .None) ?? .None) is .Some(b) { back.parts.push(.Whole { b: move b }); continue }
+        let s = slot[i]
+        let from = back.runs.len().to_u32()
+        let pos: u32 = 0
+        let end = open[s].inlines.len().to_u32()
+        loop {
+            let more = w < went.len() && went[w].src.to_u64() == i
+            let stop = if more { went[w].from } else { end }
+            if stop > pos {
+                let first = back.fresh.len().to_u32()
+                for k in pos..stop { back.fresh.push(take(mut open[s].inlines, k.to_u64())) }
+                back.runs.push(Run { src: FRESH, from: first, to: back.fresh.len().to_u32(), fmt: KEEP })
+            }
+            if !more { break }
+            let g = went[w]
+            back.runs.push(Run { src: g.block, from: g.at, to: g.at + (g.to - g.from), fmt: g.fmt })
+            pos = g.to
+            w += 1
+        }
+        let to = back.runs.len().to_u32()
+        if (same.replace(i, .None) ?? .None) is .Some(part) {
+            if move part is .Made { head, .. } { back.parts.push(.Made { head: move head, from, to }) }
+        } else {
+            let p = std.mem.replace(mut open[s], Paragraph { inlines: [] })
+            p.inlines = []
+            let weight = p.weight
+            back.parts.push(.Made { head: .New { p: Box.new(move p), weight: .Some(weight) }, from, to })
+        }
+    }
+    (move made, move back)
+}
+
+/// `second` undoes a later change, which gave `count` blocks from block `at` of the range of `first`, which undoes
+/// an earlier one. Both as one, without what came in between.
+pub fn both(move first: Recipe, move second: Recipe, at: u64, count: u64) -> Recipe {
+    let Recipe { parts: outer, runs: outer_runs, fresh: outer_fresh } = move first
+    let Recipe { parts: inner, runs: inner_runs, fresh: inner_fresh } = move second
+    let mid = inner.len()
+    // Whole paragraphs that `first` takes apart have to be apart.
+    let apart: Vec<bool> = Vec.filled(mid, false)
+    for part in outer {
+        if part is .Made { head, from, to } {
+            if head is .Same { src, .. } && src.to_u64() >= at && src.to_u64() < at + mid { apart[src.to_u64() - at] = true }
+            for k in from.to_u64()..to.to_u64() {
+                let src = outer_runs[k].src.to_u64()
+                if outer_runs[k].src != FRESH && src >= at && src < at + mid { apart[src - at] = true }
+            }
+        }
+    }
+    let given: Vec<Option<Part>> = Vec.with_capacity(mid)
+    // Runs of each inner paragraph, which stay when the part itself is taken.
+    let span: Vec<(u32, u32)> = Vec.with_capacity(mid)
+    let still: Vec<Option<u32>> = Vec.with_capacity(mid)
+    for part in move inner {
+        let i = given.len()
+        still.push(if part is .Moved { src } { .Some(src) } else { .None })
+        match move part {
+            .Whole { b } => {
+                if apart[i] && b is .Para { .. } {
+                    if move b is .Para { p: boxed } {
+                        let p = boxed.take()
+                        let from = inner_fresh.len().to_u32()
+                        let items = std.mem.take(mut p.inlines)
+                        for it in move items { inner_fresh.push(move it) }
+                        let r = inner_runs.len().to_u32()
+                        inner_runs.push(Run { src: FRESH, from, to: inner_fresh.len().to_u32(), fmt: KEEP })
+                        span.push((r, r + 1))
+                        let weight = p.weight
+                        given.push(.Some(.Made { head: .New { p: Box.new(move p), weight: .Some(weight) }, from: r, to: r + 1 }))
+                    }
+                } else { span.push((0, 0)); given.push(.Some(.Whole { b: move b })) }
+            },
+            .Moved { src } => { span.push((0, 0)); given.push(.Some(.Moved { src })) },
+            .Made { head, from, to } => { span.push((from, to)); given.push(.Some(.Made { head: move head, from, to })) },
+        }
+    }
+    let shift = at.to_u32()
+    let out = Recipe { parts: Vec.with_capacity(outer.len()), runs: [], fresh: [] }
+    for part in move outer {
+        match move part {
+            .Whole { b } => out.parts.push(.Whole { b: move b }),
+            .Moved { src } => {
+                let i = src.to_u64()
+                if i < at || i >= at + mid { out.parts.push(.Moved { src: beyond(src, at, mid, count) }); continue }
+                if (given.replace(i - at, .None) ?? .None) is .Some(q) {
+                    match move q {
+                        .Whole { b } => out.parts.push(.Whole { b: move b }),
+                        .Moved { src: s } => out.parts.push(.Moved { src: s + shift }),
+                        .Made { head, from, to } => {
+                            let first_run = out.runs.len().to_u32()
+                            for k in from.to_u64()..to.to_u64() { out.add_run(inner_runs[k], shift, KEEP, mut inner_fresh) }
+                            let h: Head = match move head {
+                                .Same { src: s, origin, weight } => .Same { src: s + shift, origin, weight },
+                                other => move other,
+                            }
+                            out.parts.push(.Made { head: move h, from: first_run, to: out.runs.len().to_u32() })
+                        },
+                    }
+                }
+            },
+            .Made { head, from, to } => {
+                let first_run = out.runs.len().to_u32()
+                for k in from.to_u64()..to.to_u64() {
+                    let r = outer_runs[k]
+                    if r.src == FRESH { out.add_run(r, 0, KEEP, mut outer_fresh); continue }
+                    let i = r.src.to_u64()
+                    if i < at || i >= at + mid { out.runs.push(Run { src: beyond(r.src, at, mid, count), from: r.from, to: r.to, fmt: r.fmt }); continue }
+                    let (a, b) = span[i - at]
+                    if a == b {
+                        // An old block as it is, unless it is a paragraph without items.
+                        if still[i - at] is .Some(s) { out.runs.push(Run { src: s + shift, from: r.from, to: r.to, fmt: r.fmt }) }
+                        continue
+                    }
+                    // The runs that make up items [r.from, r.to) of that paragraph.
+                    let pos: u32 = 0
+                    for m in a.to_u64()..b.to_u64() {
+                        let q = inner_runs[m]
+                        let n = q.to - q.from
+                        let lo = std.num.max(r.from, pos)
+                        let hi = std.num.min(r.to, pos + n)
+                        if lo < hi { out.add_run(Run { src: q.src, from: q.from + (lo - pos), to: q.from + (hi - pos), fmt: q.fmt }, shift, r.fmt, mut inner_fresh) }
+                        pos += n
+                    }
+                }
+                let h: Head = match move head {
+                    .New { p, weight } => .New { p: move p, weight },
+                    .Same { src, origin, weight } => {
+                        let i = src.to_u64()
+                        if i < at || i >= at + mid { .Same { src: beyond(src, at, mid, count), origin, weight } } else {
+                            let q = (given.replace(i - at, .None) ?? .None) ?? Part.Moved { src: 0 }
+                            match move q {
+                                .Moved { src: s } => .Same { src: s + shift, origin, weight },
+                                .Made { head: inside, .. } => match move inside {
+                                    .Same { src: s, .. } => .Same { src: s + shift, origin, weight },
+                                    .New { p: boxed, .. } => {
+                                        let p = boxed.take()
+                                        p.origin = origin
+                                        .New { p: Box.new(move p), weight }
+                                    },
+                                },
+                                .Whole { .. } => .New { p: Box.new(Paragraph { inlines: [] }), weight },
+                            }
+                        }
+                    },
+                }
+                out.parts.push(.Made { head: move h, from: first_run, to: out.runs.len().to_u32() })
+            },
+        }
+    }
+    out
+}
+
+/// Number after both recipes of a block that only the first touches.
+priv fn beyond(src: u32, at: u64, mid: u64, count: u64) -> u32 { if src.to_u64() < at { src } else { (src.to_u64() + count - mid).to_u32() } }
+
+/// Add `r`, whose blocks count from `shift`; fresh items move over from `from`. `fmt` wins over the run's own.
+priv fn Recipe.add_run(mut x: Recipe, r: Run, shift: u32, fmt: u32, mut from: Vec<Inline>) {
+    let style = if fmt != KEEP { fmt } else { r.fmt }
+    if r.src != FRESH { x.runs.push(Run { src: r.src + shift, from: r.from, to: r.to, fmt: style }); return }
+    let first = x.fresh.len().to_u32()
+    for i in r.from..r.to {
+        let it = take(mut from, i.to_u64())
+        if style != KEEP { it = styled_as(move it, style).0 }
+        x.fresh.push(move it)
+    }
+    x.runs.push(Run { src: FRESH, from: first, to: x.fresh.len().to_u32(), fmt: KEEP })
+}

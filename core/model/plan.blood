@@ -1,0 +1,539 @@
+/// Edits of paragraphs, worked out without copying any of their content. A plan says which old items stay and
+/// describes new ones by pieces of old text and of the text typed; only `make` copies, and what it is going
+/// to copy is known before.
+namespace nightlife.model
+
+/// `Cut.src` of the text typed.
+priv const TYPED: u32 = 4_294_967_294
+
+/// Item `i` of old paragraph `src`, or draft `i` if that is `FRESH`. `fmt` is `KEEP` or the item's new format.
+@derive(Copy)
+priv struct Ref { src: u32, i: u32, fmt: u32 }
+
+/// Bytes `[from, to)` of the text of item `i` of paragraph `src`.
+@derive(Copy)
+priv struct Cut { src: u32, i: u32, from: u64, to: u64 }
+
+@derive(Copy, Eq)
+priv enum Kind { Text, Open, Close, Anchor }
+
+/// A new item: text with the properties of the old item `src`, `i` unless `bare`, a second start of the
+/// container that item starts, or a second end of it.
+priv struct Draft { kind: Kind, src: u32, i: u32, bare: bool, fmt: u32, scope: u32, cuts: Vec<Cut>, len: u64 }
+
+/// What a new paragraph takes over besides items: from paragraph `like`, except the section break.
+@derive(Copy)
+pub struct Rest { pub like: u32, pub attrs: bool, pub scope: u32, pub section: Option<u32>, pub lost: u64 }
+
+pub struct Plan {
+    priv src: Vec<view Paragraph>
+    priv typed: view str
+    priv drafts: Vec<Draft>
+}
+
+pub fn Plan.new(move src: Vec<view Paragraph>, typed: str) -> Plan { Plan { src: move src, typed, drafts: [] } }
+
+/// Paragraph `k` as it is.
+pub fn Plan.rest(x: Plan, k: u64) -> Rest {
+    let p = x.src[k]
+    Rest { like: k.to_u32(), attrs: true, scope: p.scope, section: if p.section == "" { .None } else { .Some(k.to_u32()) }, lost: p.lost_sections }
+}
+pub fn Plan.items(x: Plan, k: u64) -> Vec<Ref> { Vec.from_fn(x.src[k].inlines.len(), { i => Ref { src: k.to_u32(), i: i.to_u32(), fmt: KEEP } }) }
+
+/// The old item that `r` is, or is made after.
+priv fn Plan.under(x: Plan, r: Ref) -> view Inline from { x } {
+    let (src, i) = x.origin(r)
+    let p: view Paragraph = x.src[src]
+    p.item(i)
+}
+
+priv fn Paragraph.item(p: Paragraph, i: u64) -> view Inline { p.inlines[i] }
+
+/// Paragraph and number of the old item that `r` is, or is made after.
+priv fn Plan.origin(x: Plan, r: Ref) -> (u64, u64) {
+    if r.src != FRESH { return (r.src.to_u64(), r.i.to_u64()) }
+    let d = x.drafts[r.i.to_u64()]
+    (d.src.to_u64(), d.i.to_u64())
+}
+
+priv fn Plan.kind(x: Plan, r: Ref) -> Kind {
+    if r.src == FRESH { return x.drafts[r.i.to_u64()].kind }
+    match x.under(r) { .Text { .. } => .Text, .Open { .. } => .Open, .Close { .. } => .Close, .Opaque { .. } => .Anchor }
+}
+
+/// Length of its text.
+priv fn Plan.len(x: Plan, r: Ref) -> u64 { if r.src == FRESH { x.drafts[r.i.to_u64()].len } else { text_len(x.under(r)) } }
+priv fn Plan.scope(x: Plan, r: Ref) -> u32 { if r.src == FRESH { x.drafts[r.i.to_u64()].scope } else { x.under(r).scope() } }
+priv fn Plan.fmt(x: Plan, r: Ref) -> u32 {
+    if r.fmt != KEEP { return r.fmt }
+    if r.src == FRESH { return x.drafts[r.i.to_u64()].fmt }
+    if x.under(r) is .Text { fmt, .. } { fmt } else { 0 }
+}
+priv fn Plan.is_bare(x: Plan, r: Ref) -> bool {
+    if r.src == FRESH && x.drafts[r.i.to_u64()].bare { return true }
+    if x.under(r) is .Text { props, attrs, .. } { props == "" && attrs == "" } else { true }
+}
+
+/// Do two texts differ in nothing but the words?
+priv fn Plan.alike(x: Plan, a: Ref, b: Ref) -> bool {
+    if x.fmt(a) != x.fmt(b) { return false }
+    if x.is_bare(a) || x.is_bare(b) { return x.is_bare(a) && x.is_bare(b) }
+    if x.scope(a) != x.scope(b) { return false }
+    if x.under(a) is .Text { props: p, attrs: q, .. } && x.under(b) is .Text { props: s, attrs: t, .. } { p == s && q == t } else { false }
+}
+
+/// Bytes `[from, to)` of the text of `r`.
+priv fn Plan.cuts(x: Plan, r: Ref, from: u64, to: u64) -> Vec<Cut> {
+    let out: Vec<Cut> = []
+    if r.src != FRESH {
+        if from < to { out.push(Cut { src: r.src, i: r.i, from, to }) }
+        return out
+    }
+    let pos: u64 = 0
+    for c in x.drafts[r.i.to_u64()].cuts {
+        let n = c.to - c.from
+        let lo = std.num.max(from, pos)
+        let hi = std.num.min(to, pos + n)
+        if lo < hi { out.push(Cut { src: c.src, i: c.i, from: c.from + (lo - pos), to: c.from + (hi - pos) }) }
+        pos += n
+    }
+    out
+}
+
+priv fn Plan.draft(mut x: Plan, move d: Draft) -> Ref {
+    x.drafts.push(move d)
+    Ref { src: FRESH, i: (x.drafts.len() - 1).to_u32(), fmt: KEEP }
+}
+
+/// Text like `r` with other words and format `fmt`.
+priv fn Plan.text_like(mut x: Plan, r: Ref, move cuts: Vec<Cut>, fmt: u32) -> Ref {
+    let len: u64 = 0
+    for c in cuts { len += c.to - c.from }
+    let bare = x.is_bare(r)
+    let scope = x.scope(r)
+    let (src, i) = if r.src == FRESH { (x.drafts[r.i.to_u64()].src, x.drafts[r.i.to_u64()].i) } else { (r.src, r.i) }
+    x.draft(Draft { kind: .Text, src, i, bare, fmt, scope, cuts: move cuts, len })
+}
+
+/// Merge equal neighbours and drop empty text, keeping one empty text item when no other text is
+/// left so the formatting survives for the next insertion.
+priv fn Plan.tidy(mut x: Plan, list: Vec<Ref>) -> Vec<Ref> {
+    let has_text = list.any({ r => x.len(r) > 0 })
+    let out: Vec<Ref> = Vec.with_capacity(list.len())
+    let kept_empty = false
+    // Is the last one a draft made here?
+    let own = false
+    for r in list {
+        if x.kind(r) == .Text {
+            let n = x.len(r)
+            if n == 0 {
+                if has_text || kept_empty { continue }
+                kept_empty = true
+            } else if out.len() > 0 && x.kind(out[out.len() - 1]) == .Text && x.alike(out[out.len() - 1], r) {
+                let last = out[out.len() - 1]
+                if !own {
+                    last = x.text_like(last, x.cuts(last, 0, x.len(last)), x.fmt(last))
+                    out[out.len() - 1] = last
+                    own = true
+                }
+                let more = x.cuts(r, 0, n)
+                let k = last.i.to_u64()
+                for c in more { x.drafts[k].cuts.push(c) }
+                x.drafts[k].len = x.drafts[k].len + n
+                continue
+            }
+        }
+        out.push(r)
+        own = false
+    }
+    out
+}
+
+/// Where text typed at a boundary goes. Prefer the run on the left, then the one on the right, but
+/// do not extend a hyperlink or tracked insertion that ends or starts exactly there.
+@derive(Copy)
+priv enum Slot {
+    Inside { idx: u64, at: u64 }
+    NewAt { idx: u64, like: u64 }
+}
+
+priv fn find_slot(p: Paragraph, off: u64) -> Slot {
+    let pos: u64 = 0
+    let depth: u64 = 0
+    let outer: u64 = 0
+    let left: Option<(u64, u64)> = .None
+    let left_exit: Option<u64> = .None
+    let empty: Option<u64> = .None
+    let like: u64 = p.inlines.len()
+    for i in 0..p.inlines.len() {
+        match p.inlines[i] {
+            .Text { text, .. } => {
+                let n = text.len()
+                if n == 0 {
+                    if depth == 0 && empty.is_none() { empty = .Some(i) }
+                    like = i
+                } else {
+                    if pos < off && off < pos + n { return .Inside { idx: i, at: off - pos } }
+                    if pos + n == off {
+                        if depth == 0 { return .Inside { idx: i, at: n } }
+                        left = .Some((i, depth))
+                        left_exit = .None
+                    } else if pos == off {
+                        // First text to the right of the boundary.
+                        if depth == 0 { return .Inside { idx: i, at: 0 } }
+                        if left is .Some(l) {
+                            if left_exit is .Some(x) { return .NewAt { idx: x, like: l.0 } }
+                            return .Inside { idx: l.0, at: text_len(p.inlines[l.0]) }
+                        }
+                        return .NewAt { idx: outer, like: i }
+                    }
+                    pos += n
+                }
+            },
+            .Open { .. } => {
+                if depth == 0 { outer = i }
+                depth += 1
+            },
+            .Close { .. } => {
+                if depth > 0 { depth -= 1 }
+                if depth == 0 && left.is_some() && left_exit.is_none() { left_exit = .Some(i + 1) }
+            },
+            .Opaque { .. } => (),
+        }
+    }
+    if left is .Some(l) {
+        if left_exit is .Some(x) { return .NewAt { idx: x, like: l.0 } }
+        return .Inside { idx: l.0, at: text_len(p.inlines[l.0]) }
+    }
+    if empty is .Some(i) { return .Inside { idx: i, at: 0 } }
+    .NewAt { idx: p.inlines.len(), like }
+}
+
+priv fn text_len(it: Inline) -> u64 {
+    if it is .Text { text, .. } { text.len() } else { 0 }
+}
+
+/// The text typed, at `off` of paragraph 0.
+pub fn Plan.insert(mut x: Plan, off: u64) -> Vec<Ref> {
+    let list = x.items(0)
+    let p = x.src[0]
+    let all = Cut { src: TYPED, i: 0, from: 0, to: x.typed.len() }
+    match find_slot(p, off) {
+        .Inside { idx, at } => {
+            let r = list[idx]
+            let cuts = x.cuts(r, 0, at)
+            cuts.push(all)
+            for c in x.cuts(r, at, x.len(r)) { cuts.push(c) }
+            list[idx] = x.text_like(r, move cuts, x.fmt(r))
+        },
+        .NewAt { idx, like } => {
+            // Carry the visible formatting over but not the container's own run properties.
+            let fmt = if like < list.len() { x.fmt(list[like]) } else { 0 }
+            let i = if like < list.len() { like.to_u32() } else { 0 }
+            let made = x.draft(Draft { kind: .Text, src: 0, i, bare: true, fmt, scope: p.scope, cuts: [all], len: x.typed.len() })
+            let more: Vec<Ref> = Vec.with_capacity(list.len() + 1)
+            for k in 0..=list.len() {
+                if k == idx { more.push(made) }
+                if k < list.len() { more.push(list[k]) }
+            }
+            list = move more
+        },
+    }
+    x.tidy(list)
+}
+
+/// Remove the text bytes `[from, to)`. Zero-width items stay.
+pub fn Plan.remove(mut x: Plan, list: Vec<Ref>, from: u64, to: u64) -> Vec<Ref> {
+    let out: Vec<Ref> = Vec.with_capacity(list.len())
+    let pos: u64 = 0
+    for r in list {
+        let n = x.len(r)
+        let end = pos + n
+        if n == 0 || end <= from || pos >= to { out.push(r); pos = end; continue }
+        let cuts = if from > pos { x.cuts(r, 0, from - pos) } else { [] }
+        if to < end { for c in x.cuts(r, to - pos, n) { cuts.push(c) } }
+        out.push(x.text_like(r, move cuts, x.fmt(r)))
+        pos = end
+    }
+    x.tidy(out)
+}
+
+/// `.None` when nothing would change.
+pub fn Plan.format(mut x: Plan, from: u64, to: u64, mask: u32, values: u32) -> Option<Vec<Ref>> {
+    let list = x.items(0)
+    let out: Vec<Ref> = Vec.with_capacity(list.len() + 2)
+    let pos: u64 = 0
+    let changed = false
+    for r in list {
+        let n = x.len(r)
+        let end = pos + n
+        let a = std.num.max(from, pos)
+        let b = std.num.min(to, end)
+        let fmt = x.fmt(r)
+        let want = (fmt & ~mask) | (values & mask)
+        if x.kind(r) != .Text || a >= b || want == fmt { out.push(r); pos = end; continue }
+        changed = true
+        if a == pos && b == end { out.push(Ref { src: r.src, i: r.i, fmt: want }) } else {
+            if a > pos { out.push(x.text_like(r, x.cuts(r, 0, a - pos), fmt)) }
+            out.push(x.text_like(r, x.cuts(r, a - pos, b - pos), want))
+            if b < end { out.push(x.text_like(r, x.cuts(r, b - pos, n), fmt)) }
+        }
+        pos = end
+    }
+    if !changed { return .None }
+    .Some(x.tidy(out))
+}
+
+/// Split at `off`, for a paragraph that otherwise is like `rest`. The second half ends where the original did,
+/// so it keeps the section break.
+pub fn Plan.split(mut x: Plan, list: Vec<Ref>, rest: Rest, off: u64) -> ((Vec<Ref>, Rest), (Vec<Ref>, Rest)) {
+    let left: Vec<Ref> = []
+    let right: Vec<Ref> = []
+    let stack: Vec<Ref> = []
+    let pos: u64 = 0
+    let going_right = off == 0
+    for r in list {
+        if going_right { right.push(r); continue }
+        match x.kind(r) {
+            .Text => {
+                let n = x.len(r)
+                let end = pos + n
+                if end <= off && !(pos == off && n > 0) {
+                    left.push(r)
+                } else {
+                    if pos < off { left.push(x.text_like(r, x.cuts(r, 0, off - pos), x.fmt(r))) }
+                    going_right = true
+                    x.reopen(mut left, mut right, stack)
+                    right.push(x.text_like(r, x.cuts(r, off - pos, n), x.fmt(r)))
+                }
+                pos = end
+            },
+            .Open => {
+                if pos == off {
+                    going_right = true
+                    x.reopen(mut left, mut right, stack)
+                    right.push(r)
+                } else {
+                    left.push(r)
+                    stack.push(r)
+                }
+            },
+            .Close => {
+                left.push(r)
+                let _ = stack.try_pop()
+            },
+            .Anchor => left.push(r),
+        }
+    }
+    // What the second half starts with was perhaps joined to this paragraph from another scope.
+    let scope_b = if right.len() > 0 { x.scope(right[0]) } else { rest.scope }
+    // Keep typing formatting on whichever side ended up without text.
+    let texts = [r for r in list if x.kind(r) == .Text]
+    if texts.len() > 0 {
+        let (first, last) = (texts[0], texts[texts.len() - 1])
+        if !left.any({ r => x.kind(r) == .Text }) { left.push(x.text_like(first, [], x.fmt(first))) }
+        if !right.any({ r => x.kind(r) == .Text }) { right.push(x.text_like(last, [], x.fmt(last))) }
+    }
+    let a = rest
+    a.section = .None
+    let b = rest
+    b.attrs = false
+    b.scope = scope_b
+    b.lost = 0
+    ((x.tidy(left), a), (x.tidy(right), b))
+}
+
+priv fn Plan.reopen(mut x: Plan, mut left: Vec<Ref>, mut right: Vec<Ref>, stack: Vec<Ref>) {
+    let i = stack.len()
+    while i > 0 {
+        i -= 1
+        if x.splits(stack[i]) { left.push(x.again(stack[i], .Close)) }
+    }
+    for r in stack { if x.splits(r) { right.push(x.again(r, .Open)) } }
+}
+
+priv fn Plan.splits(x: Plan, r: Ref) -> bool { if x.under(r) is .Open { splits, .. } { splits } else { false } }
+
+priv fn Plan.again(mut x: Plan, r: Ref, kind: Kind) -> Ref {
+    let scope = x.scope(r)
+    let (src, i) = if r.src == FRESH { (x.drafts[r.i.to_u64()].src, x.drafts[r.i.to_u64()].i) } else { (r.src, r.i) }
+    x.draft(Draft { kind, src, i, bare: true, fmt: 0, scope, cuts: [], len: 0 })
+}
+
+priv fn Plan.is_empty_text(x: Plan, r: Ref) -> bool { x.kind(r) == .Text && x.len(r) == 0 }
+
+/// Farthest look back for the start of a container; a longer one just stays split.
+const MERGE_REACH: u64 = 1000
+
+/// Index of the start that the container's end at `at` belongs to.
+priv fn Plan.opening(x: Plan, items: Vec<Ref>, at: u64) -> Option<u64> {
+    let depth: u64 = 0
+    let i = at
+    while i > 0 && at - i < MERGE_REACH {
+        i -= 1
+        match x.kind(items[i]) {
+            .Close => depth += 1,
+            .Open => {
+                if depth == 0 { return .Some(i) }
+                depth -= 1
+            },
+            .Text | .Anchor => (),
+        }
+    }
+    .None
+}
+
+/// When `items` ends with a container that `next` starts with again (a split hyperlink, say), take
+/// out the end and the new start, so that they are one container again.
+priv fn Plan.close_gap(x: Plan, mut items: Vec<Ref>, mut next: Vec<Ref>) {
+    loop {
+        let j = items.len()
+        while j > 0 && x.is_empty_text(items[j - 1]) { j -= 1 }
+        let k: u64 = 0
+        while k < next.len() && x.is_empty_text(next[k]) { k += 1 }
+        if j == 0 || k == next.len() || x.kind(items[j - 1]) != .Close { return }
+        let .Some(o) = x.opening(items, j - 1) else { return }
+        if x.kind(next[k]) != .Open || !x.splits(next[k]) || x.under(items[o]) != x.under(next[k]) { return }
+        let _ = items.try_remove(j - 1)
+        let _ = next.try_remove(k)
+    }
+}
+
+/// Join lists of items of the paragraphs in order. The properties of the first paragraph win, or those of the
+/// last one with `keep_last`. Of several section breaks the last wins and the others are counted as lost.
+pub fn Plan.join(mut x: Plan, move lists: Vec<Vec<Ref>>, keep_last: bool) -> (Vec<Ref>, Rest) {
+    let last = lists.len() - 1
+    let rest = x.rest(if keep_last { last } else { 0 })
+    rest.section = .None
+    rest.lost = 0
+    let items: Vec<Ref> = []
+    let typed = false
+    let i: u64 = 0
+    for next in move lists {
+        let own = x.rest(i)
+        rest.lost += own.lost
+        if own.section.is_some() {
+            if rest.section.is_some() { rest.lost += 1 }
+            rest.section = own.section
+        }
+        if i > 0 { x.close_gap(mut items, mut next) }
+        for r in next {
+            // An emptied paragraph leaves its typing format only when its properties win, and one is enough.
+            if x.is_empty_text(r) && ((keep_last && i < last) || typed) { continue }
+            typed = typed || x.kind(r) == .Text
+            items.push(r)
+        }
+        i += 1
+    }
+    (x.tidy(items), rest)
+}
+
+/// Those of `list` that are not old items, and the old ones.
+pub fn Plan.apart(_x: Plan, list: Vec<Ref>) -> (Vec<Ref>, Vec<Ref>) {
+    ([r for r in list if r.src == FRESH], [r for r in list if r.src != FRESH])
+}
+
+/// What an item costs a keystroke in its paragraph, in bytes of text.
+const ITEM_LENGTH: u64 = 8
+
+/// How long a paragraph of these items is, for the work of editing it.
+pub fn Plan.length(x: Plan, list: Vec<Ref>) -> u64 {
+    let n: u64 = 0
+    for r in list { n += ITEM_LENGTH + x.len(r) }
+    n
+}
+
+/// Is a paragraph with this `rest` the old one but for its items?
+priv fn Plan.is_same(x: Plan, r: Rest) -> bool {
+    let p = x.src[r.like.to_u64()]
+    (r.attrs || p.attrs == "") && r.scope == p.scope && r.lost == p.lost_sections && r.section == (if p.section == "" { .None } else { .Some(r.like) })
+}
+
+priv fn Plan.head(x: Plan, r: Rest) -> Paragraph {
+    let p = x.src[r.like.to_u64()]
+    Paragraph {
+        inlines: [], props: p.props.clone(), attrs: if r.attrs { p.attrs.clone() } else { "" }, scope: r.scope, page_before: p.page_before,
+        section: if r.section is .Some(k) { x.src[k.to_u64()].section.clone() } else { "" }, lost_sections: r.lost,
+    }
+}
+
+/// The new item `i`, copied together.
+priv fn Plan.build(x: Plan, i: u64) -> Inline {
+    let d = x.drafts[i]
+    let like = x.src[d.src.to_u64()].inlines
+    if d.kind == .Text {
+        let text = std.bytes.Bytes.with_capacity(d.len)
+        for c in d.cuts {
+            if c.src == TYPED { text.push_str(x.typed[c.from..c.to]) } else {
+                if x.src[c.src.to_u64()].inlines[c.i.to_u64()] is .Text { text: old, .. } { text.push_str(old[c.from..c.to]) }
+            }
+        }
+        let words = std.text.from_utf8_lossy(text.into_vec())
+        if !d.bare && like[d.i.to_u64()] is .Text { props, attrs, .. } {
+            return .Text { text: move words, props: props.clone(), attrs: attrs.clone(), fmt: d.fmt, scope: d.scope }
+        }
+        return .Text { text: move words, props: "", attrs: "", fmt: d.fmt, scope: d.scope }
+    }
+    if like[d.i.to_u64()] is .Open { raw, close, splits, scope, inner } {
+        if d.kind == .Close { return .Close { raw: close.clone(), scope } }
+        return .Open { raw: raw.clone(), close: close.clone(), splits, scope, inner }
+    }
+    nothing()
+}
+
+/// Memory of the new item `i`.
+priv fn Plan.cost(x: Plan, i: u64) -> u64 {
+    let d = x.drafts[i]
+    let n = ITEM + d.len
+    // The paragraph may have no old item at all.
+    if d.kind == .Text && d.bare { return n }
+    match x.src[d.src.to_u64()].inlines[d.i.to_u64()] {
+        .Text { props, attrs, .. } => n += props.len() + attrs.len(),
+        .Open { raw, close, .. } => n += close.len() + (if d.kind == .Open { raw.len() } else { 0 }),
+        .Close { .. } | .Opaque { .. } => (),
+    }
+    n
+}
+
+/// Paragraphs of these items. All of them must be new.
+pub fn Plan.paragraph(x: Plan, list: Vec<Ref>, rest: Rest) -> Paragraph {
+    let p = x.head(rest)
+    for r in list { if r.src == FRESH { p.inlines.push(x.build(r.i.to_u64())) } }
+    p
+}
+
+/// The recipe for paragraphs of `made`, where old paragraph `k` is block `at[k]` of the range; `.None` if it
+/// would copy more than `room` bytes.
+pub fn Plan.make(x: Plan, made: Vec<(Vec<Ref>, Rest)>, at: Vec<u32>, room: u64) -> Option<Recipe> {
+    let same: Vec<bool> = []
+    let gone: Vec<bool> = Vec.filled(x.src.len(), false)
+    let cost: u64 = 0
+    let count: u64 = 0
+    for m in made {
+        let k = m.1.like.to_u64()
+        let whole = x.is_same(m.1) && !gone[k]
+        if whole { gone[k] = true } else {
+            cost += x.src[k].props.len() + x.src[k].attrs.len()
+            if m.1.section is .Some(s) { cost += x.src[s.to_u64()].section.len() }
+        }
+        same.push(whole)
+        for r in m.0 { if r.src == FRESH { cost += x.cost(r.i.to_u64()); count += 1 } }
+    }
+    if cost > room { return .None }
+    let out = Recipe { parts: [], runs: [], fresh: Vec.with_capacity(count) }
+    for i in 0..made.len() {
+        let from = out.runs.len()
+        for r in made[i].0 {
+            let (src, k) = if r.src == FRESH { (FRESH, out.fresh.len().to_u32()) } else { (at[r.src.to_u64()], r.i) }
+            if r.src == FRESH { out.fresh.push(x.build(r.i.to_u64())) }
+            let n = out.runs.len()
+            if n > from && out.runs[n - 1].src == src && out.runs[n - 1].to == k && out.runs[n - 1].fmt == r.fmt { out.runs[n - 1].to = k + 1 } else {
+                out.runs.push(Run { src, from: k, to: k + 1, fmt: r.fmt })
+            }
+        }
+        let rest = made[i].1
+        let head: Head = if same[i] { .Same { src: at[rest.like.to_u64()], origin: .None, weight: .None } } else { .New { p: Box.new(x.head(rest)), weight: .None } }
+        out.parts.push(.Made { head: move head, from: from.to_u32(), to: out.runs.len().to_u32() })
+    }
+    .Some(move out)
+}

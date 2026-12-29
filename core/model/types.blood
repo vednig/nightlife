@@ -85,8 +85,14 @@ pub enum EditError {
     BadFormatBits
     /// Text holds a character XML 1.0 cannot store; `at` is its byte offset.
     BadChar { at: u64 }
-    /// The result would be past the `Limits`.
+    /// The document could not be saved and opened again within the `Limits`.
     TooLarge
+    /// The paragraph is or would become too long to type in or to format.
+    TooLong
+    /// The change and what undoing it needs would take too much memory together.
+    NoRoom
+    /// The paragraphs declare too many XML names of their own to become one.
+    Tangled
 }
 
 pub fn Paragraph.empty() -> Paragraph {
