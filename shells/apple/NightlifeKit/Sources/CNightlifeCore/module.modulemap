@@ -1,0 +1,4 @@
+module CNightlifeCore [system] {
+    header "shim.h"
+    export *
+}

@@ -1,0 +1,5 @@
+/build/
+/NightWord.xcodeproj/
+/NightlifeKit/.build/
+/NightlifeKit/.swiftpm/
+/generated/

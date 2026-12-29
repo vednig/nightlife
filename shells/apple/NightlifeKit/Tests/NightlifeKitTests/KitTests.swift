@@ -1,0 +1,248 @@
+import XCTest
+@testable import NightlifeKit
+
+/// Runs against whichever core `scripts/test-kit.sh` links. Nothing here depends on the double.
+@MainActor
+final class KitTests: XCTestCase {
+    static let core = try! Core()
+    var core: Core { Self.core }
+
+    static func fixture(_ name: String) throws -> Data {
+        let apple = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return try Data(contentsOf: apple.appendingPathComponent("UITests/Fixtures/\(name)"))
+    }
+
+    func open(_ name: String) throws -> EditorController { try EditorController(document: core.openDocx(Self.fixture(name))) }
+
+    func text(_ editor: EditorController) throws -> [String] {
+        try (0..<editor.document.paragraphCount()).map { try editor.document.paragraphText($0) }
+    }
+
+    func testHandshakeAndRegistry() throws {
+        XCTAssertEqual(Core.abiVersion >> 16, 1)
+        let registry = try core.commands()
+        for id in CommandID.allCases {
+            let command = try XCTUnwrap(registry[id], id.rawValue)
+            XCTAssertNotNil(Shortcut(command.shortcutMac), "\(id.rawValue): \(command.shortcutMac)")
+        }
+        XCTAssertEqual(Shortcut(try XCTUnwrap(registry[.saveAs]).shortcutMac)?.display, "⇧⌘S")
+        XCTAssertNil(Shortcut("-"))
+        XCTAssertNil(Shortcut("F12"))
+    }
+
+    func testCorruptFileIsAFormatErrorWithAMessage() throws {
+        XCTAssertThrowsError(try core.openDocx(Self.fixture("corrupt.docx"))) { error in
+            guard case NightlifeError.format(let message) = error else { return XCTFail("\(error)") }
+            XCTAssertFalse(message.isEmpty)
+        }
+        XCTAssertThrowsError(try core.openDocx(Data()))
+    }
+
+    func testClosedDocumentHandleIsRejected() throws {
+        let document = try core.newDocument()
+        try document.close()
+        XCTAssertThrowsError(try document.paragraphCount()) { error in
+            guard case NightlifeError.invalidHandle = error else { return XCTFail("\(error)") }
+        }
+    }
+
+    func testFailedTransactionIsAborted() throws {
+        let document = try core.newDocument()
+        XCTAssertThrowsError(try document.transaction { txn in
+            try txn.insert("kept?", paragraph: 0, byteOffset: 0)
+            try txn.insert("x", paragraph: 0, byteOffset: 999)
+        })
+        XCTAssertEqual(try document.paragraphText(0), "")
+        // A leaked transaction would make this begin fail.
+        try document.transaction { try $0.insert("ok", paragraph: 0, byteOffset: 0) }
+        XCTAssertEqual(try document.paragraphText(0), "ok")
+    }
+
+    func testOpenEditFormatSaveReopen() throws {
+        let editor = try open("sample.docx")
+        XCTAssertEqual(try text(editor)[0], "Night sky evenings")
+        editor.move(.documentEnd)
+        editor.insert("\nBring tea")
+        editor.move(.wordLeft, extend: true)
+        XCTAssertEqual(editor.selectedText, "tea")
+        editor.toggle(.bold)
+        XCTAssertTrue(editor.format.contains(.bold))
+
+        let again = try EditorController(document: core.openDocx(editor.document.saveDocx()))
+        XCTAssertEqual(try text(again), try text(editor))
+        again.move(.documentEnd)
+        again.move(.wordLeft, extend: true)
+        XCTAssertEqual(again.selectedText, "tea")
+        XCTAssertEqual(again.format, [.bold])
+        again.select(anchor: TextPosition(para: 2, byte: 6), head: TextPosition(para: 2, byte: 18))
+        XCTAssertEqual(again.selectedText, "warm clothes")
+        XCTAssertEqual(again.format, [.bold])
+    }
+
+    func testUndoRedoRestoreText() throws {
+        let editor = try EditorController(document: core.newDocument())
+        XCTAssertFalse(editor.canUndo)
+        editor.insert("one")
+        editor.insert("\n")
+        editor.insert("two")
+        XCTAssertEqual(try text(editor), ["one", "two"])
+        XCTAssertTrue(editor.undo())
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(try text(editor), ["one"])
+        XCTAssertTrue(editor.redo())
+        XCTAssertTrue(editor.redo())
+        XCTAssertEqual(try text(editor), ["one", "two"])
+        XCTAssertFalse(editor.redo())
+        XCTAssertFalse(editor.canRedo)
+    }
+
+    func testDeleteAcrossParagraphsJoins() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("alpha\nbeta\ngamma")
+        editor.select(anchor: TextPosition(para: 0, byte: 2), head: TextPosition(para: 2, byte: 3))
+        editor.deleteBackward()
+        XCTAssertEqual(try text(editor), ["alma"])
+        XCTAssertEqual(editor.head, TextPosition(para: 0, byte: 2))
+        editor.insert("\n")
+        XCTAssertEqual(try text(editor), ["al", "ma"])
+        editor.deleteBackward()
+        XCTAssertEqual(try text(editor), ["alma"])
+        editor.move(.left)
+        editor.insert("\n")
+        editor.move(.left)
+        editor.deleteForward()
+        XCTAssertEqual(try text(editor), ["alma"])
+    }
+
+    func testBackspaceRemovesAWholeCharacter() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("a👨‍👩‍👧e\u{301}")
+        editor.deleteBackward()
+        XCTAssertEqual(try text(editor), ["a👨‍👩‍👧"])
+        editor.deleteBackward()
+        XCTAssertEqual(try text(editor), ["a"])
+    }
+
+    func testTypingFormatWithCollapsedCaret() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("plain ")
+        editor.toggle(.bold)
+        editor.toggle(.underline)
+        editor.insert("loud")
+        editor.select(anchor: TextPosition(para: 0, byte: 6), head: TextPosition(para: 0, byte: 10))
+        XCTAssertEqual(editor.format, [.bold, .underline])
+        editor.select(anchor: TextPosition(para: 0, byte: 0), head: TextPosition(para: 0, byte: 10))
+        XCTAssertEqual(editor.format, [])
+        editor.move(.documentEnd)
+        editor.insert("\n")
+        editor.insert("next")
+        editor.move(.wordLeft, extend: true)
+        XCTAssertEqual(editor.format, [.bold, .underline])
+    }
+
+    func testHitTestingInvertsCaretGeometry() throws {
+        let editor = try open("sample.docx")
+        XCTAssertGreaterThan(editor.displayList.lines.count, 5, "the long paragraph wraps")
+        for line in editor.displayList.lines {
+            for run in line.runs {
+                XCTAssertEqual(run.advances.count, run.text.unicodeScalars.count)
+                XCTAssertEqual(run.advances.reduce(0, +), run.w)
+                for stop in run.caretStops {
+                    let position = TextPosition(para: line.para, byte: stop.byte)
+                    let rect = editor.caretRect(position)
+                    XCTAssertEqual(editor.position(at: CGPoint(x: rect.minX, y: rect.midY)), position)
+                }
+            }
+        }
+    }
+
+    func testVerticalMovementKeepsTheColumn() throws {
+        let editor = try open("sample.docx")
+        let start = editor.position(at: CGPoint(x: 300, y: editor.caretRect(TextPosition(para: 1, byte: 0)).midY))
+        editor.select(anchor: start, head: start)
+        let x = editor.caretRect(start).minX
+        editor.move(.down)
+        XCTAssertEqual(editor.head.para, 1)
+        XCTAssertGreaterThan(editor.head, start)
+        editor.move(.up)
+        XCTAssertEqual(editor.caretRect(editor.head).minX, x, accuracy: 0.01)
+        editor.move(.lineEnd)
+        XCTAssertEqual(editor.lineIndex(of: editor.head), editor.lineIndex(of: start))
+        editor.move(.lineStart, extend: true)
+        XCTAssertTrue(editor.hasSelection)
+    }
+
+    func testLayoutFollowsWidth() throws {
+        let editor = try open("sample.docx")
+        let wide = editor.lineCount
+        editor.setLayoutWidth(340_000)
+        XCTAssertGreaterThan(editor.lineCount, wide)
+        XCTAssertLessThanOrEqual(editor.displayList.lines.flatMap(\.runs).map { $0.x + $0.w }.max()!, 340_000)
+    }
+
+    func testCompositionStaysOutOfTheDocumentUntilCommitted() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("ab")
+        editor.move(.left)
+        editor.setMarked("にほ", selection: NSRange(location: 2, length: 0))
+        XCTAssertEqual(try text(editor), ["ab"])
+        XCTAssertEqual(editor.inputText as String, "aにほb")
+        XCTAssertEqual(editor.markedRange, NSRange(location: 1, length: 2))
+        XCTAssertEqual(editor.inputSelection, NSRange(location: 3, length: 0))
+        editor.insert("日本")
+        XCTAssertEqual(try text(editor), ["a日本b"])
+        XCTAssertNil(editor.marked)
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(try text(editor), ["ab"])
+        editor.setMarked("x", selection: NSRange(location: 1, length: 0))
+        editor.setMarked("", selection: NSRange(location: 0, length: 0))
+        XCTAssertEqual(try text(editor), ["ab"])
+    }
+
+    func testUTF16MappingRoundTrips() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("é😀x\n\nぬ")
+        for offset in [0, 1, 3, 4, 5, 6, 7] {
+            XCTAssertEqual(editor.inputOffset(of: editor.position(atInputOffset: offset)), offset)
+        }
+        editor.insert("!", replacingInputRange: NSRange(location: 1, length: 2))
+        XCTAssertEqual(try text(editor), ["é!x", "", "ぬ"])
+    }
+
+    func testReportForATable() throws {
+        let editor = try open("table.docx")
+        XCTAssertTrue(editor.report.unsupported.contains { $0.construct == "w:tbl" })
+        XCTAssertTrue(try open("sample.docx").report.unsupported.isEmpty)
+    }
+
+    func testFontsRegister() { XCTAssertEqual(FontBook.missing, []) }
+
+    func testFocusRingContrast() {
+        func luminance(_ c: CGColor) -> Double {
+            let k = c.components!.prefix(3).map { v -> Double in v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2]
+        }
+        func ratio(_ a: CGColor, _ b: CGColor) -> Double {
+            let (x, y) = (luminance(a), luminance(b))
+            return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+        for dark in [false, true] {
+            for contrast in [false, true] {
+                let t = PageTheme.current(dark: dark, highContrast: contrast)
+                XCTAssertGreaterThanOrEqual(ratio(t.accent, t.canvas), 3)
+                XCTAssertGreaterThanOrEqual(ratio(t.text, t.sheet), 7)
+                XCTAssertGreaterThanOrEqual(ratio(t.text, t.selection), 4.5)
+            }
+        }
+    }
+
+    /// Not a budget gate: prints the G1 cost of one keystroke in a long document.
+    func testReportsKeystrokeCostInALongDocument() throws {
+        let clock = ContinuousClock()
+        var editor: EditorController!
+        let opened = try clock.measure { editor = try open("long.docx") }
+        let typed = clock.measure { for _ in 0..<5 { editor.insert("x") } }
+        print("TIMING core=\(ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] ?? "?") lines=\(editor.lineCount) open+layout=\(opened) keystroke=\(typed / 5)")
+        XCTAssertGreaterThan(editor.lineCount, 1000)
+    }
+}
