@@ -158,7 +158,7 @@ static void sync_format_toggles(NightWordWindow *self) {
 
 static void show_fidelity_dialog(NightWordWindow *self) {
   AdwDialog *dlg = adw_dialog_new();
-  adw_dialog_set_title(dlg, "Document Info & Fidelity Report");
+  adw_dialog_set_title(dlg, "Document Info and Fidelity Report");
   adw_dialog_set_content_width(dlg, 460);
   adw_dialog_set_content_height(dlg, 420);
 
@@ -699,7 +699,7 @@ static GtkWidget *build_backstage_page(NightWordWindow *self) {
       {"Open…", "Open an existing DOCX file", "document-open-symbolic", "win.open"},
       {"Save", "Write changes atomically to disk", "document-save-symbolic", "win.save"},
       {"Save As…", "Save a copy under a new file name", "document-save-as-symbolic", "win.save-as"},
-      {"Document Info & Fidelity Report", "Inspect preserved parts and unsupported constructs", "dialog-information-symbolic", "win.info"},
+      {"Document Info and Fidelity Report", "Inspect preserved parts and unsupported constructs", "dialog-information-symbolic", "win.info"},
   };
 
   for (size_t i = 0; i < G_N_ELEMENTS(rows); i++) {
