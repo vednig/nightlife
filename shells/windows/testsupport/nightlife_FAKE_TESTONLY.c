@@ -1,38 +1,243 @@
-/* TEST ONLY fake bridge. Never package or use in release builds. */
+/*
+ * TEST ONLY. A stand-in for the document core, contract v1.1, so that the managed code can be tested without it.
+ * Never package it and never use it as evidence for the product: "DOCX" bytes here are plain UTF-8 text with '\n' between
+ * paragraphs, every character is 5000 milli-points wide, and boundaries are far simpler than UAX #29.
+ * It does no locking, holds a fixed number of objects and does not check every argument the real core checks.
+ */
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#define OK 0
-#define INVALID_HANDLE 1
-#define UTF8 3
-#define TXN 6
-typedef struct { char text[4096]; int dirty, active; } Doc;
-typedef struct { uint64_t id; unsigned char *p; size_t n; } Buf;
-static Doc docs[128]; static int doc_used[128]; static unsigned char buffers[128][8192]; static size_t blen[128]; static int bused[128]; static int txn_doc=-1; static uint32_t trap;
-uint32_t blood_last_trap_code(void){return trap;}
-int32_t blood_thread_enter(void){return 0;} void blood_thread_leave(void){}
-uint32_t nl_abi_version(void){return 0x10000;}
-int32_t nl_ctx_new(uint32_t a,uint32_t b,uint64_t*out){(void)a;(void)b;*out=1;return OK;}
-int32_t nl_ctx_free(uint64_t c){(void)c;return OK;}
-int32_t nl_ctx_last_error(uint64_t c,uint64_t*out){(void)c;*out=0;return OK;}
-static uint64_t mkbuf(const void*p,size_t n){int i;for(i=0;i<128&&bused[i];i++);if(i==128)return 0;bused[i]=1;blen[i]=n;memcpy(buffers[i],p,n);return i+1;}
-int32_t nl_buf_len(uint64_t c,uint64_t b,uint64_t*out){(void)c;if(!b||b>128||!bused[b-1])return INVALID_HANDLE;*out=blen[b-1];return OK;}
-int32_t nl_buf_copy(uint64_t c,uint64_t b,uint8_t*d,size_t n){(void)c;if(!b||b>128||!bused[b-1])return INVALID_HANDLE;if(n<blen[b-1])return 7;memcpy(d,buffers[b-1],blen[b-1]);return OK;}
-int32_t nl_buf_free(uint64_t c,uint64_t b){(void)c;if(!b||b>128||!bused[b-1])return INVALID_HANDLE;bused[b-1]=0;return OK;}
-int32_t nl_doc_new(uint64_t c,uint64_t*out){(void)c;int i;for(i=0;i<128&&doc_used[i];i++);if(i==128)return 11;doc_used[i]=1;docs[i]=(Doc){.active=0};*out=i+1;return OK;}
-int32_t nl_doc_open_docx(uint64_t c,const uint8_t*p,size_t n,uint64_t*out){(void)c;for(size_t i=0;i<n;i++)if(p[i]>=0x80)return UTF8;int r=nl_doc_new(c,out);if(r)return r;Doc*d=&docs[*out-1];size_t len=n<4000?n:4000;memcpy(d->text,p,len);d->text[len]=0;return OK;}
-int32_t nl_doc_close(uint64_t c,uint64_t d){(void)c;if(!d||d>128||!doc_used[d-1])return INVALID_HANDLE;doc_used[d-1]=0;return OK;}
-int32_t nl_doc_save_docx(uint64_t c,uint64_t d,uint64_t*out){if(!d||d>128||!doc_used[d-1])return INVALID_HANDLE;*out=mkbuf(docs[d-1].text,strlen(docs[d-1].text));(void)c;return *out?OK:11;}
-int32_t nl_doc_paragraph_count(uint64_t c,uint64_t d,uint64_t*out){(void)c;if(!d||d>128||!doc_used[d-1])return INVALID_HANDLE;*out=1;return OK;}
-int32_t nl_doc_paragraph_text(uint64_t c,uint64_t d,uint64_t p,uint64_t*out){if(!d||d>128||!doc_used[d-1])return INVALID_HANDLE;if(p)return 7;*out=mkbuf(docs[d-1].text,strlen(docs[d-1].text));(void)c;return OK;}
-int32_t nl_doc_fidelity_report(uint64_t c,uint64_t d,uint64_t*out){(void)c;if(!d||d>128||!doc_used[d-1])return INVALID_HANDLE;const char*s="{\"format\":\"docx\",\"level\":\"F1\",\"unsupported\":[],\"content_loss\":false}";*out=mkbuf(s,strlen(s));return OK;}
-int32_t nl_doc_is_dirty(uint64_t c,uint64_t d,uint32_t*out){(void)c;if(!d||d>128||!doc_used[d-1])return INVALID_HANDLE;*out=docs[d-1].dirty;return OK;}
-int32_t nl_txn_begin(uint64_t c,uint64_t d,uint64_t*out){(void)c;if(txn_doc>=0)return TXN;if(!d||d>128||!doc_used[d-1])return INVALID_HANDLE;txn_doc=d-1;*out=d;return OK;}
-int32_t nl_txn_insert_text(uint64_t c,uint64_t t,uint64_t p,uint64_t o,const uint8_t*s,size_t n){(void)c;(void)p;if(txn_doc<0||t!=txn_doc+1)return TXN;Doc*d=&docs[txn_doc];size_t z=strlen(d->text);if(o>z||z+n>=sizeof(d->text))return 7;memmove(d->text+o+n,d->text+o,z-o+1);memcpy(d->text+o,s,n);return OK;}
-int32_t nl_txn_delete_text(uint64_t c,uint64_t t,uint64_t p,uint64_t o,uint64_t n){(void)c;(void)t;(void)p;(void)o;(void)n;return TXN;}
-int32_t nl_txn_set_format(uint64_t c,uint64_t t,uint64_t p,uint64_t o,uint64_t n,uint32_t m,uint32_t v){(void)c;(void)t;(void)p;(void)o;(void)n;(void)m;(void)v;return TXN;}
-int32_t nl_txn_commit(uint64_t c,uint64_t t){(void)c;if(txn_doc<0||t!=txn_doc+1)return TXN;docs[txn_doc].dirty=1;txn_doc=-1;return OK;}
-int32_t nl_txn_abort(uint64_t c,uint64_t t){(void)c;if(txn_doc<0||t!=txn_doc+1)return TXN;txn_doc=-1;return OK;}
-int32_t nl_doc_undo(uint64_t c,uint64_t d,uint32_t*out){(void)c;(void)d;*out=0;return OK;} int32_t nl_doc_redo(uint64_t c,uint64_t d,uint32_t*out){return nl_doc_undo(c,d,out);}
-int32_t nl_doc_layout(uint64_t c,uint64_t d,uint32_t w,uint64_t*out){(void)c;(void)d;(void)w;const char*s="{\"v\":1,\"lines\":[]}";*out=mkbuf(s,strlen(s));return OK;}
-int32_t nl_command_list(uint64_t c,uint64_t*out){(void)c;const char*s="{\"v\":1,\"commands\":[{\"id\":\"file.save_as\",\"label\":\"Save As\",\"shortcut\":{\"default\":\"F12\",\"apple\":\"Shift+Command+S\"},\"owner\":\"document\"}]}";*out=mkbuf(s,strlen(s));return OK;}
+
+enum { OK, INVALID_HANDLE, INVALID_ARG, UTF8, FORMAT, UNSUPPORTED, TXN_STATE, RANGE, VERSION, THREAD, TRAP, INTERNAL };
+enum { MAX = 256, DEPTH = 100, ADVANCE = 5000, LINE_H = 13428, ASCENT = 10474, PAGE_H = 792000, MARGIN = 72000 };
+
+/* Text of all paragraphs joined by '\n', with one format byte per text byte. */
+typedef struct { char *text; uint8_t *fmt; size_t len; } Model;
+typedef struct { Model now, saved, begin, undo[DEPTH], redo[DEPTH]; int undos, redos, txn, used; } Doc;
+typedef struct { char *p; size_t n; int used; } Buf;
+
+static Doc docs[MAX];
+static Buf bufs[MAX];
+static int32_t trap, trap_next, lost, live_buffers, fail_copy;
+static char last_error[256];
+
+/* ---- Test controls ---- */
+void nl_fake_trap_next(void) { trap_next = 1; }
+void nl_fake_fail_copy(int32_t on) { fail_copy = on; }
+int32_t nl_fake_live_buffers(void) { return live_buffers; }
+
+int32_t blood_last_trap_code(void) { return trap; }
+int32_t blood_thread_enter(void) { return 0; }
+void blood_thread_leave(void) {}
+
+static int32_t fail(int32_t status, const char *message) { snprintf(last_error, sizeof last_error, "%s", message); return status; }
+/* Every document call starts here: maybe trap, and refuse to work after a trap, as the real core does. */
+#define ENTER do { trap = 0; if (lost) return INTERNAL; if (trap_next) { trap_next = 0; trap = 7; lost = 1; return 0; } } while (0)
+#define DOC(d) Doc *doc = d && d <= MAX && docs[d - 1].used ? &docs[d - 1] : NULL; if (!doc) return fail(INVALID_HANDLE, "no such document")
+#define TXN(t) Doc *doc = t && t <= MAX && docs[t - 1].used ? &docs[t - 1] : NULL; if (!doc || !doc->txn) return fail(TXN_STATE, "no open transaction")
+
+static Model copy(const Model *m) {
+    Model c = { malloc(m->len + 1), malloc(m->len + 1), m->len };
+    memcpy(c.text, m->text, m->len + 1);
+    memcpy(c.fmt, m->fmt, m->len + 1);
+    return c;
+}
+static void drop(Model *m) { free(m->text); free(m->fmt); memset(m, 0, sizeof *m); }
+static int same(const Model *a, const Model *b) { return a->len == b->len && !memcmp(a->text, b->text, a->len) && !memcmp(a->fmt, b->fmt, a->len); }
+
+static uint64_t buffer(const char *p, size_t n) {
+    for (int i = 0; i < MAX; i++) if (!bufs[i].used) {
+        bufs[i] = (Buf){ malloc(n + 1), n, 1 };
+        memcpy(bufs[i].p, p, n);
+        live_buffers++;
+        return i + 1;
+    }
+    return 0;
+}
+static int is_start(unsigned char c) { return (c & 0xC0) != 0x80; }
+static size_t para_count(const Model *m) { size_t n = 1; for (size_t i = 0; i < m->len; i++) n += m->text[i] == '\n'; return n; }
+/* Byte range of a paragraph in the joined text. */
+static int para(const Model *m, uint64_t p, size_t *start, size_t *end) {
+    size_t at = 0;
+    for (; p; p--) { while (at < m->len && m->text[at] != '\n') at++; if (at++ >= m->len) return 0; }
+    *start = at;
+    while (at < m->len && m->text[at] != '\n') at++;
+    *end = at;
+    return 1;
+}
+
+uint32_t nl_abi_version(void) { trap = 0; return 0x10001; }
+int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) { trap = 0; lost = 0; *out = 0; if (major != 1 || minor > 1) return VERSION; *out = 1; return OK; }
+int32_t nl_ctx_free(uint64_t c) {
+    (void)c; trap = 0; lost = 0;
+    for (int i = 0; i < MAX; i++) {
+        if (bufs[i].used) { free(bufs[i].p); bufs[i].used = 0; live_buffers--; }
+        if (!docs[i].used) continue;
+        drop(&docs[i].now); drop(&docs[i].saved); drop(&docs[i].begin);
+        while (docs[i].undos) drop(&docs[i].undo[--docs[i].undos]);
+        while (docs[i].redos) drop(&docs[i].redo[--docs[i].redos]);
+        docs[i].used = 0;
+    }
+    return OK;
+}
+int32_t nl_ctx_last_error(uint64_t c, uint64_t *out) { (void)c; trap = 0; *out = lost ? 0 : buffer(last_error, strlen(last_error)); return lost ? INTERNAL : OK; }
+
+#define BUF(b) Buf *buf = b && b <= MAX && bufs[b - 1].used ? &bufs[b - 1] : NULL; if (!buf) return INVALID_HANDLE
+int32_t nl_buf_len(uint64_t c, uint64_t b, uint64_t *out) { (void)c; trap = 0; BUF(b); *out = buf->n; return OK; }
+int32_t nl_buf_copy(uint64_t c, uint64_t b, uint8_t *dst, size_t n) { (void)c; trap = 0; BUF(b); if (fail_copy || n < buf->n) return RANGE; memcpy(dst, buf->p, buf->n); return OK; }
+int32_t nl_buf_free(uint64_t c, uint64_t b) { (void)c; trap = 0; BUF(b); free(buf->p); buf->used = 0; live_buffers--; return OK; }
+
+int32_t nl_doc_open_docx(uint64_t c, const uint8_t *bytes, size_t len, uint64_t *out) {
+    (void)c; *out = 0; ENTER;
+    if (len >= 7 && !memcmp(bytes, "CORRUPT", 7)) return fail(FORMAT, "The file is damaged.");
+    if (len >= 9 && !memcmp(bytes, "ENCRYPTED", 9)) return fail(UNSUPPORTED, "The file is encrypted.");
+    for (int i = 0; i < MAX; i++) if (!docs[i].used) {
+        Model m = { malloc(len + 1), calloc(len + 1, 1), len };
+        if (len) memcpy(m.text, bytes, len);
+        m.text[len] = 0;
+        docs[i] = (Doc){ .now = m, .used = 1 };
+        docs[i].saved = copy(&m);
+        *out = i + 1;
+        return OK;
+    }
+    return INTERNAL;
+}
+int32_t nl_doc_new(uint64_t c, uint64_t *out) { return nl_doc_open_docx(c, (const uint8_t *)"", 0, out); }
+int32_t nl_doc_save_docx(uint64_t c, uint64_t d, uint64_t *out) { (void)c; *out = 0; ENTER; DOC(d); if (doc->txn) return fail(TXN_STATE, "transaction open"); *out = buffer(doc->now.text, doc->now.len); return OK; }
+int32_t nl_doc_mark_saved(uint64_t c, uint64_t d) { (void)c; ENTER; DOC(d); drop(&doc->saved); doc->saved = copy(&doc->now); return OK; }
+int32_t nl_doc_close(uint64_t c, uint64_t d) { (void)c; ENTER; DOC(d); doc->used = 0; return OK; }
+int32_t nl_doc_is_dirty(uint64_t c, uint64_t d, uint32_t *out) { (void)c; *out = 0; ENTER; DOC(d); *out = !same(&doc->now, &doc->saved); return OK; }
+int32_t nl_doc_paragraph_count(uint64_t c, uint64_t d, uint64_t *out) { (void)c; *out = 0; ENTER; DOC(d); *out = para_count(&doc->now); return OK; }
+int32_t nl_doc_paragraph_text(uint64_t c, uint64_t d, uint64_t p, uint64_t *out) {
+    (void)c; *out = 0; ENTER; DOC(d); size_t s, e;
+    if (!para(&doc->now, p, &s, &e)) return fail(RANGE, "no such paragraph");
+    *out = buffer(doc->now.text + s, e - s);
+    return OK;
+}
+int32_t nl_doc_fidelity_report(uint64_t c, uint64_t d, uint64_t *out) {
+    (void)c; *out = 0; ENTER; DOC(d);
+    static const char plain[] = "{\"format\":\"docx\",\"level\":\"F1\",\"preserved_parts\":[],\"unsupported\":[],\"content_loss\":false}";
+    static const char macro[] = "{\"format\":\"docx\",\"level\":\"F1\",\"preserved_parts\":[\"word/vbaProject.bin\"],\"unsupported\":[{\"construct\":\"vbaProject.bin\",\"count\":1,\"handling\":\"preserved-verbatim\",\"location\":\"word/vbaProject.bin\"}],\"content_loss\":false}";
+    *out = strstr(doc->now.text, "MACRO") ? buffer(macro, sizeof macro - 1) : buffer(plain, sizeof plain - 1);
+    return OK;
+}
+
+/* Extend marks U+0300..U+036F stick to the character before them; a word is a run of spaces or of other characters. */
+static int breaks(const char *t, size_t s, size_t at, size_t e, uint32_t kind) {
+    if (at == s || at == e) return 1;
+    unsigned char a = t[at];
+    if (!is_start(a) || a == 0xCC || a == 0xCD) return 0;
+    return kind == 1 || (t[at] == ' ') != (t[at - 1] == ' ');
+}
+int32_t nl_doc_boundary(uint64_t c, uint64_t d, uint64_t p, uint64_t at, uint32_t kind, uint32_t dir, uint64_t *out) {
+    (void)c; *out = 0; ENTER; DOC(d); size_t s, e;
+    if (!para(&doc->now, p, &s, &e) || at > e - s) return fail(RANGE, "offset outside the text");
+    size_t i = s + at;
+    if (dir) { while (i < e && !breaks(doc->now.text, s, ++i, e, kind)) {} }
+    else { while (i > s && !breaks(doc->now.text, s, --i, e, kind)) {} }
+    *out = i - s;
+    return OK;
+}
+
+int32_t nl_txn_begin(uint64_t c, uint64_t d, uint64_t *out) { (void)c; *out = 0; ENTER; DOC(d); if (doc->txn) return fail(TXN_STATE, "a transaction is already open"); doc->begin = copy(&doc->now); doc->txn = 1; *out = d; return OK; }
+int32_t nl_txn_insert_text(uint64_t c, uint64_t t, uint64_t p, uint64_t at, const uint8_t *text, size_t n) {
+    (void)c; ENTER; TXN(t); size_t s, e;
+    if (!para(&doc->now, p, &s, &e) || at > e - s || (at < e - s && !is_start(doc->now.text[s + at]))) return fail(RANGE, "offset is not a character boundary");
+    for (size_t i = 0; i < n; i++) if (text[i] < 0x20 && text[i] != '\n' && text[i] != '\t' && text[i] != '\v') return fail(INVALID_ARG, "control character");
+    Model *m = &doc->now; size_t i = s + at; uint8_t f = i > s ? m->fmt[i - 1] : 0;
+    m->text = realloc(m->text, m->len + n + 1); m->fmt = realloc(m->fmt, m->len + n + 1);
+    memmove(m->text + i + n, m->text + i, m->len - i + 1); memmove(m->fmt + i + n, m->fmt + i, m->len - i);
+    memcpy(m->text + i, text, n); memset(m->fmt + i, f, n); m->len += n;
+    return OK;
+}
+int32_t nl_txn_delete_text(uint64_t c, uint64_t t, uint64_t p, uint64_t at, uint64_t n) {
+    (void)c; ENTER; TXN(t); Model *m = &doc->now; size_t s, e;
+    if (!para(m, p, &s, &e) || at > e - s || s + at + n > m->len) return fail(RANGE, "range outside the text");
+    size_t i = s + at;
+    memmove(m->text + i, m->text + i + n, m->len - i - n + 1); memmove(m->fmt + i, m->fmt + i + n, m->len - i - n);
+    m->len -= n;
+    return OK;
+}
+int32_t nl_txn_set_format(uint64_t c, uint64_t t, uint64_t p, uint64_t at, uint64_t n, uint32_t mask, uint32_t values) {
+    (void)c; ENTER; TXN(t); size_t s, e;
+    if (!para(&doc->now, p, &s, &e) || at + n > e - s) return fail(RANGE, "range outside the paragraph");
+    for (size_t i = s + at; i < s + at + n; i++) doc->now.fmt[i] = (uint8_t)((doc->now.fmt[i] & ~mask) | (values & mask));
+    return OK;
+}
+int32_t nl_txn_commit(uint64_t c, uint64_t t) {
+    (void)c; ENTER; TXN(t);
+    doc->txn = 0;
+    if (same(&doc->begin, &doc->now)) { drop(&doc->begin); return OK; }
+    if (doc->undos == DEPTH) { drop(&doc->undo[0]); memmove(doc->undo, doc->undo + 1, sizeof(Model) * --doc->undos); }
+    doc->undo[doc->undos++] = doc->begin;
+    memset(&doc->begin, 0, sizeof(Model));
+    while (doc->redos) drop(&doc->redo[--doc->redos]);
+    return OK;
+}
+int32_t nl_txn_abort(uint64_t c, uint64_t t) { (void)c; ENTER; TXN(t); drop(&doc->now); doc->now = doc->begin; memset(&doc->begin, 0, sizeof(Model)); doc->txn = 0; return OK; }
+int32_t nl_doc_undo(uint64_t c, uint64_t d, uint32_t *out) { (void)c; *out = 0; ENTER; DOC(d); if (doc->txn) return fail(TXN_STATE, "transaction open"); if (doc->undos) { doc->redo[doc->redos++] = doc->now; doc->now = doc->undo[--doc->undos]; *out = 1; } return OK; }
+int32_t nl_doc_redo(uint64_t c, uint64_t d, uint32_t *out) { (void)c; *out = 0; ENTER; DOC(d); if (doc->txn) return fail(TXN_STATE, "transaction open"); if (doc->redos) { doc->undo[doc->undos++] = doc->now; doc->now = doc->redo[--doc->redos]; *out = 1; } return OK; }
+
+/* ---- Layout: fixed pitch, breaks after the last space that fits. A paragraph "[table]" adds a placeholder block. ---- */
+typedef struct { char *p; size_t n, cap; } Out;
+static void put(Out *o, const char *s, size_t n) { if (o->n + n > o->cap) o->p = realloc(o->p, o->cap = (o->cap + n) * 2); memcpy(o->p + o->n, s, n); o->n += n; }
+#define PUTF(o, ...) do { char line[256]; put(o, line, (size_t)snprintf(line, sizeof line, __VA_ARGS__)); } while (0)
+static void run(Out *o, const Model *m, size_t ps, size_t from, size_t to, int *x) {
+    uint8_t f = from < to ? m->fmt[from] : 0; int chars = 0;
+    for (size_t i = from; i < to; i++) chars += is_start(m->text[i]);
+    PUTF(o, "{\"x\":%d,\"w\":%d,\"text\":\"", *x, chars * ADVANCE);
+    for (size_t i = from; i < to; i++) if (m->text[i] == '\t') put(o, "\\t", 2); else { if (m->text[i] == '"' || m->text[i] == '\\') put(o, "\\", 1); put(o, m->text + i, 1); }
+    PUTF(o, "\",\"byte_start\":%zu,\"font\":\"Carlito\",\"size\":11000,\"b\":%d,\"i\":%d,\"u\":%d,\"advances\":[", from - ps, f & 1, f >> 1 & 1, f >> 2 & 1);
+    for (int i = 0; i < chars; i++) PUTF(o, i ? ",%d" : "%d", ADVANCE);
+    put(o, "]}", 2);
+    *x += chars * ADVANCE;
+}
+int32_t nl_doc_layout(uint64_t c, uint64_t d, uint32_t width, uint64_t *out) {
+    (void)c; *out = 0; ENTER; DOC(d);
+    if (width < 36000) return fail(INVALID_ARG, "page too narrow");
+    const Model *m = &doc->now; Out o = {0}, blocks = {0};
+    int fit = ((int)width - 2 * MARGIN) / ADVANCE, pages = 1; long y = MARGIN; size_t s, e;
+    put(&o, "\"lines\":[", 9);
+    for (uint64_t p = 0; para(m, p, &s, &e); p++) {
+        size_t at = s;
+        for (int more = 1; more;) {
+            size_t end = at, space = 0; int n = 0, soft = 0;
+            while (end < e && m->text[end] != '\v') { if (is_start(m->text[end]) && m->text[end] != ' ' && n >= fit) break; n += is_start(m->text[end]); if (m->text[end++] == ' ') space = end; }
+            if (end < e && m->text[end] == '\v') soft = 1; else if (end < e && space) end = space;
+            if (y + LINE_H > (long)pages * PAGE_H - MARGIN) y = (long)pages++ * PAGE_H + MARGIN;
+            if (p || at != s) put(&o, ",", 1);
+            PUTF(&o, "{\"para\":%d,\"y\":%ld,\"baseline\":%ld,\"h\":%d,\"soft_break_after\":%s,\"runs\":[", (int)p, y, y + ASCENT, LINE_H, soft ? "true" : "false");
+            y += LINE_H;
+            int x = MARGIN; size_t from = at;
+            do { size_t to = from; while (to < end && m->fmt[to] == m->fmt[from]) to++; if (from != at) put(&o, ",", 1); run(&o, m, s, from, to, &x); from = to; } while (from < end);
+            put(&o, "]}", 2);
+            at = end + soft;
+            more = at < e || soft;
+        }
+        if (e - s == 7 && !memcmp(m->text + s, "[table]", 7)) {
+            if (blocks.n) put(&blocks, ",", 1);
+            PUTF(&blocks, "{\"kind\":\"table\",\"para_after\":%d,\"y\":%ld,\"h\":24000,\"label\":\"Table (3×2) — not editable in this version\"}", (int)p, y);
+            y += 24000;
+        }
+    }
+    put(&o, "],\"blocks\":[", 12); if (blocks.n) put(&o, blocks.p, blocks.n); put(&o, "]}", 2);
+    Out all = {0}; PUTF(&all, "{\"v\":1,\"page\":{\"w\":%u,\"h\":%d,\"margin\":%d},\"pages\":%d,", width, PAGE_H, MARGIN, pages); put(&all, o.p, o.n);
+    *out = buffer(all.p, all.n);
+    free(o.p); free(blocks.p); free(all.p);
+    return OK;
+}
+
+/* Copied from the real core's reply so that the schema is the same. */
+int32_t nl_command_list(uint64_t c, uint64_t *out) {
+    (void)c; *out = 0; ENTER;
+#define CMD(id, label, key) "{\"id\":\"" id "\",\"label\":\"" label "\",\"shortcut\":{\"default\":\"" key "\",\"apple\":\"\"},\"owner\":\"core\"}"
+    static const char json[] = "{\"v\":1,\"commands\":["
+        CMD("file.new", "New", "Ctrl+N") "," CMD("file.open", "Open", "Ctrl+O") "," CMD("file.save", "Save", "Ctrl+S") ","
+        CMD("file.save_as", "Save As", "F12") "," CMD("file.close", "Close", "Ctrl+W") "," CMD("edit.undo", "Undo", "Ctrl+Z") ","
+        CMD("edit.redo", "Redo", "Ctrl+Y") "," CMD("edit.cut", "Cut", "Ctrl+X") "," CMD("edit.copy", "Copy", "Ctrl+C") ","
+        CMD("edit.paste", "Paste", "Ctrl+V") "," CMD("edit.select_all", "Select All", "Ctrl+A") "," CMD("format.bold", "Bold", "Ctrl+B") ","
+        CMD("format.italic", "Italic", "Ctrl+I") "," CMD("format.underline", "Underline", "Ctrl+U") "]}";
+    *out = buffer(json, sizeof json - 1);
+    return OK;
+}

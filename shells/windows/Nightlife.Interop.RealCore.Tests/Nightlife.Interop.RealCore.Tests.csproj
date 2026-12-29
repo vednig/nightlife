@@ -1,13 +1,35 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><TargetFramework>net8.0</TargetFramework><IsPackable>false</IsPackable><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries><EnableSourceLink>false</EnableSourceLink></PropertyGroup>
-  <ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0"/><PackageReference Include="xunit" Version="2.9.2"/><PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all"/></ItemGroup>
-  <ItemGroup><ProjectReference Include="../Nightlife.Interop/Nightlife.Interop.csproj"/></ItemGroup>
-  <Target Name="RequireRealCore" BeforeTargets="Build" Condition="'$(NightlifeCoreDylib)' == '' or '$(CorpusDir)' == ''">
-    <Error Text="Set NightlifeCoreDylib and CorpusDir to run the real-core suite." />
-  </Target>
-  <Target Name="CopyRealCoreAndCorpus" BeforeTargets="Build" Condition="'$(NightlifeCoreDylib)' != '' and '$(CorpusDir)' != ''">
-    <Copy SourceFiles="$(NightlifeCoreDylib)" DestinationFolder="$(OutDir)" />
-    <ItemGroup><CorpusFiles Include="$(CorpusDir)/*.docx;$(CorpusDir)/*.docm" /></ItemGroup>
-    <Copy SourceFiles="@(CorpusFiles)" DestinationFolder="$(OutDir)corpus" />
+  <!--
+    Runs against the real core. Properties:
+      NightlifeCore  the library to load: libnightlife_core.dylib, libnightlife_core.so or nightlife_core.dll
+      CorpusDir      tests/corpus/docx; the default is right once core/ and tests/corpus/ are merged into this tree
+    Relative paths are relative to the repository root, whatever the current directory.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+    <RepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', '..'))</RepoRoot>
+    <CorpusDir Condition="'$(CorpusDir)' == ''">tests/corpus/docx</CorpusDir>
+    <CorpusPath>$([System.IO.Path]::GetFullPath('$(CorpusDir)', '$(RepoRoot)'))</CorpusPath>
+    <CorePath Condition="'$(NightlifeCore)' != ''">$([System.IO.Path]::GetFullPath('$(NightlifeCore)', '$(RepoRoot)'))</CorePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
+    <ProjectReference Include="../NightWord.Editing/NightWord.Editing.csproj" />
+    <Compile Include="../Nightlife.Interop.Tests/EditorTests.cs;../Nightlife.Interop.Tests/UiThread.cs;../Nightlife.Interop.Tests/AssemblyInfo.cs" LinkBase="Shared" />
+  </ItemGroup>
+  <Target Name="CopyRealCore" BeforeTargets="CopyFilesToOutputDirectory">
+    <Error Condition="'$(CorePath)' == ''" Text="Set -p:NightlifeCore=&lt;path of the real core library&gt;." />
+    <Error Condition="'$(CorePath)' != '' and !Exists('$(CorePath)')" Text="The core library $(CorePath) does not exist." />
+    <ItemGroup><Corpus Include="$(CorpusPath)/*.doc*" /></ItemGroup>
+    <Error Condition="'@(Corpus)' == ''" Text="No corpus files in $(CorpusPath). Set -p:CorpusDir." />
+    <Copy SourceFiles="$(CorePath)" DestinationFolder="$(OutDir)" />
+    <Copy SourceFiles="@(Corpus)" DestinationFolder="$(OutDir)corpus" />
   </Target>
 </Project>
