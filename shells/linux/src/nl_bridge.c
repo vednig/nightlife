@@ -25,24 +25,80 @@ static const char *status_name(int32_t s) {
   }
 }
 
-static char *read_buf_utf8_raw(uint64_t ctx, uint64_t buf, size_t *out_len) {
+/*
+ * Short-circuits before evaluating any C core call expression once b->trapped is
+ * latched (except nl_ctx_free(), which releases the trapped context handle).
+ */
+#define NL_CALL_CHECKED(b, op_name, call_expr, error)                          \
+  (((b) && (b)->trapped && strcmp((op_name), "nl_ctx_free") != 0)              \
+       ? nl_bridge_check((b), NL_E_INTERNAL, (op_name), (error))               \
+       : nl_bridge_check((b), (call_expr), (op_name), (error)))
+
+static int32_t check_no_detail(NlBridge *b, int32_t status, const char *op, GError **out_err) {
+  int32_t checked = nl_check(status);
+  if (checked == NL_E_TRAP) {
+    int32_t trap = blood_last_trap_code();
+    const char *tmsg = blood_last_trap_msg();
+    if (b) b->trapped = true;
+    g_set_error(out_err, NL_BRIDGE_ERROR, NL_E_TRAP,
+                "%s trapped in Blood core (code %d): %s",
+                op ? op : "bridge call", trap, tmsg ? tmsg : "unknown trap");
+    return NL_E_TRAP;
+  }
+  if (checked != NL_OK) {
+    g_set_error(out_err, NL_BRIDGE_ERROR, checked,
+                "%s failed (%s)", op ? op : "bridge call", status_name(checked));
+  }
+  return checked;
+}
+
+static bool checked_buf_free_no_detail(NlBridge *b, uint64_t buf, GError **out_err) {
+  if (!b || buf == 0 || b->ctx == 0) return true;
+  if (b->trapped) return false;
+  return check_no_detail(b, nl_buf_free(b->ctx, buf), "nl_buf_free", out_err) == NL_OK;
+}
+
+static bool checked_buf_free(NlBridge *b, uint64_t buf, GError **error) {
+  if (!b || buf == 0 || b->ctx == 0) return true;
+  if (b->trapped) return false;
+  return nl_bridge_check(b, nl_buf_free(b->ctx, buf), "nl_buf_free", error) == NL_OK;
+}
+
+static void cleanup_buf_on_error(NlBridge *b, uint64_t buf, GError **primary_error) {
+  if (!b || buf == 0 || b->ctx == 0 || b->trapped) return;
+  GError *free_err = NULL;
+  if (!checked_buf_free(b, buf, &free_err)) {
+    if (free_err && free_err->code == NL_E_TRAP && primary_error) {
+      g_clear_error(primary_error);
+      g_propagate_error(primary_error, free_err);
+      free_err = NULL;
+    }
+    g_clear_error(&free_err);
+  }
+}
+
+static char *read_buf_utf8_checked(NlBridge *b, uint64_t buf, size_t *out_len, GError **out_err) {
+  if (!b || b->trapped || b->ctx == 0 || buf == 0) return NULL;
   uint64_t len = 0;
-  int32_t st = nl_buf_len(ctx, buf, &len);
-  if (blood_last_trap_code() != 0 || st != NL_OK) {
-    nl_buf_free(ctx, buf);
+  int32_t st = check_no_detail(b, nl_buf_len(b->ctx, buf, &len), "nl_buf_len", out_err);
+  if (st != NL_OK) {
+    if (!b->trapped) checked_buf_free_no_detail(b, buf, b->trapped ? NULL : out_err);
     return NULL;
   }
   char *dst = g_malloc((gsize)len + 1);
   if (len > 0) {
-    st = nl_buf_copy(ctx, buf, (uint8_t *)dst, (size_t)len);
-    if (blood_last_trap_code() != 0 || st != NL_OK) {
+    st = check_no_detail(b, nl_buf_copy(b->ctx, buf, (uint8_t *)dst, (size_t)len), "nl_buf_copy", out_err);
+    if (st != NL_OK) {
       g_free(dst);
-      nl_buf_free(ctx, buf);
+      if (!b->trapped) checked_buf_free_no_detail(b, buf, NULL);
       return NULL;
     }
   }
   dst[len] = '\0';
-  nl_buf_free(ctx, buf);
+  if (!checked_buf_free_no_detail(b, buf, out_err)) {
+    g_free(dst);
+    return NULL;
+  }
   if (out_len) *out_len = (size_t)len;
   return dst;
 }
@@ -67,11 +123,33 @@ int32_t nl_bridge_check(NlBridge *b, int32_t status, const char *op, GError **er
   if (checked == NL_OK) return NL_OK;
 
   char *detail = NULL;
+  GError *detail_err = NULL;
   if (b && b->ctx != 0 && !b->trapped) {
     uint64_t err_buf = 0;
-    int32_t est = nl_check(nl_ctx_last_error(b->ctx, &err_buf));
+    int32_t est = check_no_detail(b, nl_ctx_last_error(b->ctx, &err_buf),
+                                  "nl_ctx_last_error", &detail_err);
+    if (est == NL_E_TRAP) {
+      g_clear_error(error);
+      g_propagate_error(error, detail_err);
+      return NL_E_TRAP;
+    }
     if (est == NL_OK && err_buf != 0) {
-      detail = read_buf_utf8_raw(b->ctx, err_buf, NULL);
+      g_clear_error(&detail_err);
+      detail = read_buf_utf8_checked(b, err_buf, NULL, &detail_err);
+      if (b->trapped || (detail_err && detail_err->code == NL_E_TRAP)) {
+        g_free(detail);
+        g_clear_error(error);
+        if (detail_err) {
+          g_propagate_error(error, detail_err);
+        } else {
+          g_set_error(error, NL_BRIDGE_ERROR, NL_E_TRAP,
+                      "nl_ctx_last_error detail read trapped in Blood core");
+        }
+        return NL_E_TRAP;
+      }
+      g_clear_error(&detail_err);
+    } else {
+      g_clear_error(&detail_err);
     }
   }
 
@@ -86,39 +164,45 @@ int32_t nl_bridge_check(NlBridge *b, int32_t status, const char *op, GError **er
 
 static bool take_buf_bytes(NlBridge *b, uint64_t buf, GBytes **out_bytes, GError **error) {
   uint64_t len = 0;
-  if (nl_bridge_check(b, nl_buf_len(b->ctx, buf, &len), "nl_buf_len", error) != NL_OK) {
-    nl_buf_free(b->ctx, buf);
+  if (NL_CALL_CHECKED(b, "nl_buf_len", nl_buf_len(b->ctx, buf, &len), error) != NL_OK) {
+    cleanup_buf_on_error(b, buf, error);
     return false;
   }
   uint8_t *raw = g_malloc((gsize)(len > 0 ? len : 1));
   if (len > 0) {
-    if (nl_bridge_check(b, nl_buf_copy(b->ctx, buf, raw, (size_t)len), "nl_buf_copy", error) != NL_OK) {
+    if (NL_CALL_CHECKED(b, "nl_buf_copy", nl_buf_copy(b->ctx, buf, raw, (size_t)len), error) != NL_OK) {
       g_free(raw);
-      nl_buf_free(b->ctx, buf);
+      cleanup_buf_on_error(b, buf, error);
       return false;
     }
   }
-  nl_bridge_check(b, nl_buf_free(b->ctx, buf), "nl_buf_free", NULL);
+  if (!checked_buf_free(b, buf, error)) {
+    g_free(raw);
+    return false;
+  }
   *out_bytes = g_bytes_new_take(raw, (gsize)len);
   return true;
 }
 
 static bool take_buf_utf8(NlBridge *b, uint64_t buf, char **out_utf8, size_t *out_len, GError **error) {
   uint64_t len = 0;
-  if (nl_bridge_check(b, nl_buf_len(b->ctx, buf, &len), "nl_buf_len", error) != NL_OK) {
-    nl_buf_free(b->ctx, buf);
+  if (NL_CALL_CHECKED(b, "nl_buf_len", nl_buf_len(b->ctx, buf, &len), error) != NL_OK) {
+    cleanup_buf_on_error(b, buf, error);
     return false;
   }
   char *s = g_malloc((gsize)len + 1);
   if (len > 0) {
-    if (nl_bridge_check(b, nl_buf_copy(b->ctx, buf, (uint8_t *)s, (size_t)len), "nl_buf_copy", error) != NL_OK) {
+    if (NL_CALL_CHECKED(b, "nl_buf_copy", nl_buf_copy(b->ctx, buf, (uint8_t *)s, (size_t)len), error) != NL_OK) {
       g_free(s);
-      nl_buf_free(b->ctx, buf);
+      cleanup_buf_on_error(b, buf, error);
       return false;
     }
   }
   s[len] = '\0';
-  nl_bridge_check(b, nl_buf_free(b->ctx, buf), "nl_buf_free", NULL);
+  if (!checked_buf_free(b, buf, error)) {
+    g_free(s);
+    return false;
+  }
   *out_utf8 = s;
   if (out_len) *out_len = (size_t)len;
   return true;
@@ -177,32 +261,32 @@ void nl_bridge_shutdown(NlBridge *b) {
 }
 
 bool nl_bridge_doc_new(NlBridge *b, uint64_t *out_doc, GError **error) {
-  return nl_bridge_check(b, nl_doc_new(b->ctx, out_doc), "nl_doc_new", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_doc_new", nl_doc_new(b->ctx, out_doc), error) == NL_OK;
 }
 
 bool nl_bridge_doc_open_docx(NlBridge *b, const uint8_t *bytes, size_t len, uint64_t *out_doc, GError **error) {
-  return nl_bridge_check(b, nl_doc_open_docx(b->ctx, bytes, len, out_doc), "nl_doc_open_docx", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_doc_open_docx", nl_doc_open_docx(b->ctx, bytes, len, out_doc), error) == NL_OK;
 }
 
 bool nl_bridge_doc_save_docx(NlBridge *b, uint64_t doc, GBytes **out_bytes, GError **error) {
   uint64_t buf = 0;
-  if (nl_bridge_check(b, nl_doc_save_docx(b->ctx, doc, &buf), "nl_doc_save_docx", error) != NL_OK) {
+  if (NL_CALL_CHECKED(b, "nl_doc_save_docx", nl_doc_save_docx(b->ctx, doc, &buf), error) != NL_OK) {
     return false;
   }
   return take_buf_bytes(b, buf, out_bytes, error);
 }
 
 bool nl_bridge_doc_close(NlBridge *b, uint64_t doc, GError **error) {
-  return nl_bridge_check(b, nl_doc_close(b->ctx, doc), "nl_doc_close", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_doc_close", nl_doc_close(b->ctx, doc), error) == NL_OK;
 }
 
 bool nl_bridge_doc_paragraph_count(NlBridge *b, uint64_t doc, uint64_t *out_count, GError **error) {
-  return nl_bridge_check(b, nl_doc_paragraph_count(b->ctx, doc, out_count), "nl_doc_paragraph_count", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_doc_paragraph_count", nl_doc_paragraph_count(b->ctx, doc, out_count), error) == NL_OK;
 }
 
 bool nl_bridge_doc_paragraph_text(NlBridge *b, uint64_t doc, uint64_t para, char **out_utf8, GError **error) {
   uint64_t buf = 0;
-  if (nl_bridge_check(b, nl_doc_paragraph_text(b->ctx, doc, para, &buf), "nl_doc_paragraph_text", error) != NL_OK) {
+  if (NL_CALL_CHECKED(b, "nl_doc_paragraph_text", nl_doc_paragraph_text(b->ctx, doc, para, &buf), error) != NL_OK) {
     return false;
   }
   return take_buf_utf8(b, buf, out_utf8, NULL, error);
@@ -210,7 +294,7 @@ bool nl_bridge_doc_paragraph_text(NlBridge *b, uint64_t doc, uint64_t para, char
 
 bool nl_bridge_doc_is_dirty(NlBridge *b, uint64_t doc, bool *out_dirty, GError **error) {
   uint32_t d = 0;
-  if (nl_bridge_check(b, nl_doc_is_dirty(b->ctx, doc, &d), "nl_doc_is_dirty", error) != NL_OK) {
+  if (NL_CALL_CHECKED(b, "nl_doc_is_dirty", nl_doc_is_dirty(b->ctx, doc, &d), error) != NL_OK) {
     return false;
   }
   *out_dirty = (d != 0);
@@ -219,7 +303,7 @@ bool nl_bridge_doc_is_dirty(NlBridge *b, uint64_t doc, bool *out_dirty, GError *
 
 bool nl_bridge_doc_fidelity_report(NlBridge *b, uint64_t doc, NlFidelityReport *out_rep, GError **error) {
   uint64_t buf = 0;
-  if (nl_bridge_check(b, nl_doc_fidelity_report(b->ctx, doc, &buf), "nl_doc_fidelity_report", error) != NL_OK) {
+  if (NL_CALL_CHECKED(b, "nl_doc_fidelity_report", nl_doc_fidelity_report(b->ctx, doc, &buf), error) != NL_OK) {
     return false;
   }
   char *json = NULL;
@@ -238,7 +322,7 @@ bool nl_bridge_doc_fidelity_report(NlBridge *b, uint64_t doc, NlFidelityReport *
 
 bool nl_bridge_doc_layout(NlBridge *b, uint64_t doc, uint32_t width_milli_pt, NlDisplayList *out_dl, GError **error) {
   uint64_t buf = 0;
-  if (nl_bridge_check(b, nl_doc_layout(b->ctx, doc, width_milli_pt, &buf), "nl_doc_layout", error) != NL_OK) {
+  if (NL_CALL_CHECKED(b, "nl_doc_layout", nl_doc_layout(b->ctx, doc, width_milli_pt, &buf), error) != NL_OK) {
     return false;
   }
   char *json = NULL;
@@ -260,9 +344,9 @@ bool nl_bridge_doc_layout_range(NlBridge *b, uint64_t doc, uint32_t width_milli_
 #if defined(NL_ABI_MINOR) && NL_ABI_MINOR >= 2
   if (nl_bridge_has_v12(b)) {
     uint64_t buf = 0;
-    if (nl_bridge_check(
-            b, nl_doc_layout_range(b->ctx, doc, width_milli_pt, y_from, y_to, &buf),
-            "nl_doc_layout_range", error) != NL_OK) {
+    if (NL_CALL_CHECKED(b, "nl_doc_layout_range",
+                        nl_doc_layout_range(b->ctx, doc, width_milli_pt, y_from, y_to, &buf),
+                        error) != NL_OK) {
       return false;
     }
     char *json = NULL;
@@ -287,7 +371,7 @@ bool nl_bridge_doc_layout_range(NlBridge *b, uint64_t doc, uint32_t width_milli_
 
 bool nl_bridge_command_list(NlBridge *b, NlCommandList *out_cmds, GError **error) {
   uint64_t buf = 0;
-  if (nl_bridge_check(b, nl_command_list(b->ctx, &buf), "nl_command_list", error) != NL_OK) {
+  if (NL_CALL_CHECKED(b, "nl_command_list", nl_command_list(b->ctx, &buf), error) != NL_OK) {
     return false;
   }
   char *json = NULL;
@@ -305,33 +389,36 @@ bool nl_bridge_command_list(NlBridge *b, NlCommandList *out_cmds, GError **error
 }
 
 bool nl_bridge_txn_begin(NlBridge *b, uint64_t doc, uint64_t *out_txn, GError **error) {
-  return nl_bridge_check(b, nl_txn_begin(b->ctx, doc, out_txn), "nl_txn_begin", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_txn_begin", nl_txn_begin(b->ctx, doc, out_txn), error) == NL_OK;
 }
 
 bool nl_bridge_txn_insert_text(NlBridge *b, uint64_t txn, uint64_t para, uint64_t byte_offset,
                                const char *utf8, size_t len, GError **error) {
-  return nl_bridge_check(b, nl_txn_insert_text(b->ctx, txn, para, byte_offset, (const uint8_t *)utf8, len),
-                         "nl_txn_insert_text", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_txn_insert_text",
+                         nl_txn_insert_text(b->ctx, txn, para, byte_offset, (const uint8_t *)utf8, len),
+                         error) == NL_OK;
 }
 
 bool nl_bridge_txn_delete_text(NlBridge *b, uint64_t txn, uint64_t para, uint64_t byte_offset,
                                uint64_t byte_len, GError **error) {
-  return nl_bridge_check(b, nl_txn_delete_text(b->ctx, txn, para, byte_offset, byte_len),
-                         "nl_txn_delete_text", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_txn_delete_text",
+                         nl_txn_delete_text(b->ctx, txn, para, byte_offset, byte_len),
+                         error) == NL_OK;
 }
 
 bool nl_bridge_txn_set_format(NlBridge *b, uint64_t txn, uint64_t para, uint64_t byte_offset,
                               uint64_t byte_len, uint32_t mask, uint32_t values, GError **error) {
-  return nl_bridge_check(b, nl_txn_set_format(b->ctx, txn, para, byte_offset, byte_len, mask, values),
-                         "nl_txn_set_format", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_txn_set_format",
+                         nl_txn_set_format(b->ctx, txn, para, byte_offset, byte_len, mask, values),
+                         error) == NL_OK;
 }
 
 bool nl_bridge_txn_commit(NlBridge *b, uint64_t txn, GError **error) {
-  return nl_bridge_check(b, nl_txn_commit(b->ctx, txn), "nl_txn_commit", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_txn_commit", nl_txn_commit(b->ctx, txn), error) == NL_OK;
 }
 
 bool nl_bridge_txn_abort(NlBridge *b, uint64_t txn, GError **error) {
-  return nl_bridge_check(b, nl_txn_abort(b->ctx, txn), "nl_txn_abort", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_txn_abort", nl_txn_abort(b->ctx, txn), error) == NL_OK;
 }
 
 bool nl_bridge_doc_mark_saved(NlBridge *b, uint64_t doc, GError **error) {
@@ -344,7 +431,7 @@ bool nl_bridge_doc_mark_saved(NlBridge *b, uint64_t doc, GError **error) {
     g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "Core ABI v1.1 required for nl_doc_mark_saved");
     return false;
   }
-  return nl_bridge_check(b, nl_doc_mark_saved(b->ctx, doc), "nl_doc_mark_saved", error) == NL_OK;
+  return NL_CALL_CHECKED(b, "nl_doc_mark_saved", nl_doc_mark_saved(b->ctx, doc), error) == NL_OK;
 }
 
 bool nl_bridge_doc_boundary(NlBridge *b, uint64_t doc, uint64_t para, uint64_t byte_offset,
@@ -358,14 +445,15 @@ bool nl_bridge_doc_boundary(NlBridge *b, uint64_t doc, uint64_t para, uint64_t b
     g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "Core ABI v1.1 required for nl_doc_boundary");
     return false;
   }
-  return nl_bridge_check(
-             b, nl_doc_boundary(b->ctx, doc, para, byte_offset, kind, dir, out_byte_offset),
-             "nl_doc_boundary", error) == NL_OK;
+  return NL_CALL_CHECKED(
+             b, "nl_doc_boundary",
+             nl_doc_boundary(b->ctx, doc, para, byte_offset, kind, dir, out_byte_offset),
+             error) == NL_OK;
 }
 
 bool nl_bridge_doc_undo(NlBridge *b, uint64_t doc, bool *out_did, GError **error) {
   uint32_t did = 0;
-  if (nl_bridge_check(b, nl_doc_undo(b->ctx, doc, &did), "nl_doc_undo", error) != NL_OK) {
+  if (NL_CALL_CHECKED(b, "nl_doc_undo", nl_doc_undo(b->ctx, doc, &did), error) != NL_OK) {
     return false;
   }
   *out_did = (did != 0);
@@ -374,7 +462,7 @@ bool nl_bridge_doc_undo(NlBridge *b, uint64_t doc, bool *out_did, GError **error
 
 bool nl_bridge_doc_redo(NlBridge *b, uint64_t doc, bool *out_did, GError **error) {
   uint32_t did = 0;
-  if (nl_bridge_check(b, nl_doc_redo(b->ctx, doc, &did), "nl_doc_redo", error) != NL_OK) {
+  if (NL_CALL_CHECKED(b, "nl_doc_redo", nl_doc_redo(b->ctx, doc, &did), error) != NL_OK) {
     return false;
   }
   *out_did = (did != 0);
