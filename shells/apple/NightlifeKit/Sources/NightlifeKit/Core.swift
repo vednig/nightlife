@@ -47,26 +47,42 @@ public enum NightlifeError: Error, Equatable {
     }
 }
 
-/// What people see. The engine's own message is for developers and goes to the log instead.
+/// What people see: a short title, and the core's own sentence about the failure. Messages the core
+/// writes for developers, and trap records, go to the log only.
 extension NightlifeError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .format: return "This document can’t be opened."
         case .unsupported: return "This document isn’t supported."
         case .invalidUTF8: return "This text can’t be added."
-        case .trap, .version, .internal: return "NightWord can’t continue."
-        default: return "That didn’t work."
+        case .trap: return "This document stopped working."
+        case .version: return "NightWord can’t continue."
+        default: return "NightWord couldn’t do that."
         }
     }
 
     public var failureReason: String? {
         switch self {
-        case .format: return "The file is damaged or isn’t a DOCX document."
-        case .unsupported: return "It may be password-protected, in an older format, or too large."
-        case .invalidUTF8: return "It contains characters that a document can’t hold."
-        case .trap, .internal: return "Something went wrong while working on the document. Quit NightWord and open it again. Changes since you last saved may be lost."
-        case .version: return "This copy of the app is incomplete. Install NightWord again."
-        default: return "Your document hasn’t been changed. Try again, or save a copy and reopen it."
+        case .format(let sentence), .unsupported(let sentence), .internal(let sentence):
+            return sentence.isEmpty ? String(cString: nl_status_text(status)) : sentence
+        default: return String(cString: nl_status_text(status))
+        }
+    }
+
+    private var status: Int32 {
+        switch self {
+        case .invalidHandle: return NL_E_INVALID_HANDLE
+        case .invalidArgument: return NL_E_INVALID_ARG
+        case .invalidUTF8: return NL_E_UTF8
+        case .format: return NL_E_FORMAT
+        case .unsupported: return NL_E_UNSUPPORTED
+        case .transactionState: return NL_E_TXN_STATE
+        case .range: return NL_E_RANGE
+        case .version: return NL_E_VERSION
+        case .thread: return NL_E_THREAD
+        case .trap: return NL_E_TRAP
+        case .internal: return NL_E_INTERNAL
+        case .unknown(let status, _): return status
         }
     }
 
@@ -82,30 +98,29 @@ private let log = Logger(subsystem: "org.nightlife.nightword", category: "engine
 /// Reads one of the engine's JSON payloads. A payload the app can't read is an engine fault, not the user's.
 func decodePayload<T: Decodable>(_ type: T.Type, from json: Data) throws -> T {
     do { return try JSONDecoder().decode(type, from: json) } catch {
-        throw NightlifeError.internal("unreadable \(type): \(error)").logged
+        log.error("unreadable \(type): \(error, privacy: .private)")
+        throw NightlifeError.internal("")
     }
 }
 
-/// One bridge context. The contract is single-threaded per context, so the wrapper is confined to
+/// One bridge context. The app makes one for each document, so a trap loses only the document it
+/// happened in, and opening that again starts afresh. The contract is single-threaded per context, so the wrapper is confined to
 /// the main actor and every call happens on the thread that created it.
 @MainActor
 public final class Core {
     public static let clientMajor: UInt32 = 1
-    public static let clientMinor: UInt32 = 1
+    public static let clientMinor: UInt32 = 2
 
     let ctx: UInt64
-    /// Set by the first trap. The context is lost then, so nothing more is sent to the core, frees included.
+    /// Set by the first trap, and by nothing else: after any other failure, NL_E_INTERNAL included, the
+    /// context and its document stay valid. After a trap nothing more is sent to the core, frees included.
     public private(set) var trap: NightlifeError?
 
-    /// False when built against the fallback transcription of the contract (see shim.h).
-    public static let usesNormativeHeader = NL_APPLE_NORMATIVE_HEADER == 1
     /// Read once, before anything can trap; 0, which no core reports, if this call itself trapped.
     public static let abiVersion: UInt32 = {
         let version = nl_abi_version()
         return blood_last_trap_code() == 0 ? version : 0
     }()
-    /// Contract v1.2: the core can lay out part of a document.
-    public static let laysOutRanges = abiVersion >> 16 == 1 && abiVersion & 0xffff >= 2
 
     public init() throws {
         var handle: UInt64 = 0
@@ -121,9 +136,12 @@ public final class Core {
         ctx = handle
     }
 
-    /// Frees the context and everything it owns. The app keeps one context for its lifetime;
-    /// tests call this to check handle hygiene.
-    public func shutdown() throws { try check { nl_ctx_free(ctx) } }
+    deinit {
+        // As for `Document`: the last reference can go away on any thread.
+        guard trap == nil else { return }
+        let ctx = ctx
+        DispatchQueue.main.async { _ = nl_ctx_free(ctx) }
+    }
 
     // MARK: The checked helpers. Every call that uses a context goes through `call`.
 
@@ -271,14 +289,17 @@ public final class Document {
         return dirty != 0
     }
 
-    public func layout(widthMilliPoints: Int) throws -> DisplayList {
-        try DisplayList(json: core.bytes { nl_doc_layout(core.ctx, handle, UInt32(widthMilliPoints), $0) })
+    // Always at the document's own page width, 0: asking for another throws away the layout the core keeps.
+    // The views zoom instead.
+
+    public func layout() throws -> DisplayList {
+        try DisplayList(json: core.bytes { nl_doc_layout(core.ctx, handle, 0, $0) })
     }
 
-    /// Only the lines and blocks that touch `y`. Needs `Core.laysOutRanges`.
-    public func layout(widthMilliPoints: Int, y: Range<Int>) throws -> DisplayList {
+    /// Only the lines and blocks that touch `y`.
+    public func layout(y: Range<Int>) throws -> DisplayList {
         try DisplayList(json: core.bytes {
-            nl_doc_layout_range(core.ctx, handle, UInt32(widthMilliPoints), UInt64(y.lowerBound), UInt64(y.upperBound), $0)
+            nl_doc_layout_range(core.ctx, handle, 0, UInt64(y.lowerBound), UInt64(y.upperBound), $0)
         })
     }
 

@@ -20,8 +20,8 @@ struct NightWordApp: App {
 /// The engine context lives as long as the app.
 @MainActor
 enum Engine {
-    static let core = Result { try Core() }
-    static let registry: CommandRegistry? = try? core.get().commands()
+    static let start = Result { try Core().commands() }
+    static let registry = try? start.get()
 
     #if NL_FAKE_CORE
     static let isTestDouble = true
@@ -32,7 +32,7 @@ enum Engine {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if case .failure(let error) = Engine.core {
+        if case .failure(let error) = Engine.start {
             NSAlert(error: error).runModal()
             return NSApp.terminate(nil)
         }

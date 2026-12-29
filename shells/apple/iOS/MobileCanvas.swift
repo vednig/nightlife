@@ -23,6 +23,7 @@ final class MobileCanvasScrollView: UIScrollView {
         }
         updateColors()
         canvas.changed = { [weak self] in self?.setNeedsLayout() }
+        addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
     }
 
     @available(*, unavailable)
@@ -34,12 +35,41 @@ final class MobileCanvasScrollView: UIScrollView {
     }
 
     private var laidOutSize = CGSize.zero
+    /// The user chose a size, so rotation no longer changes it.
+    private var isZoomed = false
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
+    @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
+        guard gesture.state == .changed else { return }
+        isZoomed = true
+        let fingers = gesture.location(in: self)
+        zoom(to: min(max(canvas.scale * gesture.scale, canvas.scales(width: bounds.width).smallest), 5), keeping: canvas.sheetPoint(fingers),
+             at: CGPoint(x: fingers.x - bounds.minX, y: fingers.y - bounds.minY))
+        gesture.scale = 1
+    }
+
+    /// Resizes the page around `point` of the sheet, which ends up at `spot` on the screen.
+    private func zoom(to scale: CGFloat, keeping point: CGPoint, at spot: CGPoint) {
+        canvas.scale = scale
+        resize()
+        let target = canvas.onPage(CGRect(origin: point, size: .zero)).origin, inset = adjustedContentInset
+        contentOffset = CGPoint(x: min(max(target.x - spot.x, 0), contentSize.width - bounds.width),
+                                y: max(min(target.y - spot.y, contentSize.height + inset.bottom - bounds.height), -inset.top))
+        setNeedsLayout()
+    }
+
+    private func resize() {
         let size = canvas.fit(width: bounds.width)
         if canvas.frame.size != size { canvas.frame = CGRect(origin: .zero, size: size) }
         if contentSize != size { contentSize = size }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        resize()
+        if laidOutSize.width != bounds.width, !isZoomed {
+            let top = canvas.sheetPoint(bounds.origin).y
+            zoom(to: canvas.scales(width: bounds.width).natural, keeping: CGPoint(x: canvas.columnStart, y: top), at: CGPoint(x: canvas.gutter, y: 0))
+        }
         canvas.showSurface(bounds)
         // The page is one accessibility element, so its placeholders have to be listed beside it.
         let placeholders = canvas.placeholders
@@ -162,8 +192,7 @@ final class MobileCanvas: UIView, UITextInput {
         }
         // The system keeps the selection rectangles it was given, and those only reach a little off screen.
         editor.onWindowChange = { [weak self] in
-            guard let self, editor.hasSelection else { return }
-            for case let display as UITextSelectionDisplayInteraction in interactions { display.setNeedsSelectionUpdate() }
+            if editor.hasSelection { self?.updateSelectionDisplay() }
         }
         editor.onSelectionDidChange = { [weak self] in
             self?.tellKeyboard { $0.selectionDidChange($1) }
@@ -174,6 +203,10 @@ final class MobileCanvas: UIView, UITextInput {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func updateSelectionDisplay() {
+        for case let display as UITextSelectionDisplayInteraction in interactions { display.setNeedsSelectionUpdate() }
+    }
 
     private func tellKeyboard(_ call: (UITextInputDelegate, UITextInput) -> Void) {
         if !fromKeyboard, let inputDelegate { call(inputDelegate, self) }
@@ -206,16 +239,41 @@ final class MobileCanvas: UIView, UITextInput {
 
     /// Heights on the sheet, in milli-points.
     private func heights(_ rect: CGRect) -> Swift.Range<Int> {
-        let from = max(0, rect.minY - sheetOrigin.y), to = max(from, rect.maxY - sheetOrigin.y)
+        let from = max(0, sheetPoint(rect.origin).y), to = max(from, sheetPoint(CGPoint(x: 0, y: rect.maxY)).y)
         return Int(from * 1000)..<Int(to * 1000) + 1
     }
 
-    private func gutter(_ width: CGFloat) -> CGFloat { width < 500 ? 8 : 24 }
+    /// Screen points per point of the page. Lines always break as on the document's own page.
+    var scale: CGFloat = 1 {
+        didSet {
+            guard scale != oldValue else { return }
+            setNeedsDisplay()
+            updateSelectionDisplay()
+        }
+    }
+    private(set) var gutter: CGFloat = 8
 
     func fit(width: CGFloat) -> CGSize {
-        let gutter = gutter(width)
-        if width > 100 { editor.setAvailableWidth(Int((width - 2 * gutter).rounded(.down)) * 1000) }
-        return CGSize(width: width, height: renderer.sheetSize.height + 2 * gutter)
+        gutter = width < 500 ? 8 : 24
+        let sheet = renderer.sheetSize
+        return CGSize(width: max(width, sheet.width * scale + 2 * gutter), height: sheet.height * scale + 2 * gutter)
+    }
+
+    /// The left edge of the text on the sheet.
+    var columnStart: CGFloat { CGFloat(editor.displayList.page.margin) / 1000 }
+
+    /// To begin with, full size or, on a narrower screen, as large as whole lines allow; at the smallest,
+    /// the whole page fits.
+    func scales(width: CGFloat) -> (smallest: CGFloat, natural: CGFloat) {
+        let page = editor.displayList.page, room = max(width - 2 * gutter, 1)
+        let column = CGFloat(page.w - page.margin - (page.margins?.right ?? page.margin)) / 1000
+        return (min(1, room / renderer.sheetSize.width), min(1, room / max(column, 1)))
+    }
+
+    /// From this view's coordinates to the sheet's, and back.
+    func sheetPoint(_ point: CGPoint) -> CGPoint { CGPoint(x: (point.x - sheetOrigin.x) / scale, y: (point.y - sheetOrigin.y) / scale) }
+    func onPage(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX * scale + sheetOrigin.x, y: rect.minY * scale + sheetOrigin.y, width: rect.width * scale, height: rect.height * scale)
     }
 
     var placeholders: [(label: String, frame: CGRect)] {
@@ -223,7 +281,7 @@ final class MobileCanvas: UIView, UITextInput {
     }
 
     private var sheetOrigin: CGPoint {
-        CGPoint(x: ((bounds.width - renderer.sheetSize.width) / 2).rounded(.down), y: gutter(bounds.width))
+        CGPoint(x: ((bounds.width - renderer.sheetSize.width * scale) / 2).rounded(.down), y: gutter)
     }
 
     fileprivate func drawPage(_ rect: CGRect, in context: CGContext) {
@@ -232,8 +290,9 @@ final class MobileCanvas: UIView, UITextInput {
         context.setFillColor(renderer.theme.canvas)
         context.fill(rect)
         context.translateBy(x: origin.x, y: origin.y)
+        context.scaleBy(x: scale, y: scale)
         renderer.drawSheet(in: context, focused: isFirstResponder)
-        let dirty = rect.offsetBy(dx: -origin.x, dy: -origin.y)
+        let dirty = CGRect(origin: sheetPoint(rect.origin), size: CGSize(width: rect.width / scale, height: rect.height / scale))
         renderer.drawPlaceholders(in: context, dirty: dirty)
         renderer.drawText(in: context, dirty: dirty)
         if let marked = editor.marked {
@@ -254,7 +313,7 @@ final class MobileCanvas: UIView, UITextInput {
 
     func revealCaret() {
         guard isFirstResponder, let scroll = superview as? UIScrollView else { return }
-        scroll.scrollRectToVisible(caretRect(for: Position(NSMaxRange(editor.inputSelection))).insetBy(dx: 0, dy: -16), animated: false)
+        scroll.scrollRectToVisible(caretRect(for: Position(NSMaxRange(editor.inputSelection))).insetBy(dx: -4, dy: -16), animated: false)
     }
 
     // MARK: Focus and editing actions
@@ -367,8 +426,6 @@ final class MobileCanvas: UIView, UITextInput {
     func baseWritingDirection(for position: UITextPosition, in direction: UITextStorageDirection) -> NSWritingDirection { .leftToRight }
     func setBaseWritingDirection(_ direction: NSWritingDirection, for range: UITextRange) {}
 
-    private func onPage(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: sheetOrigin.x, dy: sheetOrigin.y) }
-
     func caretRect(for position: UITextPosition) -> CGRect {
         let offset = (position as! Position).offset
         if let marked = editor.marked, let range = editor.markedRange, offset > range.location, offset <= NSMaxRange(range) {
@@ -393,7 +450,7 @@ final class MobileCanvas: UIView, UITextInput {
     }
 
     func closestPosition(to point: CGPoint) -> UITextPosition? {
-        Position(editor.inputOffset(of: editor.position(at: CGPoint(x: point.x - sheetOrigin.x, y: point.y - sheetOrigin.y))))
+        Position(editor.inputOffset(of: editor.position(at: sheetPoint(point))))
     }
 
     func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {

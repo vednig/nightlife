@@ -57,9 +57,6 @@ public final class EditorController: ObservableObject {
         public var selection: NSRange
     }
 
-    /// Page width given to the core; 0 is the document's own.
-    private var width = 0
-    private let naturalWidth: Int
     private var visible: Range<Int>
     /// The last part read outside the window, until the next edit.
     private var aside: LayoutPart?
@@ -76,8 +73,7 @@ public final class EditorController: ObservableObject {
         self.document = document
         // Until a view says otherwise, one screenful at the top.
         visible = 0..<1_000_000
-        window = try Self.read(document, width: 0, y: 0..<2_000_000)
-        naturalWidth = window.displayList.page.w
+        window = try Self.read(document, 0..<2_000_000)
         report = try document.fidelityReport()
         try updateText(.unknown)
         format = formatAtSelection()
@@ -132,15 +128,12 @@ public final class EditorController: ObservableObject {
 
     public var displayList: DisplayList { window.displayList }
 
-    private static func read(_ document: Document, width: Int, y: Range<Int>) throws -> LayoutPart {
-        guard Core.laysOutRanges else {
-            return LayoutPart(y: 0..<Int.max, displayList: try document.layout(widthMilliPoints: width))
-        }
-        let from = max(0, y.lowerBound), list = try document.layout(widthMilliPoints: width, y: from..<max(from, y.upperBound))
+    private static func read(_ document: Document, _ y: Range<Int>) throws -> LayoutPart {
+        let from = max(0, y.lowerBound), list = try document.layout(y: from..<max(from, y.upperBound))
         return LayoutPart(y: from..<(y.upperBound >= list.sheetHeight ? Int.max : max(from, y.upperBound)), displayList: list)
     }
 
-    private func read(_ y: Range<Int>) throws -> LayoutPart { try Self.read(document, width: width, y: y) }
+    private func read(_ y: Range<Int>) throws -> LayoutPart { try Self.read(document, y) }
 
     /// The viewport plus half of one above and below.
     private var windowRange: Range<Int> { max(0, visible.lowerBound - visible.count / 2)..<visible.upperBound + visible.count / 2 }
@@ -182,22 +175,6 @@ public final class EditorController: ObservableObject {
 
     /// Pages break where text would reach the margin, so lines are at most about this far apart.
     private var reach: Int { max(visible.count, displayList.page.h / 2) }
-
-    /// `available` is the room for the page. It gets its own width if that fits; if not, lines re-break.
-    public func setAvailableWidth(_ available: Int) {
-        let next = available >= naturalWidth ? 0 : available
-        guard next != width, available > 0 else { return }
-        let previous = width
-        width = next
-        do {
-            window = try read(windowRange)
-            aside = nil
-            whole = nil
-        } catch {
-            width = previous
-            readFailed(error)
-        }
-    }
 
     // MARK: Selection
 
@@ -615,7 +592,7 @@ public final class EditorController: ObservableObject {
     private var allLines: [DisplayList.Line] {
         if window.hasStart, window.hasEnd { return window.lines }
         if whole == nil {
-            do { whole = try document.layout(widthMilliPoints: width) } catch { readFailed(error) }
+            do { whole = try document.layout() } catch { readFailed(error) }
         }
         return whole?.lines ?? window.lines
     }

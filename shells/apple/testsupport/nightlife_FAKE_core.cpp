@@ -40,17 +40,19 @@ Ctx *ctx_of(uint64_t h) { auto it = contexts.find(h); return it == contexts.end(
 int32_t fail(Ctx *c, int32_t code, const char *message) { if (c) c->error = message; return code; }
 int32_t give(Ctx *c, std::string s, uint64_t *out) { *out = next_handle++; c->bufs[*out] = std::move(s); return NL_OK; }
 
-// Trap simulation: the Nth call from now traps, and calls after that are counted.
+// Trap simulation: the Nth call from now traps, and later calls on the same context are counted.
 int trap_in = 0, calls_after_trap = 0;
 int32_t trap_code = 0;
 bool trapped = false;
-bool trap_now() {
-    if (trapped) { calls_after_trap++; trap_code = 0; return true; }
-    if (trap_in && --trap_in == 0) { trapped = true; trap_code = 7; return true; }
+uint64_t lost_context = 0;
+bool trap_now(uint64_t h) {
+    trap_code = 0;
+    if (trapped && h == lost_context) { calls_after_trap++; return true; }
+    if (trap_in && --trap_in == 0) { trapped = true; lost_context = h; trap_code = 7; return true; }
     return false;
 }
 
-#define CTX(h) if (trap_now()) return trap_code ? 0 : NL_E_INTERNAL; Ctx *c = ctx_of(h); if (!c) return NL_E_INVALID_HANDLE
+#define CTX(h) if (trap_now(h)) return trap_code ? 0 : NL_E_INTERNAL; Ctx *c = ctx_of(h); if (!c) return NL_E_INVALID_HANDLE
 #define DOC(h) auto di = c->docs.find(h); \
     if (di == c->docs.end()) return fail(c, NL_E_INVALID_HANDLE, "No such document."); Doc &d = di->second
 
@@ -199,6 +201,7 @@ std::string body(const Model &m) {
 }
 
 int advance(const Ch &ch) {
+    if (ch.s >= "\xCC\x80" && ch.s <= "\xCD\xAF") return 0; // combining marks
     static std::map<std::pair<std::string, uint32_t>, int> cache;
     auto key = std::make_pair(ch.s, ch.f & 3);
     auto it = cache.find(key);
@@ -233,16 +236,16 @@ int32_t blood_last_trap_code(void) { return trap_code; }
 void nightlife_FAKE_trap_in(int calls) { trap_in = calls; trapped = false; trap_code = 0; calls_after_trap = 0; }
 int nightlife_FAKE_calls_after_trap(void) { return trapped ? calls_after_trap : -1; }
 int nightlife_FAKE_deletes = 0;
+int nightlife_FAKE_failing_saves = 0; // the next saves fail without a trap
 const char *blood_last_trap_msg(void) { return trap_code ? "simulated trap" : ""; }
 
-// NL_FAKE_ABI_MINOR=1 makes the double a v1.1 core.
-static uint32_t abi_minor() { static const char *v = getenv("NL_FAKE_ABI_MINOR"); return v ? (uint32_t)atoi(v) : 2; }
-uint32_t nl_abi_version(void) { return 0x00010000 | abi_minor(); }
+uint32_t nl_abi_version(void) { return 0x00010002; }
 int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) {
-    if (major != 1 || minor > abi_minor()) return NL_E_VERSION;
+    trap_code = 0;
+    if (major != 1 || minor > 2) return NL_E_VERSION;
     *out = next_handle++; contexts[*out]; return NL_OK;
 }
-int32_t nl_ctx_free(uint64_t h) { return contexts.erase(h) ? NL_OK : NL_E_INVALID_HANDLE; }
+int32_t nl_ctx_free(uint64_t h) { if (trap_now(h)) return NL_OK; return contexts.erase(h) ? NL_OK : NL_E_INVALID_HANDLE; }
 int32_t nl_ctx_last_error(uint64_t h, uint64_t *out) { CTX(h); return give(c, c->error, out); }
 
 int32_t nl_buf_len(uint64_t h, uint64_t b, uint64_t *out) {
@@ -259,13 +262,14 @@ int32_t nl_buf_free(uint64_t h, uint64_t b) { CTX(h); return c->bufs.erase(b) ? 
 int32_t nl_doc_new(uint64_t h, uint64_t *out) { CTX(h); *out = next_handle++; c->docs[*out]; return NL_OK; }
 int32_t nl_doc_open_docx(uint64_t h, const uint8_t *b, size_t n, uint64_t *out) {
     CTX(h);
-    if (n >= 4 && rd(b, 4) == 0xE011CFD0) return fail(c, NL_E_UNSUPPORTED, "The file is encrypted or in an older binary format.");
+    if (n >= 4 && rd(b, 4) == 0xE011CFD0) return fail(c, NL_E_UNSUPPORTED, "This document is password-protected (encrypted).");
     std::string x; Doc d;
-    if (!unzip(b, n, "word/document.xml", x) || !parse(x, d)) return fail(c, NL_E_FORMAT, "The file is not a readable DOCX package.");
+    if (!unzip(b, n, "word/document.xml", x) || !parse(x, d)) return fail(c, NL_E_FORMAT, "This file is damaged, so it cannot be opened.");
     *out = next_handle++; c->docs[*out] = std::move(d); return NL_OK;
 }
 int32_t nl_doc_save_docx(uint64_t h, uint64_t doc, uint64_t *out) {
     CTX(h); DOC(doc);
+    if (nightlife_FAKE_failing_saves > 0) { nightlife_FAKE_failing_saves--; *out = 0; return fail(c, NL_E_INTERNAL, "The document could not be saved. Nothing was written."); }
     return give(c, zip({
         {"[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"},
         {"_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"},
@@ -357,7 +361,7 @@ int32_t nl_doc_redo(uint64_t h, uint64_t doc, uint32_t *did) {
     d.undo.push_back(d.m); d.m = d.redo.back(); d.redo.pop_back(); d.dirty = true; return NL_OK;
 }
 
-// The whole layout is computed either way, so the double's timings say nothing about a real v1.2 core.
+// The whole layout is computed either way, so the double's timings say nothing about the real core.
 static int32_t layout(uint64_t h, uint64_t doc, uint32_t width, bool ranged, uint64_t from, uint64_t to, uint64_t *out) {
     CTX(h); DOC(doc); if (width == 0) width = 612000;
     if (from > to) { *out = 0; return fail(c, NL_E_INVALID_ARG, "y_from is past y_to."); }

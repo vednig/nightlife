@@ -40,12 +40,12 @@ final class MobileDocument: ObservableObject {
     init() {
         if ProcessInfo.processInfo.arguments.contains("-NLDiscardDraft") { try? FileManager.default.removeItem(at: Self.draft) }
         do {
-            if let data = try? Data(contentsOf: Self.draft), let editor = try? EditorController(document: Engine.core.get().openDocx(data)) {
+            if let data = try? Data(contentsOf: Self.draft), let editor = try? EditorController(document: Core().openDocx(data)) {
                 show(editor, url: nil)
                 isEdited = true
                 recovered = true
             } else {
-                show(try EditorController(document: Engine.core.get().newDocument()), url: nil)
+                show(try EditorController(document: Core().newDocument()), url: nil)
             }
         } catch { report(error) }
     }
@@ -107,7 +107,7 @@ final class MobileDocument: ObservableObject {
     private func proceed(_ next: Next) {
         switch next {
         case .new:
-            do { show(try EditorController(document: Engine.core.get().newDocument()), url: nil) } catch { report(error) }
+            do { show(try EditorController(document: Core().newDocument()), url: nil) } catch { report(error) }
         case .open(nil): picker = .open
         case .open(let url?): open(url)
         }
@@ -118,7 +118,7 @@ final class MobileDocument: ObservableObject {
     func open(_ url: URL) {
         do {
             let data = try Self.access(url) { try Data(contentsOf: $0) }
-            show(try EditorController(document: Engine.core.get().openDocx(data)), url: url)
+            show(try EditorController(document: Core().openDocx(data)), url: url)
         } catch { report(error) }
     }
 

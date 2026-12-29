@@ -19,8 +19,8 @@ struct NightWordMobileApp: App {
 
 @MainActor
 enum Engine {
-    static let core = Result { try Core() }
-    static let registry: CommandRegistry? = try? core.get().commands()
+    static let start = Result { try Core().commands() }
+    static let registry = try? start.get()
 
     #if NL_FAKE_CORE
     static let isTestDouble = true

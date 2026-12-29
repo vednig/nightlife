@@ -137,7 +137,7 @@ public struct PageRenderer {
         let y = CGFloat(baseline) / 1000
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
 
-        // Glyphs go at the core's own advances, one per scalar, with no kerning or ligatures, so
+        // Glyphs go at the core's own advances, with no kerning or ligatures, so
         // drawing and caret stops cannot drift apart.
         var glyphs: [CGGlyph] = [], positions: [CGPoint] = []
         var foreign: (text: String, x: Int)? // characters Carlito lacks
@@ -150,19 +150,21 @@ public struct PageRenderer {
             CTLineDraw(Self.line(pending.text, font: font, color: theme.text), context)
             foreign = nil
         }
-        for (scalar, advance) in zip(run.text.unicodeScalars, run.advances) {
-            defer { pen += advance }
-            if scalar.properties.generalCategory == .control { drawForeign(); continue } // tabs, soft breaks
-            var units = Array(String(scalar).utf16), found = [CGGlyph](repeating: 0, count: units.count)
-            if CTFontGetGlyphsForCharacters(font, &units, &found, units.count) {
+        var advances = run.advances[...]
+        for character in run.text {
+            defer { pen += advances.prefix(character.unicodeScalars.count).reduce(0, +); advances = advances.dropFirst(character.unicodeScalars.count) }
+            // Carlito has no combining marks, only composed letters. The advances stay those of the original text.
+            let composed = String(character).precomposedStringWithCanonicalMapping.unicodeScalars
+            if composed.first?.properties.generalCategory == .control { drawForeign(); continue } // tabs, soft breaks
+            var units = Array(String(composed).utf16), found = [CGGlyph](repeating: 0, count: units.count)
+            if composed.count == 1, CTFontGetGlyphsForCharacters(font, &units, &found, units.count) {
                 drawForeign()
                 glyphs.append(found[0])
                 // Glyph positions are in text space, which the text matrix flips.
                 positions.append(CGPoint(x: CGFloat(pen) / 1000, y: -y))
-            } else if foreign == nil {
-                foreign = (String(scalar), pen)
             } else {
-                foreign?.text.unicodeScalars.append(scalar)
+                if foreign == nil { foreign = ("", pen) }
+                foreign?.text.unicodeScalars.append(contentsOf: composed)
             }
         }
         drawForeign()

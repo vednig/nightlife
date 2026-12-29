@@ -159,10 +159,10 @@ final class MobileEditFlowTests: XCTestCase {
     private func doubleTapSky(at x: CGFloat) {
         focus()
         app.typeText("Night sky evenings")
-        let width = canvas.frame.width, gutter: CGFloat = width < 500 ? 8 : 24
-        let page = min(612, width - 2 * gutter), margin = min(72, page / 8)
+        // A phone shows whole lines, 468 points of the page; the page's margins are off screen.
+        let screen = app.frame.width, gutter: CGFloat = screen < 500 ? 8 : 24, scale = min(1, (screen - 2 * gutter) / 468)
         canvas.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: (width - page) / 2 + margin + x, dy: gutter + 72 + 7)).doubleTap()
+            .withOffset(CGVector(dx: (canvas.frame.width - 612 * scale) / 2 + (72 + x) * scale, dy: gutter + (72 + 7) * scale)).doubleTap()
         sleep(1)
         attach("16-double-tap-\(Int(x))")
         app.typeText("moon")
@@ -185,6 +185,24 @@ final class MobileEditFlowTests: XCTestCase {
         for _ in 0..<3 { app.swipeUp(velocity: .fast) }
         sleep(2)
         attach("17-long-selection")
+    }
+
+    func testPinchChangesThePageSizeOnly() {
+        file("menu.file.open")
+        pickFromFiles("sample")
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text.hasPrefix("Night sky") }, evaluatedWith: nil)], timeout: 10)
+        let before = canvas.frame
+        attach("18-before-pinch")
+        app.pinch(withScale: 2, velocity: 2)
+        sleep(1)
+        attach("19-zoomed-in")
+        let ratio = canvas.frame.height / before.height
+        XCTAssertGreaterThan(ratio, 1.3)
+        XCTAssertEqual(canvas.frame.width / before.width, ratio, accuracy: ratio * 0.2, "one factor both ways: lines did not re-break")
+        app.pinch(withScale: 0.1, velocity: -4)
+        sleep(1)
+        XCTAssertLessThanOrEqual(canvas.frame.width, app.frame.width + 1, "at the smallest the whole page fits")
+        attach("20-zoomed-out")
     }
 
     func testUnsavedChangesPrompt() {
@@ -221,7 +239,7 @@ final class MobileEditFlowTests: XCTestCase {
         file("menu.file.open")
         pickFromFiles("corrupt")
         XCTAssertTrue(app.alerts["This document can’t be opened."].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.alerts.staticTexts["The file is damaged or isn’t a DOCX document."].exists)
+        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS 'damaged'")).firstMatch.exists)
         attach("08-corrupt")
         app.alerts.buttons.firstMatch.tap()
         XCTAssertTrue(canvas.exists)

@@ -22,7 +22,7 @@ settings:
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/core/$(PLATFORM_NAME)
-    NL_CORE_LDFLAGS: -lnightlife_core -Wl,-U,_nl_doc_layout_range # absent from a v1.1 core
+    NL_CORE_LDFLAGS: -lnightlife_core
   configs:
     Debug-FAKE:
       LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/fake/$(PLATFORM_NAME)

@@ -1,3 +1,4 @@
+import CNightlifeCore
 import XCTest
 @testable import NightlifeKit
 
@@ -20,7 +21,6 @@ final class KitTests: XCTestCase {
 
     func testHandshakeAndRegistry() throws {
         XCTAssertEqual(Core.abiVersion >> 16, 1)
-        print("NOTE normative header: \(Core.usesNormativeHeader)")
         let registry = try core.commands()
         for id in CommandID.allCases {
             XCTAssertNotNil(registry[id], id.rawValue)
@@ -263,12 +263,28 @@ final class KitTests: XCTestCase {
         XCTAssertTrue(editor.hasSelection)
     }
 
-    func testLayoutFollowsWidth() throws {
-        let editor = try open("sample.docx")
-        let wide = editor.lineCount
-        editor.setAvailableWidth(340_000)
-        XCTAssertGreaterThan(editor.lineCount, wide)
-        XCTAssertLessThanOrEqual(editor.displayList.lines.flatMap(\.runs).map { $0.x + $0.w }.max()!, 340_000)
+    /// Carlito has composed letters but no combining marks.
+    func testDecomposedTextLooksLikeComposedText() throws {
+        func page(_ text: String) throws -> (pixels: Data, ends: [CGFloat]) {
+            let editor = try EditorController(document: core.newDocument())
+            editor.insert(text)
+            var p = TextPosition(para: 0, byte: 0), ends: [CGFloat] = [editor.caretRect(p).minX]
+            while p != editor.documentEnd { p = editor.destination(.right, from: p); ends.append(editor.caretRect(p).minX) }
+            let context = CGContext(data: nil, width: 612, height: 200, bitsPerComponent: 8, bytesPerRow: 612, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
+            context.translateBy(x: 0, y: 200); context.scaleBy(x: 1, y: -1)
+            let renderer = PageRenderer(displayList: editor.displayList, theme: .current(dark: false, highContrast: false))
+            renderer.drawSheet(in: context, focused: false)
+            renderer.drawText(in: context, dirty: CGRect(x: 0, y: 0, width: 612, height: 200))
+            return (Data(bytes: context.data!, count: 612 * 200), ends)
+        }
+        // The double measures scalars one by one, and an i is narrower than an ï.
+        let isDouble = ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] == "fake"
+        let composed = "Café Ångström señor" + (isDouble ? "" : " naïve"), decomposed = composed.decomposedStringWithCanonicalMapping
+        XCTAssertNotEqual(Array(composed.utf8), Array(decomposed.utf8))
+        let a = try page(composed), b = try page(decomposed)
+        XCTAssertEqual(a.pixels, b.pixels)
+        XCTAssertNotEqual(a.pixels, try page("Cafe Angstrom naive senor").pixels)
+        XCTAssertEqual(a.ends, b.ends, "caret stops")
     }
 
     func testCompositionStaysOutOfTheDocumentUntilCommitted() throws {
@@ -332,7 +348,7 @@ final class KitTests: XCTestCase {
 
     func testPagesStack() throws {
         let editor = try open("long.docx")
-        let list = try editor.document.layout(widthMilliPoints: 0)
+        let list = try editor.document.layout()
         XCTAssertGreaterThan(list.pages, 50)
         XCTAssertEqual(list.sheetHeight, list.pages * list.page.h)
         XCTAssertEqual(editor.displayList.sheetHeight, list.sheetHeight)
@@ -342,7 +358,7 @@ final class KitTests: XCTestCase {
     /// Whatever part of the layout is loaded, geometry must answer as if all of it were.
     func testWindowedLayoutAnswersLikeTheFullLayout() throws {
         let editor = try open("long.docx")
-        let full = try editor.document.layout(widthMilliPoints: 0).lines
+        let full = try editor.document.layout().lines
         func check(_ index: Int, _ note: String) {
             let line = full[index], position = TextPosition(para: line.para, byte: line.byteStart + 1)
             let rect = editor.caretRect(position)
@@ -351,10 +367,8 @@ final class KitTests: XCTestCase {
         }
         for top in [1_500_000, 0, full.last!.y / 2, full.last!.y - 100_000] {
             editor.show(top..<top + 700_000)
-            if Core.laysOutRanges {
-                XCTAssertLessThan(editor.displayList.lines.count, 150)
-                XCTAssertTrue(editor.displayList.lines.allSatisfy { $0.y + $0.h > top - 350_000 && $0.y < top + 1_050_000 }, "one viewport of overscan at most")
-            }
+            XCTAssertLessThan(editor.displayList.lines.count, 150)
+            XCTAssertTrue(editor.displayList.lines.allSatisfy { $0.y + $0.h > top - 350_000 && $0.y < top + 1_050_000 }, "one viewport of overscan at most")
             XCTAssertEqual(editor.displayList.lines.filter { $0.y >= top && $0.y < top + 700_000 }, full.filter { $0.y >= top && $0.y < top + 700_000 })
             for index in stride(from: 0, to: full.count, by: 97) + [0, 1, full.count - 1] { check(index, "top \(top)") }
         }
@@ -371,7 +385,7 @@ final class KitTests: XCTestCase {
         editor.show(3_000_000..<3_700_000)
         let pieces = editor.pieces(from: editor.selectionStart, to: editor.selectionEnd)
         XCTAssertEqual(pieces.count, editor.displayList.lines.count)
-        if Core.laysOutRanges { XCTAssertFalse(pieces.contains { $0.hasStart || $0.hasEnd }) }
+        XCTAssertFalse(pieces.contains { $0.hasStart || $0.hasEnd })
     }
 
     func testFormatOfASelectionBeyondTheWindow() throws {
@@ -445,16 +459,50 @@ final class KitTests: XCTestCase {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.002))
             XCTAssertEqual(after(), 0, "call \(calls) trapped")
             XCTAssertNotNil(core.trap)
+            // Only that context is lost: closing the document and opening another works.
+            let next = try EditorController(document: Core().newDocument())
+            next.insert("ok")
+            XCTAssertEqual(try text(next), ["ok"])
             for error in errors { guard case NightlifeError.trap = error else { XCTFail("\(error)"); continue } }
         }
         print("NOTE trapped at each of \(calls - 1) calls")
         XCTAssertGreaterThan(calls, 20)
     }
 
-    /// The engine's words, codes and element names are for the log and the technical details only.
+    /// NL_E_INTERNAL without a trap leaves the context valid, so the document must be left alone.
+    func testAnInternalErrorIsNotATrap() throws {
+        guard let failing = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "nightlife_FAKE_failing_saves")?.assumingMemoryBound(to: Int32.self)
+        else { throw XCTSkip("only the test double can fail a save on request") }
+        let core = try Core(), editor = try EditorController(document: core.newDocument())
+        var errors: [Error] = []
+        editor.onError = { errors.append($0) }
+        editor.insert("abc")
+        failing.pointee = 1
+        XCTAssertThrowsError(try editor.document.saveDocx()) { error in
+            guard case NightlifeError.internal = error else { return XCTFail("\(error)") }
+            XCTAssertEqual((error as? LocalizedError)?.failureReason, "The document could not be saved. Nothing was written.")
+        }
+        XCTAssertNil(core.trap)
+        XCTAssertTrue(try editor.document.isDirty())
+        editor.insert("d")
+        XCTAssertEqual(try text(editor), ["abcd"])
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(errors.count, 0)
+        let again = try core.openDocx(editor.document.saveDocx())
+        XCTAssertEqual(try again.paragraphText(0), "abc")
+    }
+
+    /// The engine writes sentences for people about files it can't read and its own failures. Its other
+    /// messages, codes and element names are for the log and the technical details only.
     func testMessagesAreForPeople() throws {
         let internals = "damaged ZIP package: Error.Malformed"
-        for status in Int32(1)...12 {
+        for name in ["corrupt.docx", "sample.docx"] {
+            do { _ = try core.openDocx(name == "corrupt.docx" ? Self.fixture(name) : Self.fixture(name).prefix(900)) } catch let error as NightlifeError {
+                XCTAssertEqual(error.failureReason, error.message, "the core's own sentence")
+                print("NOTE \(name): \(error.errorDescription!) | \(error.failureReason!)")
+            }
+        }
+        for status in Int32(1)...12 where ![NL_E_FORMAT, NL_E_UNSUPPORTED, NL_E_INTERNAL].contains(status) {
             let error = NightlifeError(status: status, message: internals)
             for text in [error.errorDescription, error.failureReason, (error as NSError).localizedDescription] {
                 let text = try XCTUnwrap(text)
@@ -499,7 +547,7 @@ final class KitTests: XCTestCase {
 
     /// Not a budget gate: prints the G1 cost of one keystroke in a long document.
     func testReportsKeystrokeCostInALongDocument() throws {
-        print("NOTE abi=\(String(Core.abiVersion, radix: 16)) ranges=\(Core.laysOutRanges)")
+        print("NOTE abi=\(String(Core.abiVersion, radix: 16))")
         let clock = ContinuousClock()
         var editor: EditorController!
         let opened = try clock.measure { editor = try open("long.docx") }

@@ -226,6 +226,16 @@ final class HostedTests: XCTestCase {
         XCTAssertTrue(document.isDocumentEdited)
         XCTAssertTrue(try document.editor.document.isDirty(), "nothing was written, so the engine must still be dirty")
         XCTAssertEqual(document.fileURL?.lastPathComponent, "sample.docx")
+        // The engine failing to make the bytes, without a trap, is no different.
+        guard let failing = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "nightlife_FAKE_failing_saves")?.assumingMemoryBound(to: Int32.self) else { return }
+        let editor = try XCTUnwrap(document.editor), before = try text(document)
+        failing.pointee = 1
+        XCTAssertThrowsError(try save(document, to: XCTUnwrap(document.fileURL), .saveOperation))
+        XCTAssertTrue(document.editor === editor && document.isDocumentEdited)
+        try press("y")
+        XCTAssertNotEqual(try text(document), before, "still editable")
+        try save(document, to: XCTUnwrap(document.fileURL), .saveOperation)
+        XCTAssertFalse(document.isDocumentEdited)
     }
 
     func testEditingKeys() throws {
@@ -404,6 +414,7 @@ final class HostedTests: XCTestCase {
     func testAppearancesAndResize() throws {
         let document = try open(fixture("sample.docx")), window = try window(document)
         let wide = document.editor.lineCount
+        XCTAssertEqual(try canvas(document).visibleRect.minY, 0, accuracy: 1, "opens at the top")
         // The page only: the system's own Increase Contrast setting is not switched by a test.
         let canvas = try canvas(document)
         for (name, appearance, contrast) in [("10-light", NSAppearance.Name.aqua, false), ("11-dark", .darkAqua, false),
@@ -415,7 +426,11 @@ final class HostedTests: XCTestCase {
         canvas.highContrastForTesting = nil
         window.appearance = nil
         window.setContentSize(NSSize(width: 460, height: 600))
-        wait("text re-wrapped") { document.editor.lineCount > wide }
+        let scroll = try XCTUnwrap(canvas.enclosingScrollView)
+        wait("page shown smaller") { scroll.magnification < 0.9 }
+        XCTAssertEqual(document.editor.lineCount, wide, "lines break as on the document's own page")
+        XCTAssertEqual(canvas.frame.width, scroll.contentView.bounds.width, accuracy: 1, "the whole page fits")
+        XCTAssertEqual(canvas.visibleRect.minY, 0, accuracy: 1, "still at the top")
         try snap("14-narrow", document)
     }
 
@@ -436,7 +451,7 @@ final class HostedTests: XCTestCase {
                 }
                 XCTAssertGreaterThan(ink, 50, "\(note): third \(third) of the window is blank")
             }
-            if Core.laysOutRanges { XCTAssertLessThan(editor.displayList.lines.count, 200, note) }
+            XCTAssertLessThan(editor.displayList.lines.count, 200, note)
         }
         XCTAssertEqual(canvas.frame.height, CGFloat(editor.displayList.sheetHeight) / 1000 + 48, "scroll size")
         // Text only, away from the gap between two pages.

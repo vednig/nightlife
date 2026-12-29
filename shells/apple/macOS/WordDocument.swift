@@ -22,12 +22,12 @@ final class WordDocument: NSDocument {
     convenience init(type typeName: String) throws {
         self.init()
         fileType = typeName
-        try MainActor.assumeIsolated { attach(try EditorController(document: Engine.core.get().newDocument())) }
+        try MainActor.assumeIsolated { attach(try EditorController(document: Core().newDocument())) }
     }
 
     override func read(from data: Data, ofType typeName: String) throws {
         try MainActor.assumeIsolated {
-            attach(try EditorController(document: Engine.core.get().openDocx(data)))
+            attach(try EditorController(document: Core().openDocx(data)))
             acceptedLoss = false
             // Revert To Saved reads into a document that already has a window.
             windowControllers.compactMap { $0 as? DocumentWindowController }.forEach { $0.show(self) }

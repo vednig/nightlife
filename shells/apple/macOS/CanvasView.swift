@@ -12,7 +12,7 @@ struct CanvasRepresentable: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.allowsMagnification = true
-        scroll.minMagnification = 0.5
+        scroll.minMagnification = 0.25
         scroll.maxMagnification = 4
         scroll.documentView = CanvasView(editor: editor)
         return scroll
@@ -65,6 +65,9 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         NotificationCenter.default.publisher(for: NSView.frameDidChangeNotification, object: clip)
             .sink { [weak self] _ in self?.relayout() }
             .store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: NSScrollView.didEndLiveMagnifyNotification, object: enclosingScrollView)
+            .sink { [weak self] _ in self?.isZoomed = true; self?.relayout() }
+            .store(in: &subscriptions)
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.publisher(for: name, object: window)
                 .sink { [weak self] _ in self?.focusChanged() }
@@ -77,11 +80,19 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         }
     }
 
+    /// The user chose a size, so resizing the window no longer changes it.
+    private var isZoomed = false
+
+    /// Lines always break as on the document's own page. In a window narrower than that, the page is
+    /// shown smaller.
     private func relayout() {
-        guard let clip = enclosingScrollView?.contentView else { return }
-        // The clip's frame is unscaled, so zooming magnifies the page and does not re-break lines.
-        let available = clip.frame.width - 2 * Self.gutter
-        editor.setAvailableWidth(Int(max(300, available).rounded(.down)) * 1000)
+        guard let scroll = enclosingScrollView else { return }
+        let width = scroll.contentView.frame.width
+        if !isZoomed, width > 0 {
+            let fit = min(1, width / (renderer.sheetSize.width + 2 * Self.gutter)), visible = scroll.contentView.bounds
+            // Around the top edge, so the same line stays first.
+            if abs(scroll.magnification - fit) > 0.001 { scroll.setMagnification(fit, centeredAt: NSPoint(x: visible.midX, y: visible.minY)) }
+        }
         resize()
         placeCaret()
         needsDisplay = true
@@ -99,7 +110,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     }
 
     private func resize() {
-        let sheet = renderer.sheetSize, clip = enclosingScrollView?.contentView.frame.size ?? .zero
+        let sheet = renderer.sheetSize, clip = enclosingScrollView?.contentView.bounds.size ?? .zero
         setFrameSize(NSSize(width: max(clip.width, sheet.width + 2 * Self.gutter), height: max(clip.height, sheet.height + 2 * Self.gutter)))
     }
 
