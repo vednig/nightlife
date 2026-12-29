@@ -140,9 +140,13 @@ public sealed partial class DocumentView : UserControl
         _accessible = null;
     }
 
-    /// <summary>Runs an editing command after any text still on its way in.</summary>
+    /// <summary>
+    /// Runs an editing command after any text still on its way in. Does nothing during an IME composition: moving the caret
+    /// away would put the finished text in the wrong place.
+    /// </summary>
     public void Edit(Action<EditorSession> command)
     {
+        if (IsComposing) return;
         CommitTyping();
         Guard(() => { if (_session is { } session) command(session); });
     }

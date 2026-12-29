@@ -134,9 +134,8 @@ public sealed partial class MainWindow : Window
     private void OnDocumentChanged(EditorChange change)
     {
         UpdateChrome();
-        if (change != EditorChange.Text) return;
-        _recoveryTimer.Stop();
-        _recoveryTimer.Start();
+        // Not restarted while it runs: someone who types without a pause needs recovery points most.
+        if (change == EditorChange.Text && !_recoveryTimer.IsEnabled) _recoveryTimer.Start();
     }
 
     private void UpdateChrome()
