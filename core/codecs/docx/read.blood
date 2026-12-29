@@ -69,9 +69,9 @@ const MAX_PARAGRAPHS: u64 = 500_000
 pub fn read_body(t: Tree, location: str) -> Body fails { DocxError } {
     let root = t.root()
     let .Some(n) = Names.of_root(t, root) else {
-        fail .Refused { why: NOT_WORD }
+        fail .Refused { why: NOT_DOCX }
     }
-    if !n.is(t, root, "document") { fail .Refused { why: NOT_WORD } }
+    if !n.is(t, root, "document") { fail .Refused { why: NOT_DOCX } }
     let r = Reader { n: move n, location: location.clone(), facts: Facts.new(), spare: 2 * t.src.len() + 16_777_216, text: 0 }
     let body: u64 = 0
     let c = t.first(root)

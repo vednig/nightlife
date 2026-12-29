@@ -38,7 +38,7 @@ priv fn sniff(d: [u8]) fails { DocxError } {
         if std.bytes.find(d, 0, d.len(), sealed) < d.len() {
             fail .Refused { why: "This document is password-protected (encrypted). Remove the password in the app that set it, then open it again." }
         }
-        fail .Refused { why: "This is a legacy Word 97-2003 document (.doc). Save it as .docx, then open it again." }
+        fail .Refused { why: "This document is in the legacy .doc format. Save it as .docx, then open it again." }
     }
     if std.bytes.starts_with(d, "{\\rtf") { fail .Refused { why: "This is a Rich Text (RTF) file. Save it as .docx, then open it again." } }
 }
@@ -152,7 +152,7 @@ priv fn ends_with_fold(s: str, tail: str) -> bool {
 pub fn Docx.open(bytes: [u8]) -> Docx fails { DocxError } {
     sniff(bytes)?
     let archive = zip.Archive.from_bytes_with(bytes, LIMITS) catch { e => fail zip_fault(e) }
-    if archive.find("[Content_Types].xml").is_none() { fail .Bad { why: "not an Office Open XML package" } }
+    if archive.find("[Content_Types].xml").is_none() { fail .Bad { why: "not an OOXML package" } }
     check_part_names(archive)?
     check_parts(archive)?
     let types = ContentTypes.read(Tree.parse(part(archive, "[Content_Types].xml")?)?)

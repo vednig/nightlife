@@ -16,7 +16,7 @@ priv fn edit_fault(e: nightlife.model.EditError) -> Fault {
 
 priv fn docx_fault(e: nightlife.docx.DocxError) -> Fault {
     match e {
-        .Bad { .. } => bad(E_FORMAT, "This file is damaged or is not a Word document, so it cannot be opened."),
+        .Bad { .. } => bad(E_FORMAT, "This file is damaged or is not a DOCX document, so it cannot be opened."),
         .Refused { why } => bad(E_UNSUPPORTED, why),
         .Internal { .. } => bad(E_INTERNAL, "The document could not be saved correctly, so no file was made. It is still open with all your changes."),
     }
