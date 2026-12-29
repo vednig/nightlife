@@ -32,42 +32,56 @@ scripts/build-app.sh ios-sim Debug build-for-testing && scripts/test-ios.sh SIMU
 `test-app.sh` runs tests **inside the real app**: they send `NSEvent`s through `NSApp.sendEvent` and photograph the
 windows. The separate XCUITest (`UITests/macOS`, scheme `NightWordUI`) needs someone to approve Automation Mode.
 
-## Status: contract v1.1, waiting for its core
+## Status: contract v1.2, on the real core
 
-The code targets bridge contract v1.1. The latest core in `bridge/out` is still v1.0, so **`Debug` and `Release` do not
-link today**: `nl_doc_boundary` and `nl_doc_mark_saved` are undefined. Only `Debug-FAKE` builds until a v1.1 core is
-copied in with `scripts/use-core.sh`. Commit `dd36720` is the last one that builds with the real core.
+The app needs a v1.2 core (`nl_ctx_new` refuses an older one) and `nightlife.h`; `scripts/use-core.sh` supplies both.
 
-| New in v1.1 | Test double | Real core |
+| Suite | Real v1.2 core (104c565) | Test double |
 |---|---|---|
-| Saving stays "edited" until the file is written, then `nl_doc_mark_saved` | Passes: kit, hosted (including a failed save), iPad | Not run |
-| Arrows, Backspace, Delete, word moves and clicks use `nl_doc_boundary` | Passes: kit (emoji family, combining accent, words, paragraph ends), hosted | Not run |
-| Placeholder box for tables and similar, drawn and listed for accessibility | Passes: kit, hosted, iPad | Not run |
-| Banner says placeholders are kept when you save | Passes: kit, wording only | Not run |
+| Kit, 34 tests | 32 pass, 2 skipped (they need a core that fails on request) | 33 pass, 1 fails: the corpus test, because the double cannot read files 12 and 14 |
+| macOS hosted, 17 tests | 17 pass | 17 pass |
+| iPhone UI, 12 tests | **Not run on this code** | Not run |
+| iPad UI, 12 tests | **Not run on this code** | Not run |
 
-Results with the test double: kit 25 of 26 (it cannot read corpus file 12), hosted macOS 16 of 16, iPad UI tests 8 of 8.
+The iOS app and its tests compile for the simulator, and the Release build compiles for devices. The tests have not run
+since the move to v1.1 and v1.2, because the simulator needs more free disk than the build machine had.
 
-The core decides where characters and words begin and end. The shell adds only movement policy: Option-arrow skips
-spaces and punctuation, and moving past a paragraph's end goes to the next paragraph. On iOS, double-tap word selection
-and autocorrect still use the system's own word rules.
+How the shell uses the core:
+
+- **Layout:** `nl_doc_layout_range` for the viewport and half of one above and below. Always at width 0, the document's
+  own page; the views zoom. A narrow macOS window shrinks the page to fit. A phone starts with whole lines filling
+  the screen, page margins outside it. Pinch changes either.
+- **Text units:** characters and words come from `nl_doc_boundary`. The contract forbids looking at the text to skip
+  spaces, so Option-arrow stops at every boundary, both sides of spaces and punctuation.
+- **Deleting a selection** is one `nl_txn_delete_text`, whatever number of paragraphs it covers.
+- **Traps:** every call that uses a context goes through `Core.call`, which reads the trap record at once. Only a trap
+  marks the context as lost, and nothing is sent to it afterwards, frees included. `NL_E_INTERNAL` without a trap
+  leaves the document open and editable. Each document has its own context, so a trap loses only that document.
+- **Error text** comes from `nl_ctx_last_error` or `nl_status_text`, as the header says for each status.
+- **Accents:** text is composed (NFC) for drawing only; caret stops keep the core's advances for the original text.
+
+Keystroke to paint in a Debug build on the real core: 0.5 ms for 7 lines, 4.3 ms for 3,300 lines (budget 16 ms). It was
+70 ms with the v1.1 core. Release was not measured.
 
 ## Which core
 
-`Debug` and `Release` link the real core. The evidence table below was made with the real v1.0 core at commit `dd36720`,
-except where it says **test double**.
+`Debug` and `Release` link the real core.
 
 | Library | SHA-256 starts |
 |---|---|
-| macOS arm64 | `d76015f5` |
-| iOS arm64 | `6ec0fab2` |
-| iOS Simulator arm64 | `95400e50` |
-| `nightlife.h` | `f7b3b707` |
+| macOS arm64 | `e29d1bbb` |
+| iOS arm64 | `dcabc54b` |
+| iOS Simulator arm64 | `de871c31` |
+| `nightlife.h` | `bec5cc5d` |
 
 **Test-only:** `testsupport/nightlife_FAKE_core.cpp` is a test double. Only the `Debug-FAKE` configuration links it,
 and that build shows "TEST CORE, not the product engine" in the window. It is not a feature. Its marker strings are
 absent from both Release executables; the same search does find them in the `Debug-FAKE` build.
 
 ## Evidence
+
+The macOS column is from the real v1.2 core. **The iOS column is older:** it was made with the real v1.0 core at commit
+`dd36720`, before the changes above, so it does not cover zoom, double-tap, placeholders or range layout.
 
 "Hosted" is a hosted macOS test, "UI test" is XCUITest on simulators with iOS 18.5 (iPhone 16, and iPad Pro
 11-inch where it says iPad), and "kit" is a NightlifeKit test. Screenshots are in `reports/g1/macos`,
@@ -78,9 +92,9 @@ absent from both Release executables; the same search does find them in the `Deb
 | New, Open, Save, Save As | Verified: hosted open, ⌘S in place, save to a new file, reopen (01, 03). **Not verified:** clicking through the Open and Save panels | Verified: UI tests open and Save As through the system file picker, save and reopen, with the new file confirmed on disk (02, 03, 07, 09). Open and save also on iPad |
 | Unsaved-changes prompt | Verified: hosted (04) | Verified: UI test (06) |
 | Unsaved text survives iOS ending the app | n/a | Verified: UI test on iPad (ipad/14) |
-| Render the display list, Carlito, resize | Verified: hosted and kit (01, 14) | Verified on iPhone and iPad in portrait. **Not verified:** rotation |
+| Render the display list, Carlito, resize | Verified: hosted and kit (01, 14), 101 pages (16) | Verified on iPhone and iPad in portrait. **Not verified:** rotation |
 | Typing, Backspace, Enter, arrows, Shift+arrows | Verified: hosted key events | Typing verified by UI test. **Not verified:** hardware-keyboard arrows |
-| Mouse or touch caret and selection | Verified: hosted mouse events (08) | Tap verified by UI test. **Not verified:** dragging selection handles |
+| Mouse or touch caret and selection | Verified: hosted mouse events (08), Select All in 101 pages (17) | Tap verified by UI test. **Not verified:** dragging selection handles |
 | Bold, Italic, Underline, Undo, Redo | Verified: hosted (02) | Bold, Undo and Redo verified by UI test (01). Italic and Underline use the same code but were not tapped |
 | Input method (IME) | Composition, commit and cancel verified by calling `NSTextInputClient` directly (09). **Not verified:** a real Japanese or Chinese input method | **Not verified:** composition was never run |
 | Ribbon, menus, command bar | Verified: hosted, menus checked against the registry | Verified: iPhone command bar, iPad ribbon (ipad/01) |
@@ -89,11 +103,12 @@ absent from both Release executables; the same search does find them in the `Deb
 | Warning before a save that loses content | **Test double only** (`test-double/07`); Cancel leaves the file untouched. The real core never reported a loss | **Test double only** (`ipad/test-double/15`): Cancel keeps the edits, Save Anyway saves |
 | Accessibility | Role, value, selection and labels verified through the API in process; focus ring contrast by kit test. **Not verified:** VoiceOver itself | Labels and value verified through XCUITest. **Not verified:** VoiceOver itself |
 | Light, dark, contrast, text size | Light and dark verified (10, 11). High-contrast page drawing verified through a test override (12, 13). **Not verified:** the real Increase Contrast switch, text scaling | Dark, Increase Contrast and accessibility text size verified by screenshot using the simulator's settings (10 to 13) |
-| Errors | Verified: a corrupt file shows the engine's message and the app keeps running. **Not verified:** a real trap | Verified: corrupt file (08). **Not verified:** a real trap |
+| Errors | Verified: a corrupt file shows the engine's sentence and the app keeps running (15). A trap and a failed save were simulated with the **test double only** | Verified: corrupt file (08). **Not verified:** a real trap |
 | Release build | Builds for arm64, macOS 15.0. The tests ran on Debug | Device build compiles unsigned for arm64, iOS 17.4. **Never run on a device** |
 
-Results: kit 21 of 21, hosted macOS 15 of 15, iPhone UI tests 6 of 6, iPad UI tests 4 of 4. The kit corpus test opened, edited, saved and
-reopened 12 of the core's DOCX files with the same text, and 5 bad files were rejected with typed errors.
+Logs: `hosted-real-v1.2.log` and `kit-real-v1.2.log` in `reports/g1/macos`, and the same for the double in `test-double`.
+With the real core the corpus test opened, edited, saved and reopened 17 files with the same text, and 5 damaged or
+unsupported files were refused with typed errors.
 
 ## Input methods
 
@@ -107,13 +122,13 @@ checks it.
 
 ## Known gaps
 
-- **Long documents are slow to type in.** Keystroke to paint takes about 1 ms for 7 lines, but 130 to 180 ms for 3,300
-  lines, against a budget of 16 ms (Debug build; Release not measured). Bridge v1 lays out and sends the whole document
-  after every keystroke.
-- **The banner appears on almost every ordinary DOCX**, because the core lists `w:sectPr` as unsupported.
-- **Engine errors are not written for users**, for example "damaged ZIP package: Error.Malformed".
+- **iOS has not been tested on the v1.1 or v1.2 core** (see Status).
+- The core's messages for damaged and legacy files name a third-party product; the core team is changing the first.
+- Zoom is by pinch only: the command registry has no zoom commands, so there is no menu item or shortcut.
+- Undo and redo read every paragraph again, and VoiceOver line numbers need the full layout. The bridge has no call
+  that says what changed or where a line number is.
 - Each typed character is one undo step.
-- After an engine trap the open document is lost; there is no recovery.
+- After an engine trap, that document's unsaved changes are lost; there is no recovery.
 - On iPad, File appears twice: in the title bar and as a ribbon tab.
-- No text shaping or right-to-left layout. No zoom on iOS. No Insert menu on macOS, and View has only system items.
+- No text shaping or right-to-left layout. No Insert menu on macOS, and View has only system items.
 - macOS does not autosave, so a file is never rewritten without the content-loss warning.
