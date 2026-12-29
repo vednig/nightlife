@@ -31,6 +31,7 @@ import android.widget.OverScroller
 import java.text.Normalizer
 import org.nightlife.nightword.R
 import org.nightlife.nightword.bridge.NightlifeError
+import org.nightlife.nightword.editor.ClipboardRefused
 import org.nightlife.nightword.editor.DisplayList
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.Pos
@@ -41,7 +42,7 @@ import kotlin.math.abs
  * keyboard, IME and accessibility input into [EditorSession] calls. It holds no document state.
  */
 class DocumentView(context: Context) : View(context), EditorSession.Listener {
-    var onError: (NightlifeError) -> Unit = {}
+    var onError: (Throwable) -> Unit = {}
 
     var session: EditorSession? = null
         set(value) {
@@ -144,6 +145,10 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         true
     } catch (e: NightlifeError) {
         Log.w(TAG, "Engine call failed", e)
+        onError(e)
+        false
+    } catch (e: ClipboardRefused) {
+        Log.w(TAG, "Clipboard refused", e)
         onError(e)
         false
     }

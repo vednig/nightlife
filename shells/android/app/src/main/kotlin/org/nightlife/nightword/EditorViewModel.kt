@@ -19,7 +19,9 @@ import org.nightlife.nightword.bridge.JniNative
 import org.nightlife.nightword.bridge.NightlifeCore
 import org.nightlife.nightword.bridge.NightlifeError
 import org.nightlife.nightword.commands.CommandRegistry
+import org.nightlife.nightword.editor.ClipboardRefused
 import org.nightlife.nightword.editor.EditorSession
+import org.nightlife.nightword.editor.MAX_CLIP_CHARS
 import org.nightlife.nightword.files.DocumentIo
 import java.io.IOException
 
@@ -114,11 +116,20 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     } catch (e: NightlifeError) {
         showError(e)
         false
+    } catch (e: ClipboardRefused) {
+        showError(e)
+        false
     }
 
     fun showError(e: Throwable) {
         Log.w(TAG, "Operation failed", e)
-        dialog = Dialog.Error(e.message ?: e.javaClass.simpleName)
+        dialog = Dialog.Error(if (e is ClipboardRefused) explain(e) else e.message ?: e.javaClass.simpleName)
+    }
+
+    private fun explain(refused: ClipboardRefused): String = when (refused.reason) {
+        ClipboardRefused.Reason.TOO_LARGE -> getApplication<Application>().getString(R.string.clipboard_too_large, MAX_CLIP_CHARS)
+        ClipboardRefused.Reason.NOT_COPIED -> string(R.string.clipboard_not_copied)
+        ClipboardRefused.Reason.NOT_PASTED -> string(R.string.clipboard_not_pasted)
     }
 
     fun requestNew() = unlessDirty {

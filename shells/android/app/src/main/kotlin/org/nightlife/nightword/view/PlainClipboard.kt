@@ -4,29 +4,34 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import org.nightlife.nightword.editor.EditorSession
+import org.nightlife.nightword.editor.TextClipboard
+import org.nightlife.nightword.editor.copyTo
+import org.nightlife.nightword.editor.cutTo
+import org.nightlife.nightword.editor.pasteFrom
 
-/** Plain-text cut, copy and paste. Rich and OOXML clipboard flavours are a later phase. */
+/**
+ * Plain-text cut, copy and paste with Android's clipboard. Each throws
+ * [org.nightlife.nightword.editor.ClipboardRefused] and leaves the document alone when it cannot be
+ * done. Rich and OOXML clipboard flavours are a later phase.
+ */
 object PlainClipboard {
-    /** The core's soft line break inside a paragraph; other apps expect a newline. */
-    private const val SOFT_BREAK = '\u000B'
-
-    fun copy(context: Context, session: EditorSession): Boolean {
-        if (!session.hasSelection) return false
-        val text = session.index.text.substring(session.selectionStart, session.selectionEnd).replace(SOFT_BREAK, '\n')
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("NightWord", text))
-        return true
+    fun copy(context: Context, session: EditorSession) {
+        session.copyTo(SystemClipboard(context))
     }
 
-    fun cut(context: Context, session: EditorSession) {
-        if (copy(context, session)) session.insert("")
-    }
+    fun cut(context: Context, session: EditorSession) = session.cutTo(SystemClipboard(context))
 
-    fun paste(context: Context, session: EditorSession) {
-        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return
-        if (clip.itemCount == 0) return
-        val text = clip.getItemAt(0).coerceToText(context)?.toString() ?: return
-        // The core refuses control characters that XML cannot store.
-        val clean = text.filter { it >= ' ' || it == '\n' || it == '\r' || it == '\t' }
-        if (clean.isNotEmpty()) session.insert(clean)
+    fun paste(context: Context, session: EditorSession) = session.pasteFrom(SystemClipboard(context))
+
+    private class SystemClipboard(private val context: Context) : TextClipboard {
+        private val manager = context.getSystemService(ClipboardManager::class.java)
+
+        private fun first(): ClipData.Item? = manager.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+
+        override fun put(text: String) = manager.setPrimaryClip(ClipData.newPlainText("NightWord", text))
+
+        override fun holds(text: String) = first()?.text?.toString() == text
+
+        override fun get() = first()?.coerceToText(context)?.toString()
     }
 }

@@ -358,6 +358,12 @@ class EditorUiTest {
         awaitText("alphaalpha")
         val clip = onActivity { it.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text }
         assertEquals("alpha", clip.toString())
+        // Cut deletes only after reading the clipboard back, so this needs the real one to allow that.
+        key(KeyEvent.KEYCODE_A, ctrl)
+        key(KeyEvent.KEYCODE_X, ctrl)
+        awaitText("")
+        key(KeyEvent.KEYCODE_V, ctrl)
+        awaitText("alphaalpha")
     }
 
     @Test fun imeContractOperations() {

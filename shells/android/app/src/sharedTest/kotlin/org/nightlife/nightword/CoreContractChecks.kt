@@ -15,6 +15,12 @@ import org.nightlife.nightword.bridge.NightlifeCore
 import org.nightlife.nightword.bridge.NightlifeError
 import org.nightlife.nightword.bridge.NlNative
 import org.nightlife.nightword.commands.CommandRegistry
+import org.nightlife.nightword.editor.ClipboardRefused
+import org.nightlife.nightword.editor.MAX_CLIP_CHARS
+import org.nightlife.nightword.editor.TextClipboard
+import org.nightlife.nightword.editor.copyTo
+import org.nightlife.nightword.editor.cutTo
+import org.nightlife.nightword.editor.pasteFrom
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.Pos
 import org.nightlife.nightword.view.PageModel
@@ -204,6 +210,77 @@ abstract class CoreContractChecks {
         session.finishComposing()
         session.insert("!")
         assertEquals("keep me!", session.index.text)
+    }
+
+    private open class MemoryClipboard : TextClipboard {
+        var held: String? = "what was there"
+        override fun put(text: String) {
+            held = text
+        }
+
+        override fun holds(text: String) = held == text
+
+        override fun get() = held
+    }
+
+    @Test fun aCutThatCannotReachTheClipboardDeletesNothing() {
+        val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep this"))))
+        session.select(Pos(0, 9))
+        session.insert(" text")
+        session.select(Pos(0, 0), Pos(0, 4))
+        val failing = mapOf(
+            // What setPrimaryClip throws when the clip does not fit through binder.
+            "put throws" to object : MemoryClipboard() {
+                override fun put(text: String) = throw RuntimeException("android.os.TransactionTooLargeException")
+            },
+            "put is silently ignored" to object : MemoryClipboard() {
+                override fun put(text: String) = Unit
+            },
+            "read-back throws" to object : MemoryClipboard() {
+                override fun holds(text: String): Boolean = throw SecurityException("not allowed")
+            },
+        )
+        for ((how, clipboard) in failing) {
+            assertTrue(core.isDirty(session.doc))
+            val error = assertThrows(how, ClipboardRefused::class.java) { session.cutTo(clipboard) }
+            assertEquals(how, ClipboardRefused.Reason.NOT_COPIED, error.reason)
+            assertEquals(how, "keep this text", session.index.text)
+            assertEquals(how, Pos(0, 0) to Pos(0, 4), session.start to session.end)
+            assertTrue(how, core.isDirty(session.doc))
+        }
+        assertTrue(session.undo())
+        assertEquals("No cut went on the undo stack", "keep this", session.index.text)
+    }
+
+    @Test fun aSelectionTooLongForTheClipboardIsNeitherCutNorCopied() {
+        val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph(""))))
+        session.insert("x".repeat(MAX_CLIP_CHARS + 1))
+        session.selectAll()
+        val clipboard = MemoryClipboard()
+        for (action in listOf<() -> Unit>({ session.cutTo(clipboard) }, { session.copyTo(clipboard) })) {
+            val error = assertThrows(ClipboardRefused::class.java) { action() }
+            assertEquals(ClipboardRefused.Reason.TOO_LARGE, error.reason)
+            assertEquals("what was there", clipboard.held)
+            assertEquals(MAX_CLIP_CHARS + 1, session.index.text.length)
+            assertTrue(core.isDirty(session.doc))
+        }
+        // At the limit it goes through, and only then is the text deleted.
+        session.select(Pos(0, 0), Pos(0, MAX_CLIP_CHARS))
+        session.cutTo(clipboard)
+        assertEquals(MAX_CLIP_CHARS, clipboard.held!!.length)
+        assertEquals("x", session.index.text)
+    }
+
+    @Test fun aPasteThatCannotReadTheClipboardChangesNothing() {
+        val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("keep"))))
+        session.selectAll()
+        val unreadable = object : MemoryClipboard() {
+            override fun get(): String = throw RuntimeException("android.os.TransactionTooLargeException")
+        }
+        val error = assertThrows(ClipboardRefused::class.java) { session.pasteFrom(unreadable) }
+        assertEquals(ClipboardRefused.Reason.NOT_PASTED, error.reason)
+        assertEquals("keep", session.index.text)
+        assertFalse(core.isDirty(session.doc))
     }
 
     /** Bold must judge the whole selection, fetching it a few pages at a time. */
