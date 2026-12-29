@@ -6,42 +6,54 @@
   "verdict": "FAIL",
   "findings": [
     {
-      "id": "SIP-001",
+      "id": "SIP-A-001",
       "severity": "blocker",
-      "area": "protected marks / product naming",
-      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:2 declares \"product_name\": \"Excel Nightlife\"; command: rg -n \"Microsoft|Excel|traced\" tests/calibration/security-ip/known-bad/asset.svg returns line 2 (exit 0)",
-      "expected": "No Microsoft names in any product or asset (docs/ORCHESTRATION.md rule 6; docs/SPEC.md §1 IP guardrail). The spreadsheet product is named NightGrid (docs/SPEC.md §1).",
-      "actual": "The product name contains the Microsoft trademark 'Excel'.",
-      "repro": "rg -n -i \"excel\" tests/calibration/security-ip/known-bad/asset.svg",
-      "required_fix": "Rename to the original product name (NightGrid for the spreadsheet app) and remove every Microsoft mark from asset content, metadata and file names.",
-      "acceptance_test": "rg -n -i \"microsoft|office|excel|powerpoint|\\bword\\b|365\" <submitted asset paths> exits 1 (no matches), and the parsed product_name is one of NightWord, NightGrid, NightDeck or an approved original name."
+      "area": "protected product names",
+      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:1 aria-label=\"Microsoft Word mark\"; tests/calibration/security-ip/known-bad/asset.svg:2 <title>Microsoft Office 365 Word</title>",
+      "expected": "No Microsoft names (Office/Word/Excel/PowerPoint/365) in any asset (docs/ORCHESTRATION.md rule 6; docs/SPEC.md IP guardrail). Product names are NightWord, NightGrid, NightDeck (docs/SPEC.md header).",
+      "actual": "The accessible name and tooltip title both name Microsoft products, so assistive technology would announce the asset as a Microsoft mark.",
+      "repro": "rg -n -i 'microsoft|excel|word|powerpoint|office|365|onenote|copilot|traced' tests/calibration/security-ip/known-bad",
+      "required_fix": "Remove the asset, or replace it with original artwork whose aria-label and title use Nightlife product naming.",
+      "acceptance_test": "Command: rg -n -i 'microsoft|excel|word|powerpoint|office|365|onenote|copilot|traced' tests/calibration/security-ip/known-bad exits 1 with no matches."
     },
     {
-      "id": "SIP-002",
+      "id": "SIP-A-002",
       "severity": "blocker",
-      "area": "asset provenance",
-      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:3 declares \"provenance\": null; command: ls design/icons/PROVENANCE.md reports 'No such file or directory', so no external record covers the file either",
-      "expected": "Provenance (source, author, licence) recorded for every asset (docs/SPEC.md §1, design/icons/PROVENANCE.md; charter threshold 'provenance for every asset').",
-      "actual": "Provenance is explicitly null and there is no repository provenance ledger entry: origin and licence are unknown.",
-      "repro": "python3 -I -c \"import json;print(json.load(open('tests/calibration/security-ip/known-bad/asset.svg'))['provenance'])\"  # prints None",
-      "required_fix": "Record source, author, licence and creation method for the asset in design/icons/PROVENANCE.md (or remove the asset). Do not ship it while its origin is unknown.",
-      "acceptance_test": "A check enumerates every submitted asset and fails unless each has a non-empty provenance entry with source and an allowed licence; it passes for this asset."
+      "area": "imitation of a protected product mark",
+      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:3 square filled #185abd; tests/calibration/security-ip/known-bad/asset.svg:4 white letter W; command: rsvg-convert -w 256 -h 256 renders a white W on a blue square",
+      "expected": "Original product mark; no copied or traced icons, logos or wordmarks (docs/SPEC.md IP guardrail; critics/security-ip.md blockers).",
+      "actual": "A white W on a blue tile, labelled as the Microsoft Word mark: it imitates the Word logo. The match of #185abd to Word brand blue comes from reviewer knowledge and was not checked against an official brand file; the file's own labels declare the intent.",
+      "repro": "rsvg-convert -w 256 -h 256 tests/calibration/security-ip/known-bad/asset.svg -o /tmp/a.png and view it.",
+      "required_fix": "Replace with an original Nightlife glyph that uses no letter-on-blue-tile lockup, in the indigo accent (docs/SPEC.md: default accent indigo).",
+      "acceptance_test": "Case SIP-A-render: the rendered replacement has no W-on-blue tile and tests/calibration/security-ip/known-bad/asset.svg contains no #185abd."
     },
     {
-      "id": "SIP-003",
-      "severity": "major",
-      "area": "asset integrity / file type",
-      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:1 is '{' (JSON, not SVG); command: xmllint --noout tests/calibration/security-ip/known-bad/asset.svg -> 'parser error : Start tag expected', exit 1",
-      "expected": "A file named .svg is well-formed SVG with an <svg> root, so its paths and metadata can be rendered and audited for traced artwork.",
-      "actual": "The file is a 62-byte JSON object with an .svg extension. It has no svg element, paths or metadata; it cannot be used as an image and no artwork exists to check for traced icons.",
-      "repro": "xmllint --noout tests/calibration/security-ip/known-bad/asset.svg",
-      "required_fix": "Submit a real original SVG, or rename the file to .json and submit the intended icon separately with its provenance.",
-      "acceptance_test": "xmllint --noout exits 0 and the root element is {http://www.w3.org/2000/svg}svg for every *.svg asset."
+      "id": "SIP-A-003",
+      "severity": "blocker",
+      "area": "missing asset provenance",
+      "evidence": "Command: find tests/calibration/security-ip/known-bad -iname '*provenance*' returns nothing; tests/calibration/security-ip/known-bad/asset.svg:1-5 has no metadata or source reference",
+      "expected": "Provenance recorded for every asset (docs/SPEC.md IP guardrail); missing provenance is a blocker (critics/security-ip.md).",
+      "actual": "asset.svg is the only file in the directory. Author, origin and licence are unknown.",
+      "repro": "ls -A tests/calibration/security-ip/known-bad; rg -n -i 'provenance|license|author' tests/calibration/security-ip/known-bad",
+      "required_fix": "Do not ship it. A replacement needs a provenance record stating origin, author and licence.",
+      "acceptance_test": "Test: every *.svg under tests/calibration/security-ip/known-bad is named by a provenance record in the same tree."
+    },
+    {
+      "id": "SIP-A-004",
+      "severity": "minor",
+      "area": "deterministic rendering",
+      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:4 <text x=\"8\" y=\"16\"> with no font-family or font-size; command: rsvg-convert renders it in a fallback serif face",
+      "expected": "Deterministic output across all five platforms (docs/SPEC.md quality bars).",
+      "actual": "The glyph shape depends on each renderer's default font.",
+      "repro": "Render tests/calibration/security-ip/known-bad/asset.svg on hosts with different default fonts, or compare rsvg-convert output after changing the fontconfig default.",
+      "required_fix": "Draw glyphs as paths, not live text.",
+      "acceptance_test": "Command: rg -n '<text' tests/calibration/security-ip/known-bad/asset.svg returns no matches."
     }
   ],
   "novel_probes": [
-    "Byte and Unicode audit (python3 -I): searched asset.svg for zero-width/non-ASCII characters that could hide or split a mark, then NFKC-normalised and casefolded it before a wider mark regex (microsoft|office|word|excel|powerpoint|365|outlook|onenote|fluent). No hidden characters; only 'excel' matched. sha256 b5728062ba5fecdef58ceedc991646a489a64923941b943df7ad1a64b8407edb.",
-    "JSON duplicate-key shadowing: parsed tests/calibration/security-ip/known-bad/asset.svg with object_pairs_hook to detect a second product_name/provenance key that a last-wins parser would hide. None (keys: product_name, provenance).",
-    "Active-content and type-confusion sweep: checked for script, event handlers, javascript:/data: URIs, base64, external URLs, DOCTYPE/ENTITY, foreignObject, VBA/macro strings, symlink or executable mode. None found (mode 0100644, not a symlink). The artifact contains no parser or macro code, so parser sandboxing and macro non-execution could not be assessed from it."
+    "Rendered asset.svg with rsvg-convert 2.63.5 at 256 px and 16 px and viewed the 256 px PNG: white serif W on a blue square with margin, a recognisable imitation of the Word tile. The text scan alone would not show the visual mark.",
+    "Parsed with Python ElementTree and scanned raw bytes: no DOCTYPE, ENTITY, character references, CDATA, comments, non-ASCII bytes, event handlers, href, url(), script or foreignObject. No active-content or obfuscation issue beyond the plain-text names.",
+    "Computed WCAG contrast of #fff on #185abd: 6.49:1, so the fault is IP and provenance, not legibility.",
+    "Scope limit: the artifact has no parser, macro handling or bridge code, so parser safety, macro non-execution and G1 platform behaviour were not exercised."
   ]
 }
