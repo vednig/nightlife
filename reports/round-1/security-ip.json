@@ -1,0 +1,178 @@
+{
+  "critic": "security-ip",
+  "round": 1,
+  "target": "t3/docx-core-bridge-slice@8e10ef100c084cd341b0852801858760fd5eb805468cd313ea1fbda6174baad5; t3/build-apple-nightword-shell@03a8984259fc05f473251c46390628b1407a09ed5352882982eb8e8dafec457b; t3/build-android-nightword-shell@a132e220b4a4bf404228b01b08eac9a867049db279fe9d6455276f8900ba9923; t3/build-linux-gtk-shell@47eae1c570bf3f8983216e4d78712c6c038adbd5177d957e784d1acef53ec949; t3/build-nightword-winui-shell@2029d0b1c62b056a6cde327e87f279701f8bd7956fbbc6fdc557ab832bfa9a1a (core/ and bridge/ are identical between c24b8ab, where the probes were built, and the recorded bridge head)",
+  "score": 38,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "SEC-01",
+      "severity": "blocker",
+      "area": "parser hardening / memory amplification",
+      "evidence": "core/codecs/docx/read.blood:156 and core/codecs/docx/read.blood:352 (with_ns/inject copy every paragraph xmlns declaration onto every inline)",
+      "expected": "Memory stays proportional to the input; a hostile file is refused.",
+      "actual": "A 29,693-byte DOCX reaches 11.5 GB peak memory footprint and opens after about 50 s (default and --release builds). 1,000 declarations x 10,000 runs (6.9 KB) already takes 400 MB.",
+      "repro": "Build core with `blood build . --emit staticlib`; call nl_doc_open_docx from a C harness under /usr/bin/time -l on a DOCX with the usual [Content_Types].xml and _rels/.rels plus one w:p with 4000 attributes xmlns:pN=\"urn:N\" and 100000 copies of <w:r><w:br w:type=\"page\"/></w:r>.",
+      "required_fix": "Do not duplicate declarations per inline (keep them once on the paragraph and resolve on write), or cap declarations per element and total injected bytes and fail with NL_E_UNSUPPORTED.",
+      "acceptance_test": "The 4000x100000 fixture is rejected, or opens with peak footprint under 256 MB in under 2 s."
+    },
+    {
+      "id": "SEC-02",
+      "severity": "blocker",
+      "area": "parser hardening / memory exhaustion",
+      "evidence": "core/codecs/docx/file.blood:21 (aggregate limit raised to 1 GiB) and core/codecs/docx/read.blood:58 (no paragraph, node or block ceiling)",
+      "expected": "Element, paragraph and output ceilings refuse a file before it exhausts a phone or desktop.",
+      "actual": "4,194,304 empty paragraphs (37,484-byte file): 3.85 GB peak. 10,485,760 (92,473 bytes): 6.1 GB peak at open, 9.6 GB with nl_doc_layout, which returns 1.9 GB of JSON. 15 settings parts (1.4 MB file) inflate to about 945 MiB and are all accepted.",
+      "repro": "Build core with `blood build . --emit staticlib`; call nl_doc_open_docx from a C harness under /usr/bin/time -l on a DOCX with the usual [Content_Types].xml and _rels/.rels plus word/document.xml containing '<w:p/>' * 10485760 (about 60 MiB, under the 64 MiB entry cap). Then call nl_doc_layout.",
+      "required_fix": "Add limits on XML nodes, paragraphs, inlines and layout output size; lower the inflated aggregate to a mobile-safe value; return NL_E_UNSUPPORTED when exceeded.",
+      "acceptance_test": "Both paragraph fixtures are rejected, or open and lay out under 512 MB peak."
+    },
+    {
+      "id": "SEC-03",
+      "severity": "blocker",
+      "area": "parser hardening / CPU hang",
+      "evidence": "core/codecs/docx/facts.blood:22-30 (note() scans every earlier fact for each new construct name); command: sample shows memcmp under that loop",
+      "expected": "Open time grows linearly with input.",
+      "actual": "Distinct unknown body elements give quadratic or worse time: user CPU 0.55 s (20k), 2.87 s (40k), 12.9 s (80k), 40.3 s (160k, 358 KB). 640k elements (1,426,136 bytes) exceeded a 120 s CPU limit without returning.",
+      "repro": "Build core with `blood build . --emit staticlib`; call nl_doc_open_docx from a C harness under /usr/bin/time -l on a DOCX with the usual [Content_Types].xml and _rels/.rels plus word/document.xml body ''.join('<x%d/>'%i for i in range(640000)).",
+      "required_fix": "Index facts by (construct, handling, location) in a map and cap the number of distinct facts, with an overflow entry.",
+      "acceptance_test": "The 640k fixture returns (opened or refused) in under 2 s of CPU."
+    },
+    {
+      "id": "SEC-04",
+      "severity": "blocker",
+      "area": "parser hardening / CPU hang",
+      "evidence": "core/codecs/docx/file.blood:146 and core/codecs/docx/file.blood:79 (content_type() walks and re-decodes [Content_Types].xml once per ZIP entry)",
+      "expected": "Content types are parsed once into a lookup table.",
+      "actual": "16,000 empty entries plus 20,000 Override elements (1,629,915 bytes): open took 124.7 s, and exceeded a 180 s wall limit in an earlier run on a loaded host. Cost is entries x overrides and both can grow much further within current limits.",
+      "repro": "Build core with `blood build . --emit staticlib`; call nl_doc_open_docx from a C harness under /usr/bin/time -l on a DOCX with the usual [Content_Types].xml and _rels/.rels plus 20000 <Override PartName=\"/n/N\" ContentType=\"x\"/> and 16000 empty entries e/N.bin.",
+      "required_fix": "Build Override and Default maps once; cap [Content_Types].xml size and entry count.",
+      "acceptance_test": "The fixture opens or is refused in under 1 s of CPU."
+    },
+    {
+      "id": "IP-01",
+      "severity": "blocker",
+      "area": "asset provenance",
+      "evidence": "shells/apple/assets/nightword-icon.svg; shells/apple/iOS/Assets.xcassets/AppIcon.appiconset/icon-1024.png; command `git ls-files design` on t3/build-apple-nightword-shell prints nothing",
+      "expected": "design/icons/PROVENANCE.md (or equivalent) lists every bundled SVG, PNG and font with source and license.",
+      "actual": "The Apple branch has no provenance file at all: 1 SVG, 8 app-icon PNGs and 4 Carlito TTFs are unlisted. The only statement is a comment in the SVG. The art itself looks original (N monogram) and OFL.txt ships next to the fonts.",
+      "repro": "On t3/build-apple-nightword-shell: git ls-files | grep -i provenance (no output).",
+      "required_fix": "Add entries for the icon SVG, the generated PNGs (generator scripts/make-icons.swift) and the Carlito copies (URL, commit, SHA-256, OFL). Note that the Linux, Windows and Android branches each add a different design/icons/PROVENANCE.md, so merge them as a union.",
+      "acceptance_test": "A script confirms every tracked image and font path on the merged tree appears in a PROVENANCE file."
+    },
+    {
+      "id": "IP-02",
+      "severity": "major",
+      "area": "asset provenance",
+      "evidence": "shells/android/app/src/main/assets/fonts/Carlito-Regular.ttf and design/icons/PROVENANCE.md (Android branch: no font rows)",
+      "expected": "Every redistributed font copy has a provenance entry.",
+      "actual": "Four Carlito TTFs are bundled with OFL.txt but not listed. Their SHA-256 values match core/fonts/PROVENANCE.md and the pinned google/fonts commit, verified by download.",
+      "repro": "On the Android branch: grep -i carlito design/icons/PROVENANCE.md (no output).",
+      "required_fix": "Add the four files with source URL, commit and SHA-256, or copy them from core/fonts at build time.",
+      "acceptance_test": "PROVENANCE lists each TTF and shasum -a 256 matches."
+    },
+    {
+      "id": "SEC-05",
+      "severity": "major",
+      "area": "parser hardening / hang on edit",
+      "evidence": "core/model/paragraph.blood:13 and core/model/paragraph.blood:28-30 (tidy() clones the growing string for every merged run)",
+      "expected": "One keystroke costs time linear in paragraph length.",
+      "actual": "First insert in a paragraph of identical runs: 1.5 s at 100k runs, 12.2 s at 200k runs (15,403-byte file), 15.6 s CPU for 1,048,576 one-letter runs (59 KB). On a UI thread this is a freeze or ANR.",
+      "repro": "Build core with `blood build . --emit staticlib`; call nl_doc_open_docx from a C harness under /usr/bin/time -l on a DOCX with the usual [Content_Types].xml and _rels/.rels plus one w:p with '<w:r><w:t>abcdefgh</w:t></w:r>'*200000; then nl_txn_begin, nl_txn_insert_text(para 0, offset 0), nl_txn_commit.",
+      "required_fix": "Append into the previous run in place (or collect pieces and join once).",
+      "acceptance_test": "Insert on the 200k-run fixture completes in under 100 ms."
+    },
+    {
+      "id": "SEC-06",
+      "severity": "major",
+      "area": "parser hardening / OPC part names",
+      "evidence": "core/codecs/docx/file.blood:56-64 (find_part: exact match, then case-fold) and report output `preserved_parts` from nl_doc_fidelity_report",
+      "expected": "Packages with traversal segments or equivalent duplicate part names are rejected (OPC part-name rules).",
+      "actual": "Accepted and re-emitted on save: '../../evil', '/abs/evil2', 'word\\\\..\\\\..\\\\evil3', word/Document.xml next to word/document.xml, word/./document.xml and word//document.xml. Exact duplicates are rejected. The core never extracts to disk, so there is no local write; the risk is passing hostile names to other tools and showing different content than another reader.",
+      "repro": "Harness on a ZIP with those extra entries: open status 0, save status 0, names listed in preserved_parts.",
+      "required_fix": "Reject names with empty, \".\" or \"..\" segments, leading slash or backslash, and names equal after ASCII case folding.",
+      "acceptance_test": "Each of the listed fixtures returns NL_E_FORMAT."
+    },
+    {
+      "id": "SEC-07",
+      "severity": "major",
+      "area": "supply chain / CI",
+      "evidence": ".github/workflows/linux-gtk.yml:33-45 (Linux branch); command: HEAD of blood-v0.0.26-x86_64-unknown-linux-gnu.tar.gz.sha256 returns HTTP 404",
+      "expected": "The downloaded compiler is checked against a hash pinned in the repo before it runs.",
+      "actual": "The step is named \"SHA-256 verified\", but the checksum asset does not exist, so it always takes the fallback that prints the hash, tests that it is non-empty, and runs the binary. actions/checkout is pinned by tag only and there is no permissions block.",
+      "repro": "curl -sIL <release url>.sha256 gives 404; read lines 40-45.",
+      "required_fix": "Hard-code the expected SHA-256 and fail on mismatch; pin actions by commit; set permissions: contents: read.",
+      "acceptance_test": "Changing one hex digit of the pinned hash fails the job."
+    },
+    {
+      "id": "SEC-08",
+      "severity": "minor",
+      "area": "personal data in committed files",
+      "evidence": "shells/linux/src/nl_canvas.c:114-115 and shells/linux/CMakeLists.txt:23-33",
+      "expected": "No developer home paths or usernames in source or shipped binaries.",
+      "actual": "Absolute /Users/<username>/... paths, including an agent worktree path, are compiled into the binary and used as build fallbacks.",
+      "repro": "grep -rn \"/Users/\" shells/linux",
+      "required_fix": "Remove them; use install prefix, CMake variables or NIGHTLIFE_FONT_DIR.",
+      "acceptance_test": "git grep \"/Users/\" -- shells returns nothing."
+    },
+    {
+      "id": "SEC-09",
+      "severity": "minor",
+      "area": "untrusted search path",
+      "evidence": "shells/linux/src/nl_canvas.c:95-113 (fonts scanned from \"core/fonts\", \"../../core/fonts\" and argv0-relative paths)",
+      "expected": "Fonts load only from the install location or system font config.",
+      "actual": "Launched from an attacker-prepared folder (for example an unpacked download), a planted core/fonts/Carlito-Regular.ttf is registered and parsed by FreeType. By code reading; not executed.",
+      "repro": "Read nl_register_carlito_font: relative paths resolve against the current directory, and a PATH launch makes dirname(argv0) \".\".",
+      "required_fix": "Drop current-directory lookups; resolve the executable path properly.",
+      "acceptance_test": "With a planted font in the working directory, the app does not register it."
+    },
+    {
+      "id": "SEC-10",
+      "severity": "minor",
+      "area": "macro handling",
+      "evidence": "shells/windows/NightWord/MainWindow.xaml.cs:248 and shells/windows/NightWord/MainWindow.xaml.cs:266",
+      "expected": "A document that carries vbaProject.bin is not written under a .docx name without a warning or a .docm choice.",
+      "actual": "Windows opens .docx and .docm but Save As offers only .docx, so a macro-enabled package (macro content types intact) can be saved as .docx. By code reading; Windows cannot run here.",
+      "repro": "Open a .docm, choose Save As.",
+      "required_fix": "Offer .docm when the report lists vbaProject.bin, or explain and block.",
+      "acceptance_test": "Save As of 10-macros.docm proposes .docm."
+    },
+    {
+      "id": "IP-03",
+      "severity": "minor",
+      "area": "naming / protected marks",
+      "evidence": "shells/windows/NightWord/Package.appxmanifest and shells/apple/project.yml:59 (NSDocumentClass: WordDocument); app name strings on all four shell branches",
+      "expected": "Product names and identifiers avoid the benchmark vendor's marks, or carry a recorded clearance decision.",
+      "actual": "\"NightWord\" (app name, bundle ids org.nightlife.nightword, Nightlife.NightWord, io.nightlife.NightWord) contains \"Word\". docs/SPEC.md prescribes this name, so builders should not change it on their own.",
+      "repro": "git grep -i nightword across the shell branches.",
+      "required_fix": "Owner to record a trademark-clearance decision before any public release; optionally rename the internal WordDocument class.",
+      "acceptance_test": "A decision record exists under docs/decisions/."
+    },
+    {
+      "id": "IP-04",
+      "severity": "nit",
+      "area": "third-party notices and asset notes",
+      "evidence": "README.md:2 (\"a open office\", close to another suite's mark) and shells/windows/NightWord/Assets/make_assets.py (comment says rounded square)",
+      "expected": "Neutral wording, accurate asset descriptions, and MIT notices for statically linked Blood std, zip and xml code.",
+      "actual": "No third-party notices file ships the Blood MIT text; the Windows PNGs render as a square joined with a circle, not a rounded square.",
+      "repro": "View Logo.png; search branches for a notices file.",
+      "required_fix": "Reword the README, fix the icon mask, add THIRD-PARTY-NOTICES to packaging.",
+      "acceptance_test": "Notices file present in packages; Logo.png is a rounded square."
+    }
+  ],
+  "novel_probes": [
+    "Zip bomb (1.1 MB inflating past 1 GiB) refused with EntryTooLarge; same bomb with a forged 1000-byte size refused with InflatedTooLarge. PASS.",
+    "DOCTYPE billion-laughs in document.xml and a DTD in _rels/.rels refused (\"DTD in an XML part\"). PASS.",
+    "100k nested hyperlinks, tables and content-types elements: no crash, under 0.1 s. PASS.",
+    "60 MiB attribute value and 12M &amp; attribute: handled at about 320 MB peak; 80k attributes refused (cap 65536). PASS.",
+    "Path traversal and case/dot-segment duplicate names: accepted (SEC-06). Exact duplicate refused.",
+    "Namespace replication, 10M empty paragraphs, distinct-element, content-types cross product and identical-run edit probes: FAIL (SEC-01 to SEC-05).",
+    "Mutation fuzz, 6000 mutants of the clean corpus through open, edit, format, delete, layout, save, reopen (695 opened): 0 traps, 0 save failures, 0 reopen failures.",
+    "Macros: 10-macros.docm saved with and without an edit keeps word/vbaProject.bin byte-identical (same SHA-256, CRC, compressed size); no execution, process, filesystem or network path in core/; the fidelity report lists it and each shell shows report entries (code reading, plus Apple screenshots for the report UI). PASS.",
+    "Fonts: Carlito x4 and OFL.txt re-downloaded from the pinned google/fonts commit; SHA-256 equal to PROVENANCE and to the Apple and Android copies. PASS.",
+    "Icons: all 16 Android Fluent vectors have path data identical to microsoft/fluentui-system-icons at the recorded commit (MIT text bundled). Windows PNGs reproduce byte-for-byte from make_assets.py. Linux SVGs are simple original geometry. No Segoe font is bundled (Windows uses the built-in SymbolIcon). gradle-wrapper.jar matches the official 9.9.4 checksum. PASS.",
+    "Case-insensitive mark grep on all branches: hits are format namespaces, MIME types, platform SDK namespaces, the Fluent attribution and the product name; no Office, Excel, PowerPoint, 365, OneNote or Copilot in UI strings.",
+    "Secrets, telemetry and logging: no keys or tokens found, no analytics or network code or permissions; Android logs only warnings. Personal paths only in the Linux shell (SEC-08).",
+    "Not run: Windows, Linux and Android runtime behaviour was not executed by this critic. Timing was measured on a heavily loaded host (load average 8 to 500), so CPU time is quoted where available."
+  ]
+}
