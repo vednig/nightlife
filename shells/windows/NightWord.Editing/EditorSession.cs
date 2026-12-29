@@ -9,17 +9,60 @@ public enum EditorChange { Selection, Text }
 /// Caret, selection and editing commands for one open document. Every change to the text is one bridge transaction, and
 /// character and word boundaries come from nl_doc_boundary. The only state kept here is the selection and the display list.
 /// </summary>
-public sealed class EditorSession(NightlifeDocument document)
+/// <remarks>
+/// Laying out and parsing a long document takes longer than a frame (PERF-001). With a v1.2 core the session therefore asks
+/// only for the lines around the viewport, and for the whole layout when something needs a line outside: a caret that is
+/// scrolled away, a selection across many pages, a screen reader.
+/// </remarks>
+/// <param name="ranged">For tests; by default it depends on the core's version.</param>
+public sealed class EditorSession(NightlifeDocument document, bool? ranged = null)
 {
-    /// <summary>US Letter. The core puts the margins inside this width.</summary>
-    public const uint PageWidth = 612_000;
+    /// <summary>Lay the document out at its own page width.</summary>
+    public const uint DocumentWidth = 0;
 
-    private DisplayGeometry? _geometry;
+    private readonly bool _ranged = ranged ?? NightlifeContext.HasLayoutRange;
+    private DisplayGeometry? _whole, _part;
+    private (long From, long To) _viewport = (0, 1_000_000);
     private long? _goalX;
     private TextFormat _typingMask, _typingValues;
 
     public NightlifeDocument Document { get; } = document;
-    public DisplayGeometry Geometry => _geometry ??= new(Document.Layout(PageWidth));
+    /// <summary>The whole document's layout. Drawing and typing should get by with <see cref="Covering"/> and <see cref="Around"/>.</summary>
+    public DisplayGeometry Geometry => _whole ??= new(Document.Layout(DocumentWidth));
+
+    /// <summary>Tells the session what is on screen, in display-list coordinates.</summary>
+    public DisplayGeometry Show(long from, long to)
+    {
+        _viewport = (from, to);
+        return Covering(from, to);
+    }
+
+    /// <summary>A layout that has at least the lines and blocks in [from, to).</summary>
+    public DisplayGeometry Covering(long from, long to)
+    {
+        if (!_ranged || _whole is not null) return Geometry;
+        if (_part?.Covers(from, to) == true) return _part;
+        // Half a viewport more on each side, so that scrolling a little needs no new layout.
+        var spare = (to - from) / 2;
+        (from, to) = (Math.Max(0, from - spare), Math.Max(0, to + spare));
+        return _part = new(Document.LayoutRange(DocumentWidth, (ulong)from, (ulong)to), (from, to));
+    }
+
+    /// <summary>A layout that has every line of the range.</summary>
+    public DisplayGeometry Around(TextRange range) => Pick(g => g.Contains(range));
+
+    private DisplayGeometry Pick(Func<DisplayGeometry, bool> suits)
+    {
+        if (!_ranged || _whole is not null) return Geometry;
+        var part = _part ?? Covering(_viewport.From, _viewport.To);
+        return suits(part) ? part : Geometry;
+    }
+
+    private DisplayGeometry AroundCaret => Around(new(Caret, Caret));
+    public LayoutRect CaretRect => AroundCaret.CaretAt(Caret, CaretUpstream);
+
+    /// <summary>The run whose look text typed at the caret takes on.</summary>
+    public DisplayRun CaretRun => AroundCaret.Runs(new(Caret, Caret)).First();
 
     /// <summary>The moving end of the selection, and the end that stays put.</summary>
     public TextPosition Caret { get; private set; }
@@ -49,7 +92,12 @@ public sealed class EditorSession(NightlifeDocument document)
         MoveTo(Valid(caret), extend: true);
     }
 
-    public void SelectAll() => Select(default, Geometry.LineEnd(Geometry.LineCount - 1));
+    public void SelectAll() => Select(default, End);
+
+    private TextPosition End
+    {
+        get { var last = Document.ParagraphCount - 1; return new(last, ParagraphLength(last)); }
+    }
 
     public void SelectWord(TextPosition at)
     {
@@ -62,9 +110,17 @@ public sealed class EditorSession(NightlifeDocument document)
     /// <summary>A click or drag at display-list coordinates.</summary>
     public void Point(long x, long y, bool extend)
     {
-        var (position, upstream) = Geometry.HitTest(x, y);
-        MoveTo(SnapToCharacter(position), extend, upstream);
+        var (position, upstream) = HitTest(x, y);
+        MoveTo(position, extend, upstream);
     }
+
+    public (TextPosition Position, bool Upstream) HitTest(long x, long y)
+    {
+        var (position, upstream) = AtHeight(y).HitTest(x, y);
+        return (SnapToCharacter(position), upstream);
+    }
+
+    private DisplayGeometry AtHeight(long y) => Pick(g => g.ContainsY(y));
 
     public void MoveHorizontally(BoundaryDirection direction, bool extend, bool byWord = false)
     {
@@ -78,30 +134,40 @@ public sealed class EditorSession(NightlifeDocument document)
     /// <summary>Up or down by lines, keeping the horizontal place across lines of different lengths.</summary>
     public void MoveVertically(int lines, bool extend)
     {
-        var from = Geometry.LineOf(Caret, CaretUpstream);
-        MoveToLine(Math.Clamp(from + lines, 0, Geometry.LineCount - 1), extend);
+        var geometry = Pick(g => g.Contains(new(Caret, Caret)) && Target(g) is not null);
+        MoveToLine(geometry, Target(geometry)!.Value, extend);
+
+        int? Target(DisplayGeometry g) => g.LineBeside(g.LineOf(Caret, CaretUpstream), lines);
     }
 
     /// <summary>Page Up and Page Down: by a distance in milli-points.</summary>
-    public void MoveVerticallyBy(long distance, bool extend) =>
-        MoveToLine(Geometry.LineAtY(Geometry.CaretAt(Caret, CaretUpstream).Y + distance), extend);
-
-    private void MoveToLine(int line, bool extend)
+    public void MoveVerticallyBy(long distance, bool extend)
     {
-        var x = _goalX ?? Geometry.CaretAt(Caret, CaretUpstream).X;
-        var (position, upstream) = Geometry.AtX(line, x);
+        var x = _goalX ??= CaretRect.X;
+        var y = CaretRect.Y + distance;
+        // The view scrolls along, so lay out the place it will scroll to.
+        Covering(Math.Max(0, y - Math.Abs(distance)), Math.Max(0, y + Math.Abs(distance)));
+        var geometry = AtHeight(y);
+        MoveToLine(geometry, geometry.LineAtY(y), extend);
+    }
+
+    private void MoveToLine(DisplayGeometry geometry, int line, bool extend)
+    {
+        var x = _goalX ?? CaretRect.X;
+        var (position, upstream) = geometry.AtX(line, x);
         MoveTo(SnapToCharacter(position), extend, upstream);
         _goalX = x;
     }
 
     public void MoveToLineEdge(bool end, bool extend)
     {
-        var line = Geometry.LineOf(Caret, CaretUpstream);
-        MoveTo(end ? Geometry.LineEnd(line) : Geometry.LineStart(line), extend, upstream: end);
+        var geometry = AroundCaret;
+        var line = geometry.LineOf(Caret, CaretUpstream);
+        MoveTo(end ? geometry.LineEnd(line) : geometry.LineStart(line), extend, upstream: end);
     }
 
     public void MoveToDocumentEdge(bool end, bool extend) =>
-        MoveTo(end ? Geometry.LineEnd(Geometry.LineCount - 1) : default, extend);
+        MoveTo(end ? End : default, extend);
 
     private void Place(TextPosition position, bool extend, bool upstream)
     {
@@ -132,7 +198,14 @@ public sealed class EditorSession(NightlifeDocument document)
     }
 
     /// <summary>Brings a position that may be stale (after undo, or from an assistive tool) back into the text.</summary>
-    private TextPosition Valid(TextPosition position) => SnapToCharacter(Geometry.Nearest(position));
+    private TextPosition Valid(TextPosition position)
+    {
+        if (position.Paragraph >= Document.ParagraphCount) return End;
+        var text = Encoding.UTF8.GetBytes(Document.ParagraphText(position.Paragraph));
+        var offset = (int)Math.Min(position.Offset, (ulong)text.Length);
+        while (offset > 0 && offset < text.Length && (text[offset] & 0xC0) == 0x80) offset--; // inside a UTF-8 character
+        return SnapToCharacter(position with { Offset = (ulong)offset });
+    }
 
     private ulong ParagraphLength(ulong paragraph) => (ulong)Encoding.UTF8.GetByteCount(Document.ParagraphText(paragraph));
 
@@ -189,7 +262,7 @@ public sealed class EditorSession(NightlifeDocument document)
     {
         if (Selection.IsEmpty && (_typingMask & format) != 0) return (_typingValues & format) != 0;
         var any = false;
-        foreach (var run in Geometry.Runs(Selection))
+        foreach (var run in Around(Selection).Runs(Selection))
         {
             if ((FormatOf(run) & format) == 0) return false;
             any = true;
@@ -253,7 +326,7 @@ public sealed class EditorSession(NightlifeDocument document)
 
     private void TextChanged()
     {
-        _geometry = null;
+        _whole = _part = null;
         _goalX = null;
         _typingMask = TextFormat.None;
         Revision++;

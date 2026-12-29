@@ -10,6 +10,10 @@ public partial class InteropTests
     [LibraryImport("nightlife_core")] private static partial void nl_fake_trap_next();
     [LibraryImport("nightlife_core")] private static partial void nl_fake_fail_copy(int on);
     [LibraryImport("nightlife_core")] private static partial int nl_fake_live_buffers();
+    [LibraryImport("nightlife_core")] private static partial int nl_fake_whole_layouts();
+    [LibraryImport("nightlife_core")] private static partial void nl_fake_trap_in(int calls);
+    [LibraryImport("nightlife_core")] private static partial int nl_fake_calls_after_trap();
+    [LibraryImport("nightlife_core")] private static partial int nl_fake_deletes();
 
     [Fact]
     public void OpenEditSaveRoundTrip()
@@ -108,6 +112,76 @@ public partial class InteropTests
         host.Session.Insert("y");
     }
 
+    /// <summary>Lets every single core call of an editing session trap in turn, clean-up and buffer calls included.</summary>
+    [Fact]
+    public void AfterATrapNothingButFreeingTheContextReachesTheCore()
+    {
+        for (var n = 1; ; n++)
+        {
+            Assert.True(n < 1000);
+            using var host = new DocumentHost();
+            nl_fake_trap_in(n);
+            BridgeException? trap = null;
+            try
+            {
+                host.Open("one\ntwo"u8.ToArray(), "/tmp/a.docx");
+                host.Session.SelectAll();
+                host.Session.ToggleFormat(TextFormat.Bold);
+                host.Session.Insert("three\n");
+                Assert.Throws<BridgeException>(() => host.Session.Document.Layout(1)).ThrowIfLost(); // reads the error text
+                host.Session.Undo();
+                host.Session.MoveVertically(1, false);
+                host.CaptureRecoveryPoint();
+                _ = host.HasUnsavedChanges;
+            }
+            catch (BridgeException e) { trap = e; }
+            if (trap is null) { nl_fake_trap_in(0); return; } // n is past the last call: all have been tried
+            Assert.True(trap.ContextLost);
+            Assert.Throws<BridgeException>(() => host.Session.Insert("x"));
+            Assert.Throws<BridgeException>(() => host.HasUnsavedChanges);
+            host.Session.Document.Dispose();
+            Assert.Equal(0, nl_fake_calls_after_trap());
+            host.Recover();
+            host.Session.Insert("works again");
+        }
+    }
+
+    [Fact]
+    public void TheCoreIsOnlyUsedOnItsOwnThread()
+    {
+        using var ctx = new NightlifeContext();
+        using var doc = ctx.OpenDocx("seed"u8);
+        var statuses = new List<int>();
+        var thread = new Thread(() =>
+        {
+            foreach (var call in new Action[] { () => doc.ParagraphText(0), () => doc.SaveDocx(), () => ctx.NewDocument(), ctx.Dispose })
+                statuses.Add(Assert.Throws<BridgeException>(call).Status);
+        });
+        thread.Start();
+        thread.Join();
+        Assert.Equal([NlStatus.Thread, NlStatus.Thread, NlStatus.Thread, NlStatus.Thread], statuses);
+        Assert.Equal("seed", doc.ParagraphText(0));
+    }
+
+    [Fact]
+    public void ASelectionAcrossParagraphsIsDeletedByOneCall()
+    {
+        using var host = new DocumentHost();
+        var s = host.Session;
+        s.Insert("first\nsecond\nthird\nfourth");
+        s.Select(new(0, 2), new(3, 3));
+        var before = nl_fake_deletes();
+        s.Erase(BoundaryDirection.Previous);
+        Assert.Equal(before + 1, nl_fake_deletes());
+        Assert.Equal("firth", s.Document.ParagraphText(0));
+        Assert.Equal(1ul, s.Document.ParagraphCount);
+        s.Undo();
+        s.Select(new(0, 2), new(3, 3));
+        s.Insert("-");
+        Assert.Equal(before + 2, nl_fake_deletes());
+        Assert.Equal("fi-rth", s.Document.ParagraphText(0));
+    }
+
     [Fact]
     public void WithoutARecoveryPointATrapLeavesAnEmptyUntitledDocument()
     {
@@ -117,6 +191,28 @@ public partial class InteropTests
         Assert.Equal(Recovery.StartedEmpty, host.Recover());
         Assert.Null(host.FilePath);
         Assert.False(host.HasUnsavedChanges);
+    }
+
+    [Fact] // PERF-001
+    public void TypingInALongDocumentNeverLaysOutAllOfIt()
+    {
+        using var host = new DocumentHost();
+        var s = host.Session;
+        s.Insert(string.Join('\n', Enumerable.Range(0, 3000)));
+        s.Point(100_000, 20_000_000, extend: false);
+        s.Show(19_700_000, 20_400_000);
+        s.Insert("-"); // the click may have needed the whole layout; an edit starts afresh
+        var before = nl_fake_whole_layouts();
+        for (var i = 0; i < 20; i++)
+        {
+            s.Insert("x\n");
+            s.MoveVertically(-1, extend: false);
+            s.MoveToLineEdge(end: true, extend: true);
+            s.Erase(BoundaryDirection.Previous);
+            Assert.False(s.HasFormat(TextFormat.Bold));
+            Assert.InRange(s.Covering(19_700_000, 20_400_000).LineCount, 40, 110);
+        }
+        Assert.Equal(before, nl_fake_whole_layouts());
     }
 
     // ---- Placeholders (v1.1) ----
@@ -201,4 +297,9 @@ public partial class InteropTests
         Assert.Equal("new", File.ReadAllText(path));
         Assert.Single(Directory.GetFiles(folder.Path));
     }
+}
+
+internal static class BridgeExceptionExtensions
+{
+    public static void ThrowIfLost(this BridgeException e) { if (e.ContextLost) throw e; }
 }

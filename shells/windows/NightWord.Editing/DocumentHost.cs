@@ -64,7 +64,7 @@ public sealed class DocumentHost : IDisposable
         {
             fidelity = document.Fidelity();
             session = new(document);
-            _ = session.Geometry; // fails here, not while drawing
+            _ = session.CaretRect; // fails here, not while drawing
         }
         catch
         {

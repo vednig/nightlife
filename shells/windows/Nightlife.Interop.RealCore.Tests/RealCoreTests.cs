@@ -10,6 +10,7 @@ using Xunit;
 public class RealCoreTests
 {
     private static NightlifeContext Context() => new(Math.Min(NightlifeContext.AbiMinor, NightlifeContext.CoreVersion.Minor));
+    private const uint Letter = 612_000;
     private static byte[] Bytes(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "corpus", name));
 
     private static void Edit(NightlifeDocument doc, Action<NightlifeTransaction> change)
@@ -44,7 +45,7 @@ public class RealCoreTests
     {
         using var ctx = Context();
         using var doc = ctx.OpenDocx(Bytes("02-formatted-runs.docx"));
-        var display = doc.Layout(EditorSession.PageWidth);
+        var display = doc.Layout(Letter);
         Assert.Equal((612_000, 792_000, 72_000), (display.page.w, display.page.h, display.page.margin));
         Assert.True(display.pages >= 1);
         Assert.Contains(display.lines.SelectMany(l => l.runs), r => r is { b: 1, i: 1, u: 1 });
@@ -68,10 +69,34 @@ public class RealCoreTests
         using var ctx = Context();
         using var doc = ctx.NewDocument();
         Edit(doc, t => t.InsertText(0, 0, Encoding.UTF8.GetBytes(string.Join(' ', Enumerable.Repeat("repeated", 60)))));
-        var letter = doc.Layout(EditorSession.PageWidth);
+        var letter = doc.Layout(Letter);
         Assert.Equal(72_000, letter.lines[0].runs[0].x);
         Assert.NotEqual(letter.lines.Length, doc.Layout(504_000).lines.Length); // the width round 1 passed by mistake
         Assert.Equal(NlStatus.Range, Assert.Throws<BridgeException>(() => doc.Layout(1)).Status);
+    }
+
+    [CoreV11Fact]
+    public void ThePageComesFromTheDocument()
+    {
+        using var host = new DocumentHost();
+        using var docx = new MemoryStream();
+        docx.Write(Bytes("01-plain-text.docx"));
+        using (var zip = new ZipArchive(docx, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry("word/document.xml")!;
+            string xml;
+            using (var reader = new StreamReader(entry.Open())) xml = reader.ReadToEnd();
+            xml = System.Text.RegularExpressions.Regex.Replace(xml, "<w:sectPr.*</w:sectPr>|<w:sectPr[^>]*/>", "");
+            xml = xml.Replace("</w:body>", "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1000\" w:right=\"1200\" w:bottom=\"1400\" w:left=\"1600\"/></w:sectPr></w:body>");
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open());
+            writer.Write(xml);
+        }
+        host.Open(docx.ToArray(), "a4.docx");
+        var page = host.Session.Geometry.Display.page;
+        Assert.Equal((595_300, 841_900, 80_000), (page.w, page.h, page.margin)); // A4 in milli-points
+        Assert.Equal(new DisplayMargins(50_000, 60_000, 70_000, 80_000), page.margins);
+        Assert.Equal(50_000, host.Session.Geometry.Display.lines[0].y);
     }
 
     [Fact]
@@ -89,7 +114,7 @@ public class RealCoreTests
                 opened++;
                 Assert.False(doc.IsDirty);
                 Assert.NotNull(doc.Fidelity().unsupported);
-                var geometry = new DisplayGeometry(doc.Layout(EditorSession.PageWidth));
+                var geometry = new DisplayGeometry(doc.Layout(Letter));
                 Assert.Equal(doc.ParagraphCount - 1, geometry.LineEnd(geometry.LineCount - 1).Paragraph);
                 using var again = ctx.OpenDocx(doc.SaveDocx());
                 for (ulong p = 0; p < doc.ParagraphCount; p++) Assert.Equal(doc.ParagraphText(p), again.ParagraphText(p));
@@ -134,13 +159,13 @@ public class RealCoreTests
             t.InsertText(0, 0, "one two"u8);
             t.SetFormat(0, 4, 3, TextFormat.Bold | TextFormat.Italic | TextFormat.Underline, TextFormat.Bold | TextFormat.Underline);
         });
-        var runs = doc.Layout(EditorSession.PageWidth).lines[0].runs;
+        var runs = doc.Layout(Letter).lines[0].runs;
         Assert.Equal(["one ", "two"], runs.Select(r => r.text));
         Assert.Equal((1, 0, 1), (runs[1].b, runs[1].i, runs[1].u));
         using var again = ctx.OpenDocx(doc.SaveDocx());
-        Assert.Equal(TextFormat.Bold | TextFormat.Underline, EditorSession.FormatOf(again.Layout(EditorSession.PageWidth).lines[0].runs[1]));
+        Assert.Equal(TextFormat.Bold | TextFormat.Underline, EditorSession.FormatOf(again.Layout(Letter).lines[0].runs[1]));
         Edit(doc, t => t.SetFormat(0, 0, 7, TextFormat.Bold | TextFormat.Underline, TextFormat.None));
-        Assert.Single(doc.Layout(EditorSession.PageWidth).lines[0].runs);
+        Assert.Single(doc.Layout(Letter).lines[0].runs);
     }
 
     [Fact]
@@ -226,7 +251,7 @@ public class RealCoreTests
     {
         using var ctx = Context();
         using var doc = ctx.OpenDocx(Bytes("03-table.docx"));
-        var block = Assert.Single(doc.Layout(EditorSession.PageWidth).blocks!);
+        var block = Assert.Single(doc.Layout(Letter).blocks!);
         Assert.Equal("table", block.kind);
         Assert.NotEmpty(block.label!);
         Assert.True(block.h > 0);

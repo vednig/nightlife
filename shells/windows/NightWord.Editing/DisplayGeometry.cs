@@ -10,7 +10,8 @@ public readonly record struct LayoutRect(long X, long Y, long Width, long Height
 /// Maps between document positions and the core's display list. It only reads what the core laid out: every x comes from
 /// a run's <c>advances</c>, nothing is measured here.
 /// </summary>
-public sealed class DisplayGeometry(DisplayList display)
+/// <param name="part">The y range that was asked for when the list holds only part of the document.</param>
+public sealed class DisplayGeometry(DisplayList display, (long From, long To)? part = null)
 {
     /// <summary>How far a selection that runs past a paragraph's end is drawn beyond its last character.</summary>
     private const int ParagraphMarkWidth = 3_000;
@@ -18,6 +19,35 @@ public sealed class DisplayGeometry(DisplayList display)
     private readonly (ulong Offset, long X)[]?[] _stops = new (ulong, long)[]?[display.lines.Length];
 
     public DisplayList Display { get; } = display;
+
+    private bool StartsDocument { get; } = part is null or (0, _);
+    private bool EndsDocument { get; } = part is null || part.Value.To >= display.total_h;
+
+    public bool Covers(long from, long to) => part is null || (from >= part.Value.From && (to <= part.Value.To || EndsDocument));
+
+    /// <summary>
+    /// True when every line of the range is here. At the edges of a part a position could also belong to the line that is
+    /// missing, so it only counts inside.
+    /// </summary>
+    public bool Contains(TextRange range) =>
+        LineCount > 0
+        && (StartsDocument || LineStart(0) < range.Start)
+        && (EndsDocument || range.End < LineEnd(LineCount - 1));
+
+    /// <summary>True when <see cref="LineAtY"/> gives the same line as it would for the whole document.</summary>
+    public bool ContainsY(long y) =>
+        LineCount > 0
+        && (StartsDocument || Display.lines[0].y <= y)
+        && (EndsDocument || y < Display.lines[^1].y + Display.lines[^1].h);
+
+    /// <summary>The line some lines above or below another, stopping at the document's edges; null if it is not here.</summary>
+    public int? LineBeside(int line, int distance)
+    {
+        var target = line + distance;
+        if (target < 0) return StartsDocument ? 0 : null;
+        if (target >= LineCount) return EndsDocument ? LineCount - 1 : null;
+        return target;
+    }
 
     /// <summary>The caret stops of a line in order: its start, then after each character.</summary>
     private (ulong Offset, long X)[] Stops(int line)
@@ -82,15 +112,6 @@ public sealed class DisplayGeometry(DisplayList display)
         return x;
     }
 
-    /// <summary>Moves a position that may point past the text or into the middle of a character to the stop before it.</summary>
-    public TextPosition Nearest(TextPosition position)
-    {
-        var last = LineEnd(LineCount - 1);
-        if (position > last) return last;
-        var line = LineOf(position);
-        return new(position.Paragraph, Stops(line).Last(s => s.Offset <= position.Offset).Offset);
-    }
-
     public int LineAtY(long y)
     {
         int low = 0, high = LineCount - 1;
@@ -117,7 +138,7 @@ public sealed class DisplayGeometry(DisplayList display)
 
     public (TextPosition Position, bool Upstream) HitTest(long x, long y) => AtX(LineAtY(y), x);
 
-    /// <summary>One rectangle per line the range touches.</summary>
+    /// <summary>One rectangle per line the range touches, of the lines that are here.</summary>
     public IEnumerable<LayoutRect> Rectangles(TextRange range)
     {
         if (range.IsEmpty) yield break;
@@ -125,9 +146,10 @@ public sealed class DisplayGeometry(DisplayList display)
         {
             var line = Display.lines[i];
             var end = LineEnd(i);
+            if (range.Start > end) continue; // the range begins below this part
             var from = LineStart(i) < range.Start ? XOf(i, range.Start.Offset) : Stops(i)[0].X;
             var to = range.End < end ? XOf(i, range.End.Offset) : Stops(i)[^1].X;
-            if (range.End.Paragraph > (ulong)line.para && (i + 1 == LineCount || Display.lines[i + 1].para != line.para)) to += ParagraphMarkWidth;
+            if (range.End.Paragraph > (ulong)line.para && (i + 1 == LineCount ? EndsDocument : Display.lines[i + 1].para != line.para)) to += ParagraphMarkWidth;
             if (to > from) yield return new(from, line.y, to - from, line.h);
         }
     }

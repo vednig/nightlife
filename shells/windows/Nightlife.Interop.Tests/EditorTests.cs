@@ -14,6 +14,16 @@ public sealed class CoreV11FactAttribute : FactAttribute
     }
 }
 
+/// <summary>Needs nl_doc_layout_range, so contract 1.2. Skipped, visibly, on an older core.</summary>
+public sealed class CoreV12FactAttribute : FactAttribute
+{
+    public CoreV12FactAttribute()
+    {
+        var (major, minor) = NightlifeContext.CoreVersion;
+        if (minor < 2) Skip = $"needs core 1.2, the core under test is {major}.{minor}";
+    }
+}
+
 /// <summary>
 /// The editor as the user drives it. This file is compiled into both suites: it runs against the fake core and, once that
 /// implements contract 1.1, against the real one.
@@ -295,6 +305,67 @@ public class EditorTests
             Assert.True(r.Y + r.Height <= view.Height);
             Assert.InRange(view.ToLayout(r.X, r.Y + 1).Y, line.y, line.y + line.h);
         }
+    }
+
+    // ---- Contract v1.2: a session that lays out only the viewport behaves like one that lays out everything ----
+
+    [CoreV12Fact]
+    public void AWindowedLayoutChangesNothingButTheCost()
+    {
+        var random = new Random(12);
+        var words = new[] { "a", "word", "e\u0301t\u00e9", "\ud83d\ude00", "longerword", "\t", "x\vy" };
+        string Text(int count) => string.Join(' ', Enumerable.Range(0, count).Select(_ => words[random.Next(words.Length)]));
+        var text = string.Join('\n', Enumerable.Range(0, 150).Select(i => i % 40 == 7 ? "[table]" : Text(random.Next(60))));
+
+        using var context = new NightlifeContext();
+        using var wholeDocument = context.NewDocument();
+        using var partDocument = context.NewDocument();
+        var whole = new EditorSession(wholeDocument, ranged: false);
+        var part = new EditorSession(partDocument, ranged: true);
+        void Both(Action<EditorSession> action) { action(whole); action(part); }
+        Both(s => s.Insert(text));
+        Both(s => s.MoveTo(default));
+
+        for (var step = 0; step < 1500; step++)
+        {
+            var (extend, forward, word) = (random.Next(3) == 0, random.Next(2) == 0, random.Next(4) == 0);
+            var direction = forward ? Forward : Back;
+            var height = whole.Geometry.Display.pages * (long)whole.Geometry.Display.page.h;
+            var (x, y, top) = (random.Next(612_000), random.NextInt64(height), random.NextInt64(height));
+            var lines = random.Next(-3, 4);
+            var typed = Text(random.Next(1, 4));
+            if (random.Next(4) == 0) part.Show(top, top + random.Next(100_000, 700_000));
+            // Mostly near the caret, as in real use; now and then somewhere else in the document.
+            switch (random.Next(14))
+            {
+                case 0 or 1: Both(s => s.MoveHorizontally(direction, extend, word)); break;
+                case 2 or 3: Both(s => s.MoveVertically(lines, extend)); break;
+                case 4: Both(s => s.MoveVerticallyBy(forward ? 500_000 : -500_000, extend)); break;
+                case 5: Both(s => s.MoveToLineEdge(forward, extend)); break;
+                case 6: Both(s => s.Point(x, y, extend)); break;
+                case 7 or 8: Both(s => s.Insert(typed)); break;
+                case 9: Both(s => s.Insert("\n")); break;
+                case 10: Both(s => s.Erase(direction, word)); break;
+                case 11: Both(s => s.ToggleFormat(TextFormat.Bold)); break;
+                case 12 when word: Both(s => s.MoveToDocumentEdge(forward, extend)); break;
+                case 12: Both(s => s.SelectWord(s.Caret)); break;
+                case 13 when forward: Both(s => s.Undo()); break;
+                case 13: Both(s => s.Redo()); break;
+            }
+            Assert.Equal((whole.Anchor, whole.Caret, whole.CaretUpstream), (part.Anchor, part.Caret, part.CaretUpstream));
+            Assert.Equal(whole.CaretRect, part.CaretRect);
+            Assert.Equal(whole.HasFormat(TextFormat.Bold), part.HasFormat(TextFormat.Bold));
+            // What gets drawn: lines, placeholders and selection inside the viewport.
+            var bottom = top + 600_000;
+            var (a, b) = (whole.Geometry, part.Covering(top, bottom));
+            bool Visible(long at, long h) => at + h > top && at < bottom;
+            Assert.Equal(a.Display.pages, b.Display.pages);
+            Assert.Equal(a.Display.lines.Where(l => Visible(l.y, l.h)).Select(l => (l.para, l.y, l.runs.Length)),
+                b.Display.lines.Where(l => Visible(l.y, l.h)).Select(l => (l.para, l.y, l.runs.Length)));
+            Assert.Equal(a.Display.blocks!.Where(l => Visible(l.y, l.h)), b.Display.blocks!.Where(l => Visible(l.y, l.h)));
+            Assert.Equal(a.Rectangles(whole.Selection).Where(r => Visible(r.Y, r.Height)), b.Rectangles(part.Selection).Where(r => Visible(r.Y, r.Height)));
+        }
+        Assert.Equal(wholeDocument.SaveDocx(), partDocument.SaveDocx());
     }
 
     // ---- WIN-12: the text behind UI Automation ----

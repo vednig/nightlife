@@ -26,20 +26,30 @@ public sealed class BridgeException(int status, string message) : Exception(mess
 
 /// <summary>
 /// One core context. Contexts belong to the thread that created them, so there is no finalizer: a finalizer thread
-/// could not free one. Always dispose.
+/// could not free one. Always dispose. After a trap nothing but nl_ctx_free is called any more, not even to free a buffer.
 /// </summary>
 public sealed class NightlifeContext : IDisposable
 {
     public const uint AbiMajor = 1, AbiMinor = 1;
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    private readonly int _thread = Environment.CurrentManagedThreadId;
     private ulong _handle;
+    private bool _lost;
 
     /// <summary>Version of the loaded core: (major, minor).</summary>
     public static (uint Major, uint Minor) CoreVersion
     {
-        get { var v = Native.AbiVersion(); return (v >> 16, v & 0xffff); }
+        get
+        {
+            var v = Native.AbiVersion();
+            if (Native.BloodLastTrapCode() is var trap and not 0) throw Trapped(trap);
+            return (v >> 16, v & 0xffff);
+        }
     }
+
+    /// <summary>nl_doc_layout_range exists since v1.2. The app works without it, only slower on long documents.</summary>
+    public static bool HasLayoutRange => CoreVersion is (AbiMajor, >= 2);
 
     public NightlifeContext() : this(AbiMinor) { }
 
@@ -67,10 +77,21 @@ public sealed class NightlifeContext : IDisposable
         }
     }
 
-    internal ulong Handle => _handle != 0 ? _handle : throw new ObjectDisposedException(nameof(NightlifeContext));
+    /// <summary>Every call takes the handle from here, so none reaches the core from another thread or after a trap.</summary>
+    internal ulong Handle
+    {
+        get
+        {
+            if (_handle == 0) throw new ObjectDisposedException(nameof(NightlifeContext));
+            if (Environment.CurrentManagedThreadId != _thread) throw new BridgeException(NlStatus.Thread, "The document core was used from another thread.");
+            return !_lost ? _handle : throw new BridgeException(NlStatus.Internal, "The document core stopped earlier and has to be restarted.");
+        }
+    }
 
-    /// <summary>False once disposed; the core freed all children with the context.</summary>
-    internal bool IsAlive => _handle != 0;
+    /// <summary>False once disposed (the core freed all children with the context) or after a trap.</summary>
+    internal bool IsAlive => _handle != 0 && !_lost;
+
+    private static BridgeException Trapped(int code) => new(NlStatus.Trap, $"The document core stopped unexpectedly (trap {code}).");
 
     /// <summary>
     /// The one checked helper every call goes through. Must run directly after the call, on the same thread:
@@ -79,16 +100,27 @@ public sealed class NightlifeContext : IDisposable
     internal void Check(int status)
     {
         if (Native.BloodLastTrapCode() is var trap and not 0)
-            throw new BridgeException(NlStatus.Trap, $"The document core stopped unexpectedly (trap {trap}).");
+        {
+            _lost = true;
+            throw Trapped(trap);
+        }
         if (status == 0) return;
         throw new BridgeException(status, LastError() is { Length: > 0 } message ? message : $"The document core reported error {status}.");
     }
 
+    /// <summary>For clean-up calls: nothing to throw to, but a trap must still be noticed.</summary>
+    internal void Release(int status)
+    {
+        _ = status;
+        if (Native.BloodLastTrapCode() != 0) _lost = true;
+    }
+
     private string? LastError()
     {
-        if (_handle == 0) return null;
+        if (!IsAlive) return null;
         var status = Native.CtxLastError(_handle, out var buffer);
-        if (Native.BloodLastTrapCode() != 0 || status != 0 || buffer == 0) return null;
+        Release(status);
+        if (_lost || status != 0 || buffer == 0) return null;
         try { return ReadString(buffer); }
         catch (Exception e) when (e is BridgeException or DecoderFallbackException) { return null; }
     }
@@ -120,7 +152,7 @@ public sealed class NightlifeContext : IDisposable
 
     internal string ReadString(ulong buffer) => StrictUtf8.GetString(ReadBytes(buffer));
 
-    /// <summary>Copies a core buffer and frees it, also when the copy fails.</summary>
+    /// <summary>Copies a core buffer and frees it, also when the copy fails; unless it trapped, then nl_ctx_free does.</summary>
     internal unsafe byte[] ReadBytes(ulong buffer)
     {
         try
@@ -131,13 +163,14 @@ public sealed class NightlifeContext : IDisposable
             fixed (byte* p = bytes) Check(Native.BufCopy(Handle, buffer, p, (nuint)bytes.Length));
             return bytes;
         }
-        finally { _ = Native.BufFree(Handle, buffer); }
+        finally { if (IsAlive) Release(Native.BufFree(_handle, buffer)); }
     }
 
-    /// <summary>Frees the context and everything in it. Never throws: after a trap the core only allows this call.</summary>
+    /// <summary>Frees the context and everything in it. The one call the core allows after a trap.</summary>
     public void Dispose()
     {
         if (_handle == 0) return;
+        if (Environment.CurrentManagedThreadId != _thread) throw new BridgeException(NlStatus.Thread, "The document core must be closed on the thread that opened it.");
         _ = Native.CtxFree(_handle);
         _handle = 0;
         Native.BloodThreadLeave();
@@ -191,10 +224,17 @@ public sealed class NightlifeDocument : IDisposable
         return _context.Parse(buffer, JsonContext.Default.FidelityReport);
     }
 
-    /// <param name="pageWidth">Width of the page, margins included, in milli-points.</param>
+    /// <param name="pageWidth">Width of the page, margins included, in milli-points; 0 takes it from the document (v1.1).</param>
     public DisplayList Layout(uint pageWidth)
     {
         _context.Check(Native.Layout(_context.Handle, Handle, pageWidth, out var buffer));
+        return _context.Parse(buffer, JsonContext.Default.DisplayList);
+    }
+
+    /// <summary>Only the lines and blocks that touch [yFrom, yTo). Needs <see cref="NightlifeContext.HasLayoutRange"/>.</summary>
+    public DisplayList LayoutRange(uint pageWidth, ulong yFrom, ulong yTo)
+    {
+        _context.Check(Native.LayoutRange(_context.Handle, Handle, pageWidth, yFrom, yTo, out var buffer));
         return _context.Parse(buffer, JsonContext.Default.DisplayList);
     }
 
@@ -211,7 +251,7 @@ public sealed class NightlifeDocument : IDisposable
     public void Dispose()
     {
         if (_handle == 0) return;
-        if (_context.IsAlive) _ = Native.DocClose(_context.Handle, _handle);
+        if (_context.IsAlive) _context.Release(Native.DocClose(_context.Handle, _handle));
         _handle = 0;
     }
 }
@@ -248,7 +288,7 @@ public sealed class NightlifeTransaction : IDisposable
     public void Dispose()
     {
         if (_handle == 0) return;
-        if (_context.IsAlive) _ = Native.TxnAbort(_context.Handle, _handle);
+        if (_context.IsAlive) _context.Release(Native.TxnAbort(_context.Handle, _handle));
         _handle = 0;
     }
 }
