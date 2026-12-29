@@ -8,16 +8,20 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.intent.Intents
 import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
@@ -122,7 +126,56 @@ class EditorUiTest {
         key(KeyEvent.KEYCODE_O, ctrl)
         compose.waitUntil(TIMEOUT) { onActivity { it.editor.fileName == file.name } }
         onView { it.requestFocus() }
+        awaitPageReady()
+    }
+
+    /** A key sent before the page holds the new document and is served by input can be lost. */
+    private fun awaitPageReady() {
         compose.waitForIdle()
+        await("the page to be ready for input") {
+            onActivity { activity ->
+                val view = activity.findViewById<DocumentView>(R.id.document_view)
+                view.session === activity.editor.session && view.isFocused && view.hasWindowFocus() &&
+                    !view.isLayoutRequested &&
+                    activity.getSystemService(InputMethodManager::class.java).isActive(view)
+            }
+        }
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun caretIsOnScreen() = onView { view ->
+        val session = view.session!!
+        val x = view.pageLeft + session.geometry.caret(session.caret).x * view.pageScale
+        x >= 0 && x <= view.width
+    }
+
+    /** Two fingers on a horizontal line through the middle of the page, moving from [from] to [to] apart. */
+    private fun pinch(from: Float, to: Float) = onView { view ->
+        val start = SystemClock.uptimeMillis()
+        var time = start
+        val pointers = Array(2) { MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+        fun send(action: Int, count: Int, span: Float) {
+            val coords = Array(count) {
+                MotionEvent.PointerCoords().apply {
+                    x = view.width / 2f + (if (it == 0) -span else span) / 2
+                    y = view.height / 2f
+                    pressure = 1f
+                    size = 1f
+                }
+            }
+            val event = MotionEvent.obtain(
+                start, time, action, count, pointers, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+            )
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            time += 16
+        }
+        val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        send(MotionEvent.ACTION_DOWN, 1, from)
+        send(MotionEvent.ACTION_POINTER_DOWN or second, 2, from)
+        for (step in 1..10) send(MotionEvent.ACTION_MOVE, 2, from + (to - from) * step / 10)
+        send(MotionEvent.ACTION_POINTER_UP or second, 2, to)
+        send(MotionEvent.ACTION_UP, 1, to)
     }
 
     private fun screenshot(name: String) {
@@ -219,6 +272,35 @@ class EditorUiTest {
         screenshot("13-long-document-end")
         key(KeyEvent.KEYCODE_MOVE_HOME, ctrl)
         await("the caret on the first line") { caretIsHeldIn(0) }
+    }
+
+    @Test fun theCaretStaysInViewAlongALineWiderThanTheWindow() {
+        val line = "word ".repeat(16) + "end"
+        open(file("wide.docx", Fixtures.docx(Fixtures.paragraph(line))))
+        assertTrue("The caret starts out of view", caretIsOnScreen())
+        key(KeyEvent.KEYCODE_MOVE_END)
+        await("the caret at the end of the line") { onView { it.session!!.caret.byte > 0 } }
+        assertTrue("The caret at the line end is out of view", caretIsOnScreen())
+        key(KeyEvent.KEYCODE_MOVE_HOME)
+        await("the caret back at the start") { onView { it.session!!.caret.byte == 0 } }
+        assertTrue("The caret at the line start is out of view", caretIsOnScreen())
+    }
+
+    @Test fun pinchingZoomsAndSoDoTheZoomCommands() {
+        open(file("zoom.docx", Fixtures.docx(Fixtures.paragraph("Zoom me"))))
+        val width = onView { it.width.toFloat() }
+        val readable = onView { it.pageScale }
+        pinch(from = width * 0.45f, to = width * 0.9f)
+        assertTrue("Pinching out did not zoom in", onView { it.pageScale } > readable * 1.3f)
+        compose.onNodeWithTag("file").performClick()
+        compose.onNodeWithTag("zoom_fit").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertTrue("Fit page leaves the left edge out", onView { it.pageLeft } >= 0f)
+        assertTrue("Fit page leaves the right edge out", onView { it.pageLeft + 612_000 * it.pageScale } <= width)
+        compose.onNodeWithTag("file").performClick()
+        compose.onNodeWithTag("zoom_reset").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(readable, onView { it.pageScale }, readable / 100)
     }
 
     @Test fun hardwareKeyboardTypesWithoutTouchingThePageFirst() {

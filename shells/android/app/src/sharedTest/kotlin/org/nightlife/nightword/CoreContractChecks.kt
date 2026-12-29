@@ -136,6 +136,31 @@ abstract class CoreContractChecks {
         }
     }
 
+    /** What the view does around a jump, for window heights from a sliver to several pages. */
+    @Test fun theCaretIsHeldAtBothEndsForAnyViewportHeight() {
+        val body = (0 until 300).joinToString("") { Fixtures.paragraph("line $it") }
+        val session = EditorSession(core, core.openDocx(Fixtures.docx(body)))
+        fun assertHeld(what: String) =
+            assertTrue("$what: caret ${session.caret} is not among the lines held", session.geometry.covers(session.caret))
+        for (height in listOf(20_000, 90_000, 200_000, 420_000, 800_000, 2_500_000)) {
+            for (end in listOf(true, false)) {
+                session.setViewport(0, height)
+                session.moveDocumentEdge(toEnd = end, extend = false)
+                assertEquals(if (end) 299 else 0, session.caret.para)
+                assertHeld("after the jump, height $height")
+                // The view scrolls to the caret, then reports where it is.
+                val caret = session.geometry.caret(session.caret)
+                val top = if (end) caret.y + caret.height - height else caret.y
+                session.setViewport(top.coerceAtLeast(0), height)
+                assertHeld("scrolled to the caret, height $height")
+                // The keyboard opens: a shorter window at the same place, then the view reveals the caret.
+                session.setViewport(top.coerceAtLeast(0), height / 3)
+                session.reveal()
+                assertHeld("after shrinking from $height")
+            }
+        }
+    }
+
     @Test fun rangeLayoutFetchesTheViewportAndFollowsTheCaret() {
         var full = 0
         var ranged = 0
