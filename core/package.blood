@@ -1,6 +1,6 @@
 Package {
     name: "nightlife_core"
     deps: [Dep { name: "zip", source: .Blood }, Dep { name: "xml", source: .Blood }]
-    ffi: Ffi { symbols: ["nl_*"] }
+    ffi: Ffi { symbols: ["nl_*", "pthread_key_create", "pthread_key_delete", "pthread_setspecific", "pthread_getspecific", "FlsAlloc", "FlsFree", "FlsSetValue", "FlsGetValue"] }
     test_deps: [Dep { name: "verify", source: .Blood }]
 }

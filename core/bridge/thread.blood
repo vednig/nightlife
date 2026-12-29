@@ -1,0 +1,50 @@
+/// Which thread owns a context. The system gives the id of a thread that has ended to a new one, so
+/// each context has a thread-specific value of its own, set on its owner only.
+namespace nightlife.bridge
+
+/// `pthread_key_t` is 64 bits wide on Apple systems and 32 elsewhere. All targets are little-endian and
+/// pass both in a register, so a zeroed 64-bit key serves both.
+@target(os: "macos", os: "linux")
+pub shareable extern service PosixThreads {
+    fn create(mut key: u64, destructor: u64) -> i32 = "pthread_key_create"
+    fn drop_key(key: u64) -> i32 = "pthread_key_delete"
+    fn set(key: u64, value: u64) -> i32 = "pthread_setspecific"
+    fn get(key: u64) -> u64 = "pthread_getspecific"
+}
+
+@target(os: "windows")
+pub shareable extern service WindowsThreads {
+    fn create(callback: u64) -> u32 = "FlsAlloc"
+    fn drop_key(key: u32) -> i32 = "FlsFree"
+    fn set(key: u32, value: u64) -> i32 = "FlsSetValue"
+    fn get(key: u32) -> u64 = "FlsGetValue"
+}
+
+// The compiler drops the branch for other systems only when the test is written as in std: against 2u8,
+// the tag of Windows.
+
+/// Mark the calling thread as the owner of a new context. `.None` when the system has no more keys
+/// (it allows 128 on Android, 512 on Apple systems, 1024 on Linux, 4000 on Windows).
+pub fn claim_thread() -> Option<u64> needs { PosixThreads, WindowsThreads } {
+    if std.os.target_os() == 2u8 {
+        let k = WindowsThreads.create(0)
+        if k == 0xFFFF_FFFF { return .None }
+        if WindowsThreads.set(k, 1) == 0 { let _ = WindowsThreads.drop_key(k); return .None }
+        return .Some(k.to_u64())
+    }
+    let key: u64 = 0
+    if PosixThreads.create(mut key, 0) != 0 { return .None }
+    if PosixThreads.set(key, 1) != 0 { let _ = PosixThreads.drop_key(key); return .None }
+    .Some(key)
+}
+
+pub fn owns(key: u64) -> bool needs { PosixThreads, WindowsThreads } {
+    if std.os.target_os() == 2u8 { return WindowsThreads.get(key.to_u32()) == 1 }
+    PosixThreads.get(key) == 1
+}
+
+pub fn release_thread(key: u64) needs { PosixThreads, WindowsThreads } {
+    // Whether it worked makes no difference to the caller.
+    if std.os.target_os() == 2u8 { let _ = WindowsThreads.drop_key(key.to_u32()); return }
+    let _ = PosixThreads.drop_key(key)
+}

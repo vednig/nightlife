@@ -1,7 +1,7 @@
-/// Contexts and handles. A context handle names a small shared `std.hot` box holding the creating
-/// thread and the handle of the thread-pinned box with the real state. Keeping them apart lets every
-/// call, from any thread, tell "not a context" from "wrong thread", and lets a context whose state
-/// was lost to a trap still be freed.
+/// Contexts and handles. A context handle names a small shared `std.hot` box holding what tells its
+/// owning thread (thread.blood) and the handle of the thread-pinned box with the real state. Keeping
+/// them apart lets every call, from any thread, tell "not a context" from "wrong thread", and lets a
+/// context whose state was lost to a trap still be freed.
 namespace nightlife.bridge
 
 pub const OK: i32 = 0
@@ -14,6 +14,8 @@ pub const E_TXN_STATE: i32 = 6
 pub const E_RANGE: i32 = 7
 pub const E_VERSION: i32 = 8
 pub const E_THREAD: i32 = 9
+/// Only for a context whose state an earlier trap took. The trap itself cannot return a status.
+pub const E_TRAP: i32 = 10
 pub const E_INTERNAL: i32 = 11
 
 pub const ABI_MAJOR: u32 = 1
@@ -24,7 +26,7 @@ pub struct Fault { pub code: i32, pub why: str }
 pub fn bad(code: i32, why: str) -> Fault { Fault { code, why: why.clone() } }
 
 @derive(Copy)
-struct Root { thread: u64, state: u64 }
+struct Root { owner: u64, state: u64 }
 
 /// What a child handle names. Kinds share one counter, so a handle is never reused.
 @derive(Copy, Eq)
@@ -83,17 +85,19 @@ pub fn State.keep(mut s: State, move bytes: Vec<u8>) -> u64 {
     h
 }
 
-pub fn open_context() -> Option<u64> {
+pub fn open_context() -> Option<u64> needs { PosixThreads, WindowsThreads } {
+    let .Some(owner) = claim_thread() else { return .None }
     let state = State { base: 0, issued: 0, docs: Map.new(), views: Map.new(), bufs: Map.new(), txns: Map.new(), error: "" }
     let made = std.hot.try_box_new(move state)
-    let .Ok(inner) = move made else { return .None }
-    match std.hot.try_box_new_shared(Root { thread: std.perf.thread_id(), state: inner }) {
+    let .Ok(inner) = move made else { release_thread(owner); return .None }
+    match std.hot.try_box_new_shared(Root { owner, state: inner }) {
         .Ok(h) => {
             let _ = std.hot.try_with_box_mut<State, ()>(inner) { mut s => s.base = mix(h) }
             .Some(h)
         },
         .Err(_) => {
             let _ = std.hot.try_box_drop<State>(inner)
+            release_thread(owner)
             .None
         },
     }
@@ -111,28 +115,31 @@ priv fn wait_for<T>(attempt: () -> Option<T> from { attempt }) -> Option<T> {
     .None
 }
 
-priv fn look(ctx: u64) -> Option<Result<Root, i32>> {
+priv fn look(ctx: u64) -> Option<Result<Root, i32>> needs { PosixThreads, WindowsThreads } {
     match std.hot.try_box_claim<Root>(ctx) {
         .Claimed(r) => {
             let _ = std.hot.try_box_put<Root>(ctx, r)
-            .Some(if r.thread == std.perf.thread_id() { .Ok(r) } else { .Err(E_THREAD) })
+            .Some(if owns(r.owner) { .Ok(r) } else { .Err(E_THREAD) })
         },
         .Invalid => .Some(.Err(E_INVALID_HANDLE)),
         .Busy => .None,
     }
 }
 
-priv fn enter(ctx: u64) -> Result<Root, i32> {
+priv fn enter(ctx: u64) -> Result<Root, i32> needs { PosixThreads, WindowsThreads } {
     match wait_for({ => look(ctx) }) { .Some(r) => r, .None => .Err(E_INTERNAL) }
 }
 
-pub fn close_context(ctx: u64) -> i32 {
+pub fn close_context(ctx: u64) -> i32 needs { PosixThreads, WindowsThreads } {
     match enter(ctx) {
         .Err(code) => code,
         .Ok(root) => {
             // After a trap the state box stays checked out and cannot be dropped: it leaks, once.
             let _ = std.hot.try_box_drop<State>(root.state)
-            wait_for({ => if std.hot.try_box_drop<Root>(ctx) { .Some(OK) } else { .None } }) ?? E_INTERNAL
+            let gone = wait_for({ => if std.hot.try_box_drop<Root>(ctx) { .Some(OK) } else { .None } }) ?? E_INTERNAL
+            // Last, while nobody can look the value up any more.
+            release_thread(root.owner)
+            gone
         },
     }
 }
@@ -141,7 +148,7 @@ pub fn close_context(ctx: u64) -> i32 {
 pub struct Reply { pub code: i32, pub value: u64 }
 
 /// Run one operation on the context's state. A failure is recorded for `nl_ctx_last_error`.
-pub fn run(ctx: u64, op: (mut State) -> Result<u64, Fault> from { op }) -> Reply {
+pub fn run(ctx: u64, op: (mut State) -> Result<u64, Fault> from { op }) -> Reply needs { PosixThreads, WindowsThreads } {
     match enter(ctx) {
         .Err(code) => Reply { code, value: 0 },
         .Ok(root) => {
@@ -157,7 +164,7 @@ pub fn run(ctx: u64, op: (mut State) -> Result<u64, Fault> from { op }) -> Reply
                 }
             }
             // The state is gone: an earlier call on this context trapped.
-            got ?? Reply { code: E_INTERNAL, value: 0 }
+            got ?? Reply { code: E_TRAP, value: 0 }
         },
     }
 }
