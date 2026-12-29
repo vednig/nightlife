@@ -180,6 +180,10 @@ class EditorUiTest {
         compose.onNodeWithTag("bold").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("bold").assertIsOn()
+        // With the keyboard up the page still has a useful share of the window.
+        val page = compose.onNodeWithTag("document").fetchSemanticsNode().boundsInWindow.height
+        val window = onActivity { it.window.decorView.height }
+        assertTrue("The page is $page px of a $window px window", page > window / 4)
         screenshot("02-typed-bold")
 
         key(KeyEvent.KEYCODE_S, ctrl)
@@ -194,6 +198,22 @@ class EditorUiTest {
         compose.waitUntil(TIMEOUT) { onActivity { it.editor.fileName == null } }
         open(source)
         assertEquals("Quarterly notes\nRevenue rose", text())
+    }
+
+    @Test fun aLongDocumentFollowsTheCaretFromEndToEnd() {
+        val body = (0 until 300).joinToString("") { Fixtures.paragraph("line $it") }
+        open(file("long.docx", Fixtures.docx(body)))
+        fun caretIsHeldIn(para: Int) = onView { view ->
+            val session = view.session!!
+            session.caret.para == para && session.geometry.covers(session.caret)
+        }
+        key(KeyEvent.KEYCODE_MOVE_END, ctrl)
+        await("the caret on the last line") { caretIsHeldIn(299) }
+        ime { it.commitText("!", 1) }
+        assertTrue(text().endsWith("line 299!"))
+        screenshot("13-long-document-end")
+        key(KeyEvent.KEYCODE_MOVE_HOME, ctrl)
+        await("the caret on the first line") { caretIsHeldIn(0) }
     }
 
     @Test fun hardwareKeyboardTypesWithoutTouchingThePageFirst() {

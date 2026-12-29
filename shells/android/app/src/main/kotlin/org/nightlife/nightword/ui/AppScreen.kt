@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -113,7 +114,7 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
         },
         contentWindowInsets = WindowInsets.navigationBars,
     ) { insets ->
-        Column(Modifier.fillMaxSize().padding(insets).imePadding()) {
+        Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
             if (BuildConfig.USING_FAKE_CORE) FakeCoreBanner()
             if (tablet) Ribbon(vm) { sheetOpen = true }
             FidelityBanner(vm) { sheetOpen = true }
