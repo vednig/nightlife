@@ -61,7 +61,7 @@ public sealed partial class MainWindow : Window
         catch (Exception e)
         {
             // Without the core there is nothing to edit with, so say why and leave.
-            await MessageAsync("NightWord can't start", $"The document core could not be loaded. {e.Message}");
+            await MessageAsync("NightWord can't start", e is BridgeException ? e.Message : $"{NlStatus.Text(NlStatus.Version)} {e.Message}");
             _closeConfirmed = true;
             Close();
             return;
@@ -160,6 +160,7 @@ public sealed partial class MainWindow : Window
     {
         _recoveryTimer.Stop();
         try { _host?.CaptureRecoveryPoint(); }
+        catch (BridgeException e) when (!e.ContextLost) { } // no recovery point this time; saving will tell the user why
         catch (Exception e) { Report(e); }
     }
 
@@ -361,15 +362,15 @@ public sealed partial class MainWindow : Window
                     ? "The document was restored to its state a few seconds before the error. Save it now to be safe."
                     : "The document could not be restored. If it has a file, open it again to go back to the last saved version.";
                 ShowDocument();
-                await MessageAsync("NightWord had to restart its document core", $"{text}\n\n{error.Message}");
+                await MessageAsync("Something went wrong in this document", text);
             }
             else await MessageAsync("Something went wrong", error.Message);
         }
-        catch (Exception e)
+        catch (Exception)
         {
             // Not even recovery worked. The window stays up so the text can still be read; nothing is written to disk.
             FidelityBanner.Severity = InfoBarSeverity.Error;
-            FidelityBanner.Message = $"NightWord can't continue: {e.Message} Close the window and start it again.";
+            FidelityBanner.Message = "NightWord can't continue. Close the window and start it again.";
             FidelityBanner.IsOpen = true;
             _closeConfirmed = true; // asking to save would fail as well
         }

@@ -19,13 +19,15 @@ typedef struct { char *p; size_t n; int used; } Buf;
 
 static Doc docs[MAX];
 static Buf bufs[MAX];
-static int32_t trap, trap_next, lost, live_buffers, fail_copy, whole_layouts, deletes, calls_after_trap;
+static int32_t trap, trap_next, lost, live_buffers, fail_copy, fail_save, whole_layouts, deletes, calls_after_trap;
 static char last_error[256];
 
 /* ---- Test controls ---- */
 /* The n-th call from now traps. */
 void nl_fake_trap_in(int32_t n) { trap_next = n; }
 void nl_fake_trap_next(void) { trap_next = 1; }
+/* Saving fails as in the real core when its result does not read back: NL_E_INTERNAL, document untouched. */
+void nl_fake_fail_save(int32_t on) { fail_save = on; }
 void nl_fake_fail_copy(int32_t on) { fail_copy = on; }
 int32_t nl_fake_live_buffers(void) { return live_buffers; }
 int32_t nl_fake_deletes(void) { return deletes; }
@@ -110,7 +112,7 @@ int32_t nl_doc_open_docx(uint64_t c, const uint8_t *bytes, size_t len, uint64_t 
     return INTERNAL;
 }
 int32_t nl_doc_new(uint64_t c, uint64_t *out) { return nl_doc_open_docx(c, (const uint8_t *)"", 0, out); }
-int32_t nl_doc_save_docx(uint64_t c, uint64_t d, uint64_t *out) { (void)c; *out = 0; ENTER; DOC(d); if (doc->txn) return fail(TXN_STATE, "transaction open"); drop(&doc->written); doc->written = copy(&doc->now); *out = buffer(doc->now.text, doc->now.len); return OK; }
+int32_t nl_doc_save_docx(uint64_t c, uint64_t d, uint64_t *out) { (void)c; *out = 0; ENTER; DOC(d); if (doc->txn) return fail(TXN_STATE, "transaction open"); if (fail_save) return fail(INTERNAL, "The document could not be saved correctly, so no file was made."); drop(&doc->written); doc->written = copy(&doc->now); *out = buffer(doc->now.text, doc->now.len); return OK; }
 int32_t nl_doc_mark_saved(uint64_t c, uint64_t d) { (void)c; ENTER; DOC(d); if (!doc->written.text) return fail(INVALID_ARG, "never saved"); drop(&doc->saved); doc->saved = copy(&doc->written); return OK; }
 int32_t nl_doc_close(uint64_t c, uint64_t d) { (void)c; ENTER; DOC(d); doc->used = 0; return OK; }
 int32_t nl_doc_is_dirty(uint64_t c, uint64_t d, uint32_t *out) { (void)c; *out = 0; ENTER; DOC(d); *out = !same(&doc->now, &doc->saved); return OK; }

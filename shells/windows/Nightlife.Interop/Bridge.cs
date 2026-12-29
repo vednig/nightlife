@@ -8,6 +8,20 @@ public static class NlStatus
 {
     public const int InvalidHandle = 1, InvalidArg = 2, Utf8 = 3, Format = 4, Unsupported = 5, TxnState = 6,
         Range = 7, Version = 8, Thread = 9, Trap = 10, Internal = 11;
+
+    /// <summary>What to tell the user when the core has nothing better. Copy of nl_status_text in nightlife.h; keep in step.</summary>
+    public static string Text(int status) => status switch
+    {
+        0 => "",
+        Format => "This file is damaged or is not a Word document, so it cannot be opened.",
+        Unsupported => "This kind of document is not supported.",
+        Utf8 => "The text contains characters that cannot be read.",
+        Version => "Parts of the app do not fit together. Reinstall the app.",
+        TxnState => "Another change is still in progress. Try again.",
+        Trap => "Something went wrong in this document. Close it and open it again; changes since the last save may be lost.",
+        Internal => "Something went wrong. Save your work under another name and restart the app.",
+        _ => "That did not work. Try again.",
+    };
 }
 
 [Flags]
@@ -17,11 +31,23 @@ public enum BoundaryKind : uint { Grapheme = 1, Word = 2 }
 
 public enum BoundaryDirection : uint { Previous = 0, Next = 1 }
 
-public sealed class BridgeException(int status, string message) : Exception(message)
+/// <summary>A failed call. <see cref="Exception.Message"/> is for the user, <see cref="Detail"/> for developers.</summary>
+public sealed class BridgeException(int status, string? detail, bool contextLost = false) : Exception(UserText(status, detail))
 {
     public int Status { get; } = status;
-    /// <summary>True when the core context can no longer be used (a trap, or a call after one).</summary>
-    public bool ContextLost => Status is NlStatus.Trap or NlStatus.Internal;
+    public string? Detail { get; } = detail;
+
+    /// <summary>
+    /// True after a trap: the context and its documents are gone. NL_E_INTERNAL alone does not mean that; the core also
+    /// returns it for a failed save, with the document still open and intact.
+    /// </summary>
+    public bool ContextLost { get; } = contextLost;
+
+    // nl_ctx_last_error is a sentence for users only for these three; otherwise it is a note about a mistake in the shell.
+    private static string UserText(int status, string? detail) =>
+        status is NlStatus.Format or NlStatus.Unsupported or NlStatus.Internal && detail is { Length: > 0 } ? detail : NlStatus.Text(status);
+
+    public override string ToString() => $"NL status {Status} ({Detail})\n{base.ToString()}";
 }
 
 /// <summary>
@@ -65,10 +91,10 @@ public sealed class NightlifeContext : IDisposable
             if (Native.BloodLastTrapCode() == 0 && status == NlStatus.Version)
             {
                 var (major, minor) = CoreVersion;
-                throw new BridgeException(status, $"This app needs document core {AbiMajor}.{clientMinor}, but {major}.{minor} is installed.");
+                throw new BridgeException(status, $"needs core {AbiMajor}.{clientMinor}, found {major}.{minor}");
             }
             Check(status);
-            if (_handle == 0) throw new BridgeException(NlStatus.Internal, "The document core returned no context.");
+            if (_handle == 0) throw new BridgeException(NlStatus.Internal, null);
         }
         catch
         {
@@ -84,14 +110,14 @@ public sealed class NightlifeContext : IDisposable
         {
             if (_handle == 0) throw new ObjectDisposedException(nameof(NightlifeContext));
             if (Environment.CurrentManagedThreadId != _thread) throw new BridgeException(NlStatus.Thread, "The document core was used from another thread.");
-            return !_lost ? _handle : throw new BridgeException(NlStatus.Internal, "The document core stopped earlier and has to be restarted.");
+            return !_lost ? _handle : throw new BridgeException(NlStatus.Trap, "called after a trap", contextLost: true);
         }
     }
 
     /// <summary>False once disposed (the core freed all children with the context) or after a trap.</summary>
     internal bool IsAlive => _handle != 0 && !_lost;
 
-    private static BridgeException Trapped(int code) => new(NlStatus.Trap, $"The document core stopped unexpectedly (trap {code}).");
+    private static BridgeException Trapped(int code) => new(NlStatus.Trap, $"trap {code}", contextLost: true);
 
     /// <summary>
     /// The one checked helper every call goes through. Must run directly after the call, on the same thread:
@@ -105,7 +131,7 @@ public sealed class NightlifeContext : IDisposable
             throw Trapped(trap);
         }
         if (status == 0) return;
-        throw new BridgeException(status, LastError() is { Length: > 0 } message ? message : $"The document core reported error {status}.");
+        throw new BridgeException(status, LastError());
     }
 
     /// <summary>For clean-up calls: nothing to throw to, but a trap must still be noticed.</summary>

@@ -9,6 +9,7 @@ public partial class InteropTests
 {
     [LibraryImport("nightlife_core")] private static partial void nl_fake_trap_next();
     [LibraryImport("nightlife_core")] private static partial void nl_fake_fail_copy(int on);
+    [LibraryImport("nightlife_core")] private static partial void nl_fake_fail_save(int on);
     [LibraryImport("nightlife_core")] private static partial int nl_fake_live_buffers();
     [LibraryImport("nightlife_core")] private static partial int nl_fake_whole_layouts();
     [LibraryImport("nightlife_core")] private static partial void nl_fake_trap_in(int calls);
@@ -37,8 +38,11 @@ public partial class InteropTests
         using var txn = doc.BeginTransaction();
         var e = Assert.Throws<BridgeException>(() => doc.BeginTransaction());
         Assert.Equal(NlStatus.TxnState, e.Status);
-        Assert.Equal("a transaction is already open", e.Message);
+        Assert.Equal("a transaction is already open", e.Detail); // a note for developers
+        Assert.Equal("Another change is still in progress. Try again.", e.Message);
         Assert.False(e.ContextLost);
+        e = Assert.Throws<BridgeException>(() => ctx.OpenDocx("CORRUPT"u8));
+        Assert.Equal("The file is damaged.", e.Message); // the core's own sentence for users
     }
 
     [Fact]
@@ -56,7 +60,8 @@ public partial class InteropTests
     {
         var e = Assert.Throws<BridgeException>(() => new NightlifeContext(clientMinor: 9));
         Assert.Equal(NlStatus.Version, e.Status);
-        Assert.Contains("1.9", e.Message);
+        Assert.Contains("1.9", e.Detail);
+        Assert.Equal(NlStatus.Text(NlStatus.Version), e.Message);
     }
 
     [Fact] // WIN-23
@@ -90,6 +95,28 @@ public partial class InteropTests
         Assert.Null(host.FilePath);
         host.Session.Insert("!");
     }
+
+    /// <summary>NL_E_INTERNAL is not always the end: here the document is still there, and must not be replaced by an older one.</summary>
+    [Fact]
+    public void AnInternalErrorWhileSavingKeepsTheDocument() => UiThread.Run(async () =>
+    {
+        using var folder = new TempFolder();
+        using var host = new DocumentHost();
+        host.Session.Insert("precious");
+        nl_fake_fail_save(1);
+        try
+        {
+            var e = await Assert.ThrowsAsync<BridgeException>(() => host.SaveAsync(folder.File("a.docx")));
+            Assert.Equal(NlStatus.Internal, e.Status);
+            Assert.False(e.ContextLost);
+            Assert.Equal("The document could not be saved correctly, so no file was made.", e.Message);
+        }
+        finally { nl_fake_fail_save(0); }
+        Assert.Equal("precious", host.Session.Document.ParagraphText(0));
+        Assert.True(host.HasUnsavedChanges);
+        await host.SaveAsync(folder.File("a.docx"));
+        Assert.False(host.HasUnsavedChanges);
+    });
 
     [Fact]
     public void ATrapIsReportedAndTheLastRecoveryPointComesBack()

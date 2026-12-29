@@ -59,6 +59,13 @@ with one `nl_txn_delete_text`, also across paragraphs.
 is taken at most three seconds after an edit. Only those seconds are lost. The points are kept in memory: they do not
 survive a crash of the whole app.
 
+**Accents.** Carlito has composed letters but lacks 35 common combining marks, U+0301 among them. A letter with such marks is
+composed (NFC) for drawing only, and drawn as its own piece at the x the core gives it, so nothing after it shifts. The
+document's text and all offsets stay as typed.
+
+**Error texts** come from the core for damaged, unsupported and internal errors, otherwise from the shared table of
+`nightlife.h` (`NlStatus.Text`). Only a trap makes the shell restart the core; after any other error the document stays open.
+
 **Long documents.** With a v1.2 core the shell lays out only the surroundings of the viewport (PERF-001). On a v1.1 core it
 still works, but every edit lays out the whole document. Time from key to paint has not been measured in this shell.
 
@@ -71,6 +78,7 @@ still works, but every edit lays out the whole document. Time from key to paint 
 | Bridge calls, statuses, buffers, traps, threads | `InteropTests`, `RealCoreTests` | tested, fake core and real cores 1.1 and 1.2 |
 | Selection, typing, undo, word and line movement, formatting | `EditorTests` | tested, fake core and real cores 1.1 and 1.2 |
 | Range layout (v1.2) | `EditorTests.AWindowedLayoutChangesNothingButTheCost`, `InteropTests.TypingInALongDocumentNeverLaysOutAllOfIt` | first test on the real v1.2 core (`104c565`) too; the second needs the fake's counters |
+| Pieces and positions of accented text | `EditorTests.MarksAreComposedForDrawingAndNothingAfterThemMoves` | tested; the drawn glyphs not |
 | Atomic save, failed save, `.docm` rule, recovery | `EditorTests`, `InteropTests` | tested; `File.Replace` on NTFS not |
 | UI Automation text ranges and movement | `EditorTests` | logic tested; no UIA client has seen it |
 | WinUI C# (window, drawing, input, automation peer) | `NightWord.TypeCheck`: 0 errors | compiles against Windows reference assemblies; not run — needs Windows |
