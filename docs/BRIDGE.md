@@ -189,7 +189,7 @@ int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt,
 /* Same JSON as nl_doc_layout, but "lines" and "blocks" hold only the entries whose [y, y+h) intersects
    [y_from, y_to), in the same absolute stacked-canvas coordinates. Adds "total_h" (milli-pt height of the whole
    document) and "rev" (u64 layout revision; changes whenever any line moves). "pages" stays the full count.
-   y_from > y_to -> NL_E_ARG. Ranges past the end return empty arrays, not an error. */
+   y_from > y_to -> NL_E_INVALID_ARG. Ranges past the end return empty arrays, not an error. */
 ```
 
 Normative requirements:
@@ -200,3 +200,17 @@ Normative requirements:
 - Budget (core only, release, Apple M4 class): txn commit + `nl_doc_layout_range` for one 1,000 pt viewport on the
   101-page perf fixture ≤ 4 ms p95, and independent of document length within 2× from 11 to 202 pages.
   End-to-end keystroke-to-paint stays ≤ 16 ms (SPEC budget).
+
+## v1.1 as shipped (core f81e2e7) — normative additions
+
+- `nl_doc_mark_saved` clears dirty only if no edit was committed after the latest `nl_doc_save_docx`; otherwise it
+  returns `NL_OK` and the document stays dirty. On a document with no prior `nl_doc_save_docx` it returns
+  `NL_E_INVALID_ARG`.
+- `page.h` comes from the document (do not hardcode 792000). `page.margins` = `{top,right,bottom,left}`;
+  `page.margin` is kept and equals the left margin. `width_milli_pt = 0` means the document's own page width.
+- `blocks[].para_after` is 0 both for a block before paragraph 0 and for one after it; place blocks by `y`.
+- `NL_BOUNDARY_WORD` stops at every UAX #29 word boundary (both sides of spaces and punctuation).
+- **Range delete (normative, already implemented in core):** `nl_txn_delete_text(para, off, len)` may span any number
+  of paragraphs; each paragraph break counts as exactly one byte of `len`. A selection from (p1,o1) to (p2,o2) is
+  deleted with ONE call: `len = (len(p1)-o1) + Σ_{p1<i<p2} (len(i)+1) + 1 + o2` (or `o2-o1` if p1 = p2). Shells MUST
+  NOT loop over paragraphs or synthesise paragraph-join deletes themselves. Source: round-2 PL-013.

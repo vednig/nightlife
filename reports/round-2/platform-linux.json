@@ -1,0 +1,39 @@
+{
+  "critic": "platform-linux",
+  "round": 2,
+  "target": "t3/build-linux-gtk-shell@8d810fe",
+  "score": 66,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "PL-013",
+      "severity": "major",
+      "area": "editing rules implemented in the shell",
+      "evidence": "shells/linux/src/nl_canvas.c:809-837 and :946-953; docs/BRIDGE.md:143-148",
+      "expected": "Selection deletion across paragraphs is a core range operation, and the shell does not reconstruct document paragraph-break semantics.",
+      "actual": "Grapheme and word boundaries now use nl_doc_boundary, but delete_selection_in_txn still loops over paragraphs, deletes their contents, and deletes one byte to merge each paragraph. This is shell-side document editing logic and the requested range-delete bridge operation is not present in ABI v1.1.",
+      "repro": "Select a range spanning three paragraphs and invoke Backspace or type replacement text; inspect delete_selection_in_txn and bridge calls.",
+      "required_fix": "Add a core range-delete operation to the versioned bridge and have the shell submit the selected document range without synthesizing paragraph-break deletion.",
+      "acceptance_test": "A cross-paragraph range-delete probe passes through the core API; shell source contains no per-paragraph paragraph-break deletion loop, and equivalent edits behave the same in each shell."
+    },
+    {
+      "id": "PL-022",
+      "severity": "major",
+      "area": "bridge error and trap discipline",
+      "evidence": "shells/linux/src/nl_bridge.c:28-47, :87-121; docs/BRIDGE.md:9-13",
+      "expected": "Every core call is checked, and after a trap the shell makes no further calls into the trapped context.",
+      "actual": "On buffer length/copy failure, the take_buf helpers call nl_buf_free directly after nl_bridge_check may have latched b->trapped. read_buf_utf8_raw also calls nl_buf_free without nl_check on its failure and success paths. A cleanup call can therefore run after a trap or have its own trap/status silently ignored.",
+      "repro": "Source path: make nl_buf_len trap while a bridge error is being materialized, then follow read_buf_utf8_raw lines 30-32; likewise force a checked nl_buf_len in take_buf_utf8 to trap and follow line 109.",
+      "required_fix": "Use a checked cleanup wrapper for buffer frees while the context is healthy; once a trap is observed, do not call any additional core function. Check and latch cleanup-call failures too.",
+      "acceptance_test": "A bridge stub that traps from nl_buf_len or nl_buf_copy records no later core call after the trap, sets NlBridge.trapped, and propagates NL_E_TRAP to the caller."
+    }
+  ],
+  "novel_probes": [
+    "Independent Release build against /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a: cmake configure and cmake --build succeeded; ctest --test-dir /private/tmp/nightlife-platform-linux-r2-build --output-on-failure -V passed 1/1 (GTK 4.24.2 / libadwaita 1.10, Darwin Quartz only).",
+    "Release CLI probe: /private/tmp/nightlife-platform-linux-r2-build/nightword --test-insert X printed 'Test hooks are disabled in Release builds' and exited 2.",
+    "ABI gate probe: authoritative nightlife.h reports NL_ABI_MINOR 1; the built shell archive references nl_doc_layout and has no undefined nl_doc_layout_range symbol. Thus real-core v1.1 uses the whole-layout fallback; the v1.2 path is compile- and runtime-gated. This is not Linux evidence.",
+    "Round-1 PL dispositions: PL-001 fixed; PL-002 fixed on this host; PL-003 fixed at API byte-buffer level; PL-004 fixed; PL-005 fixed; PL-006 fixed; PL-007 fixed; PL-008 fixed; PL-009 fixed; PL-010 fixed; PL-011 fixed at GTK API/source level; PL-012 fixed on this host; PL-013 partial (open major: cross-paragraph delete remains in shell); PL-014 fixed; PL-015 fixed; PL-016 fixed; PL-017 fixed by source review; PL-018 fixed by source review; PL-019 fixed; PL-020 fixed; PL-021 not fixed / CANNOT_RUN on this host.",
+    "Round-1 security dispositions: SEC-07 fixed by pinned SHA-256 values and fail-fast CI download checks; SEC-08 fixed (source has no personal home paths and Release strings probe had no /Users/ or /home/ hit); SEC-09 fixed (font search uses executable/install-relative locations, not CWD-relative paths).",
+    "Linux-only evidence remains CANNOT_RUN: no Linux host, Docker, Wayland/X11, D-Bus AT-SPI/Orca, distro themes, portal dialogs, linux-x64 core link, or Linux CI execution was available. The macOS Quartz run is explicitly not Linux evidence."
+  ]
+}
