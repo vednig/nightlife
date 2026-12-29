@@ -1250,36 +1250,52 @@ int32_t nl_txn_delete_text(uint64_t ctx_id, uint64_t txn_id, uint64_t para_idx,
     return NL_OK;
   }
 
-  /* Deleting past paragraph end joins with next paragraph */
-  if (para_idx + 1 >= doc->cur.n_paras) {
+  /* Deleting past paragraph end spans paragraphs (1 byte per break) and joins with target */
+  uint64_t rem = byte_len - (uint64_t)(p->len - (size_t)byte_offset);
+  size_t cur = (size_t)para_idx;
+  while (rem > 0 && cur + 1 < doc->cur.n_paras) {
+    rem--; /* consume 1 byte for the paragraph break */
+    FakePara *next = &doc->cur.paras[cur + 1];
+    if (rem >= (uint64_t)next->len && cur + 2 < doc->cur.n_paras && rem > (uint64_t)next->len) {
+      rem -= (uint64_t)next->len;
+      free(next->text);
+      free(next->fmt);
+      memmove(&doc->cur.paras[cur + 1], &doc->cur.paras[cur + 2],
+              (doc->cur.n_paras - (cur + 2)) * sizeof(FakePara));
+      doc->cur.n_paras--;
+      continue;
+    }
+    size_t del_in_next = (rem <= (uint64_t)next->len) ? (size_t)rem : next->len;
+    size_t tail_len = next->len - del_in_next;
+    size_t nlen = (size_t)byte_offset + tail_len;
+    char *nt = malloc(nlen + 1);
+    uint8_t *nf = malloc(nlen > 0 ? nlen : 1);
+    if (byte_offset > 0) {
+      memcpy(nt, p->text, (size_t)byte_offset);
+      memcpy(nf, p->fmt, (size_t)byte_offset);
+    }
+    if (tail_len > 0) {
+      memcpy(nt + byte_offset, next->text + del_in_next, tail_len);
+      memcpy(nf + byte_offset, next->fmt + del_in_next, tail_len);
+    }
+    nt[nlen] = '\0';
+    free(p->text);
+    free(p->fmt);
+    p->text = nt;
+    p->fmt = nf;
+    p->len = nlen;
+    free(next->text);
+    free(next->fmt);
+    memmove(&doc->cur.paras[cur + 1], &doc->cur.paras[cur + 2],
+            (doc->cur.n_paras - (cur + 2)) * sizeof(FakePara));
+    doc->cur.n_paras--;
+    rem = 0;
+  }
+  if (rem > 0) {
+    /* Truncate remaining tail on final paragraph */
     p->len = (size_t)byte_offset;
     p->text[byte_offset] = '\0';
-    return NL_OK;
   }
-  FakePara *next = &doc->cur.paras[para_idx + 1];
-  size_t nlen = (size_t)byte_offset + next->len;
-  char *nt = malloc(nlen + 1);
-  uint8_t *nf = malloc(nlen > 0 ? nlen : 1);
-  if (byte_offset > 0) {
-    memcpy(nt, p->text, (size_t)byte_offset);
-    memcpy(nf, p->fmt, (size_t)byte_offset);
-  }
-  if (next->len > 0) {
-    memcpy(nt + byte_offset, next->text, next->len);
-    memcpy(nf + byte_offset, next->fmt, next->len);
-  }
-  nt[nlen] = '\0';
-  free(p->text);
-  free(p->fmt);
-  p->text = nt;
-  p->fmt = nf;
-  p->len = nlen;
-
-  free(next->text);
-  free(next->fmt);
-  memmove(&doc->cur.paras[para_idx + 1], &doc->cur.paras[para_idx + 2],
-          (doc->cur.n_paras - (para_idx + 2)) * sizeof(FakePara));
-  doc->cur.n_paras--;
   return NL_OK;
 }
 

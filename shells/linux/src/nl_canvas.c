@@ -815,20 +815,24 @@ static bool delete_selection_in_txn(NightWordCanvas *self, uint64_t txn,
   if (out_del_char_start) *out_del_char_start = para_byte_to_doc_char(self, p0, b0);
   if (out_del_char_end) *out_del_char_end = para_byte_to_doc_char(self, p1, b1);
 
+  /*
+   * PL-013: Cross-paragraph selection deletion is a single core range delete.
+   * Each paragraph break counts as 1 byte:
+   *   len = (len(p0) - b0) + sum_{p0 < i < p1}(len(i) + 1) + 1 + b1
+   */
+  uint64_t del_len = 0;
   if (p0 == p1) {
-    if (!nl_bridge_txn_delete_text(self->bridge, txn, p0, b0, b1 - b0, error)) return false;
+    del_len = b1 - b0;
   } else {
-    for (uint64_t p = p1; p > p0; p--) {
-      if (p == p1) {
-        if (b1 > 0 && !nl_bridge_txn_delete_text(self->bridge, txn, p1, 0, b1, error)) return false;
-      } else {
-        uint64_t plen = self->paras[p].byte_len;
-        if (plen > 0 && !nl_bridge_txn_delete_text(self->bridge, txn, p, 0, plen, error)) return false;
-        if (!nl_bridge_txn_delete_text(self->bridge, txn, p, 0, 1, error)) return false;
-      }
+    uint64_t len_p0 = (p0 < self->n_paras) ? self->paras[p0].byte_len : 0;
+    del_len = (len_p0 > b0 ? len_p0 - b0 : 0);
+    for (uint64_t i = p0 + 1; i < p1 && i < self->n_paras; i++) {
+      del_len += self->paras[i].byte_len + 1;
     }
-    uint64_t p0_tail = (self->paras[p0].byte_len > b0) ? (self->paras[p0].byte_len - b0) : 0;
-    if (!nl_bridge_txn_delete_text(self->bridge, txn, p0, b0, p0_tail + 1, error)) return false;
+    del_len += 1 + b1;
+  }
+  if (del_len > 0 && !nl_bridge_txn_delete_text(self->bridge, txn, p0, b0, del_len, error)) {
+    return false;
   }
   self->caret_para = p0;
   self->caret_byte = b0;

@@ -445,6 +445,39 @@ int main(int argc, char **argv) {
   g_free(p0);
   g_free(p1);
 
+  /* PL-013: Cross-paragraph 3-paragraph selection delete + typed replacement */
+  uint64_t mdoc = 0;
+  NL_TEST_ASSERT(nl_bridge_doc_new(&bridge, &mdoc, &err));
+  GtkWidget *mw = night_word_canvas_new(&bridge);
+  g_object_ref_sink(mw);
+  NightWordCanvas *mcanvas = NIGHT_WORD_CANVAS(mw);
+  night_word_canvas_set_document(mcanvas, mdoc);
+
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(mcanvas, "Alpha\nBeta\nGamma", &err));
+  night_word_canvas_select_range(mcanvas, 0, 2, 2, 3);
+  NL_TEST_ASSERT(night_word_canvas_backspace(mcanvas, &err));
+  uint64_t mcount = 0;
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_count(&bridge, mdoc, &mcount, &err));
+  NL_TEST_ASSERT(mcount == 1);
+  char *mtxt = NULL;
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(&bridge, mdoc, 0, &mtxt, &err));
+  NL_TEST_ASSERT(strcmp(mtxt, "Alma") == 0);
+  g_free(mtxt);
+
+  /* Undo restores all 3 paragraphs as one transaction; then type replacement over selection */
+  NL_TEST_ASSERT(night_word_canvas_undo(mcanvas, &err));
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_count(&bridge, mdoc, &mcount, &err));
+  NL_TEST_ASSERT(mcount == 3);
+  night_word_canvas_select_range(mcanvas, 0, 2, 2, 3);
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(mcanvas, "X", &err));
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_count(&bridge, mdoc, &mcount, &err));
+  NL_TEST_ASSERT(mcount == 1);
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(&bridge, mdoc, 0, &mtxt, &err));
+  NL_TEST_ASSERT(strcmp(mtxt, "AlXma") == 0);
+  g_free(mtxt);
+  nl_bridge_doc_close(&bridge, mdoc, NULL);
+  g_object_unref(mw);
+
   nl_bridge_doc_close(&bridge, reopened, NULL);
   nl_bridge_doc_close(&bridge, doc, NULL);
   g_object_unref(w);
