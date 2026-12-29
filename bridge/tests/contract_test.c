@@ -2,10 +2,29 @@
  * usage: contract_test <corpus dir>   (tests/corpus/docx) */
 #include "nightlife.h"
 
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+typedef void (*Task)(void *);
+#ifdef _WIN32
+#include <windows.h>
+typedef struct { HANDLE id; Task run; void *arg; } Thread;
+static DWORD WINAPI thread_main(void *t) { ((Thread *)t)->run(((Thread *)t)->arg); return 0; }
+static void start_thread(Thread *t) { t->id = CreateThread(NULL, 0, thread_main, t, 0, NULL); }
+static void join_thread(Thread *t) { WaitForSingleObject(t->id, INFINITE); CloseHandle(t->id); }
+#else
+#include <pthread.h>
+typedef struct { pthread_t id; Task run; void *arg; } Thread;
+static void *thread_main(void *t) { ((Thread *)t)->run(((Thread *)t)->arg); return NULL; }
+static void start_thread(Thread *t) { if (pthread_create(&t->id, NULL, thread_main, t)) abort(); }
+static void join_thread(Thread *t) { pthread_join(t->id, NULL); }
+#endif
+static void run_thread(Task run, void *arg) {
+    Thread t = {.run = run, .arg = arg};
+    start_thread(&t);
+    join_thread(&t);
+}
 
 static int checks, failures;
 
@@ -34,13 +53,26 @@ static const uint64_t MADE_UP[] = {0, 1, 42, 0x1234567890abcdefULL, UINT64_MAX};
 
 static const uint8_t *B(const char *s) { return (const uint8_t *)s; }
 
-/* Buffer contents as a NUL-terminated string; frees the buffer handle. */
+static int alnum(char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); }
+
+/* Does the text name a product of another company? (docs/BRIDGE.md, "User-visible strings") */
+static int names_a_product(const char *s) {
+    static const char *const names[] = {"Microsoft", "Word", "Excel", "PowerPoint", "Office", "365"};
+    for (int i = 0; i < 6; i++)
+        for (const char *p = s; (p = strstr(p, names[i])) != NULL; p++)
+            if ((p == s || !alnum(p[-1])) && !alnum(p[strlen(names[i])])) return 1;
+    return 0;
+}
+
+/* Buffer contents as a NUL-terminated string. Whatever the core says in this test names no product; frees the buffer handle. */
 static char *text_of(uint64_t ctx, uint64_t buf, size_t *len_out) {
     uint64_t len = 0;
     EXPECT(nl_buf_len(ctx, buf, &len), NL_OK);
     char *s = malloc(len + 1);
     EXPECT(nl_buf_copy(ctx, buf, (uint8_t *)s, len), NL_OK);
     s[len] = 0;
+    if (names_a_product(s)) printf("  names a product: %s\n", s);
+    TRUE(!names_a_product(s));
     EXPECT(nl_buf_free(ctx, buf), NL_OK);
     if (len_out) *len_out = len;
     return s;
@@ -106,7 +138,8 @@ static void test_version_and_context(void) {
 
 static void test_status_texts(void) {
     TRUE(nl_status_text(NL_OK)[0] == 0);
-    for (int32_t st = 1; st <= 11; st++) TRUE(strlen(nl_status_text(st)) > 20);
+    for (int32_t st = 1; st <= 12; st++) TRUE(strlen(nl_status_text(st)) > 20 && !names_a_product(nl_status_text(st)));
+    TRUE(names_a_product("not a Word document") && names_a_product("Office") && !names_a_product("Words, 3650"));
 }
 
 static void test_buffers(uint64_t ctx) {
@@ -220,7 +253,7 @@ static void test_documents(uint64_t ctx, const char *corpus) {
     const struct { const char *name; int32_t status; const char *why; } bad[] = {
         {"90-corrupt.docx", NL_E_FORMAT, "damaged"},         {"91-truncated.docx", NL_E_FORMAT, "damaged"},
         {"92-encrypted.docx", NL_E_UNSUPPORTED, "encrypted"}, {"93-legacy.doc", NL_E_UNSUPPORTED, "legacy"},
-        {"94-not-a-zip.docx", NL_E_FORMAT, "damaged"}};
+        {"94-not-a-zip.docx", NL_E_FORMAT, "is not a DOCX document"}};
     for (size_t i = 0; i < 5; i++) {
         uint8_t *d = read_file(corpus, bad[i].name, &len);
         EXPECT(nl_doc_open_docx(ctx, d, len, &doc), bad[i].status);
@@ -538,7 +571,7 @@ static void test_endless_line(uint64_t ctx) {
 
 static uint64_t shared_ctx;
 
-static void *other_thread(void *entered) {
+static void other_thread(void *entered) {
     uint64_t doc = 0;
     if (entered) blood_thread_enter();
     EXPECT(nl_doc_new(shared_ctx, &doc), NL_E_THREAD);
@@ -550,16 +583,71 @@ static void *other_thread(void *entered) {
     EXPECT(nl_doc_new(own, &doc), NL_OK);
     EXPECT(nl_ctx_free(own), NL_OK);
     if (entered) blood_thread_leave();
-    return NULL;
+}
+
+static volatile int hammering;
+static uint64_t shared_doc;
+
+static void hammer(void *bad) {
+    uint64_t n = 0;
+    blood_thread_enter();
+    while (hammering)
+        if (nl_check(nl_doc_paragraph_count(shared_ctx, shared_doc, &n)) != NL_E_THREAD || n != 0) ++*(int *)bad;
+    blood_thread_leave();
+}
+
+/* BA-04: calls from foreign threads never disturb the owner. */
+static void test_contention(uint64_t ctx) {
+    Thread t[4];
+    int bad[4] = {0}, owner = 0;
+    uint64_t n = 0, doc = 0;
+    shared_ctx = ctx;
+    EXPECT(nl_doc_new(ctx, &shared_doc), NL_OK);
+    hammering = 1;
+    for (int i = 0; i < 4; i++) { t[i].run = hammer; t[i].arg = &bad[i]; start_thread(&t[i]); }
+    for (int i = 0; i < 1000000; i++) owner += nl_check(nl_doc_paragraph_count(ctx, shared_doc, &n)) != NL_OK || n != 1;
+    for (int i = 0; i < 200; i++) owner += nl_check(nl_doc_new(ctx, &doc)) != NL_OK || nl_check(nl_doc_close(ctx, doc)) != NL_OK;
+    hammering = 0;
+    for (int i = 0; i < 4; i++) join_thread(&t[i]);
+    TRUE(owner == 0);
+    TRUE(bad[0] + bad[1] + bad[2] + bad[3] == 0);
+    EXPECT(nl_doc_close(ctx, shared_doc), NL_OK);
+}
+
+static void orphan(void *unused) {
+    (void)unused;
+    blood_thread_enter();
+    EXPECT(nl_ctx_new(1, 0, &shared_ctx), NL_OK);
+    EXPECT(nl_doc_new(shared_ctx, &shared_doc), NL_OK);
+    blood_thread_leave();
+}
+static void stranger(void *unused) {
+    (void)unused;
+    blood_thread_enter();
+    uint64_t n = 0;
+    EXPECT(nl_doc_paragraph_count(shared_ctx, shared_doc, &n), NL_E_THREAD);
+    EXPECT(nl_ctx_free(shared_ctx), NL_E_THREAD);
+    blood_thread_leave();
+}
+
+/* BA-05: a thread that gets the system id of an ended one does not inherit its context. The contexts
+ * stay behind, and with them one of the few thread-specific keys each. */
+static void test_ended_owner(void) {
+#ifdef __ANDROID__
+    const int tries = 50;
+#else
+    const int tries = 200;
+#endif
+    for (int i = 0; i < tries; i++) {
+        run_thread(orphan, NULL);
+        run_thread(stranger, NULL);
+    }
 }
 
 static void test_threads(uint64_t ctx) {
     shared_ctx = ctx;
-    for (int entered = 0; entered < 2; entered++) {
-        pthread_t t;
-        pthread_create(&t, NULL, other_thread, entered ? &shared_ctx : NULL);
-        pthread_join(t, NULL);
-    }
+    run_thread(other_thread, NULL);
+    run_thread(other_thread, &shared_ctx);
     uint64_t doc = 0; /* still ours, still working */
     EXPECT(nl_doc_new(ctx, &doc), NL_OK);
     EXPECT(nl_doc_close(ctx, doc), NL_OK);
@@ -567,6 +655,43 @@ static void test_threads(uint64_t ctx) {
 
 #ifdef NL_TRAP_PROBE
 int32_t nl_test_trap(uint64_t ctx, uint64_t index);
+int32_t nl_test_failing_save(uint64_t ctx, uint64_t doc);
+
+/* NL_E_INTERNAL without a trap: nothing is lost, and everything goes on working. */
+static void test_failed_save(void) {
+    uint64_t ctx = 0, doc = 0, other = 0, txn = 0, buf = 0, again = 0;
+    uint32_t flag = 0;
+    size_t len = 0;
+    EXPECT(nl_ctx_new(1, 0, &ctx), NL_OK);
+    EXPECT(nl_doc_new(ctx, &doc), NL_OK);
+    EXPECT(nl_doc_new(ctx, &other), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("one\ntwo"), 7), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    for (int i = 0; i < 3; i++) {
+        TRUE(nl_test_failing_save(ctx, doc) == NL_E_INTERNAL && blood_last_trap_code() == 0);
+        TRUE(last_error_has(ctx, "It is still open with all your changes."));
+        EXPECT(nl_doc_mark_saved(ctx, doc), NL_E_INVALID_ARG); /* a failed save saved nothing */
+        EXPECT(nl_doc_is_dirty(ctx, doc, &flag), NL_OK);
+        TRUE(flag == 1);
+        TRUE(para_is(ctx, doc, 0, "one") && para_is(ctx, doc, 1, "two"));
+    }
+    EXPECT(nl_doc_undo(ctx, doc, &flag), NL_OK);
+    EXPECT(nl_doc_redo(ctx, doc, &flag), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 1, 3, B("!"), 1), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_layout(ctx, doc, 0, &buf), NL_OK);
+    EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+    EXPECT(nl_doc_mark_saved(ctx, doc), NL_OK);
+    char *file = text_of(ctx, buf, &len);
+    EXPECT(nl_doc_open_docx(ctx, (uint8_t *)file, len, &again), NL_OK);
+    TRUE(para_is(ctx, again, 0, "one") && para_is(ctx, again, 1, "two!"));
+    free(file);
+    EXPECT(nl_doc_close(ctx, other), NL_OK);
+    EXPECT(nl_ctx_free(ctx), NL_OK);
+}
 
 static void test_trap(void) {
     uint64_t ctx = 0, sound = 0, doc = 0;
@@ -577,7 +702,7 @@ static void test_trap(void) {
     TRUE(raw == 0 && blood_last_trap_code() != 0 && blood_last_trap_msg() != NULL);
     TRUE(nl_check(raw) == NL_E_TRAP);
     printf("trap probe: status %d, trap code %d, message \"%s\"\n", raw, blood_last_trap_code(), blood_last_trap_msg());
-    EXPECT(nl_doc_new(ctx, &doc), NL_E_INTERNAL); /* the context is lost, and says so */
+    TRUE(nl_doc_new(ctx, &doc) == NL_E_TRAP && blood_last_trap_code() == 0); /* the context is lost, and says so */
     EXPECT(nl_ctx_free(ctx), NL_OK);
     EXPECT(nl_ctx_free(ctx), NL_E_INVALID_HANDLE);
     EXPECT(nl_doc_new(sound, &doc), NL_OK); /* others are not affected */
@@ -601,10 +726,13 @@ int main(int argc, char **argv) {
     test_layout_range(ctx);
     test_endless_line(ctx);
     test_threads(ctx);
+    test_contention(ctx);
     EXPECT(nl_ctx_free(ctx), NL_OK);
 #ifdef NL_TRAP_PROBE
+    test_failed_save();
     test_trap();
 #endif
+    test_ended_owner();
     printf("contract_test: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

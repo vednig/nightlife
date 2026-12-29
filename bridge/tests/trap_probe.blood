@@ -1,13 +1,35 @@
 /// Test only. run_tests.sh builds a scratch copy of the core with this file added, so the contract
-/// test can see a real trap inside a context. The shipped library does not contain it.
+/// test can see a real trap, and a real failing save, inside a context. The shipped library does not
+/// contain it.
 namespace nightlife.bridge
 
 @export("nl_test_trap")
 pub fn nl_test_trap(ctx: u64, index: u64) -> i32 {
-    run(ctx, { mut s => Result<u64, Fault>.Ok(out_of_bounds(s, index)) }).code
+    provide { PosixThreads, WindowsThreads } { run(ctx, { mut s => Result<u64, Fault>.Ok(out_of_bounds(s, index)) }).code }
 }
 
 priv fn out_of_bounds(s: State, index: u64) -> u64 {
     let v: Vec<u64> = [s.issued]
     v[index]
+}
+
+/// `nl_doc_save_docx` of a document that would not open again.
+@export("nl_test_failing_save")
+pub fn nl_test_failing_save(ctx: u64, doc: u64) -> i32 {
+    provide { PosixThreads, WindowsThreads } { run(ctx, { mut s => try spoiled_save(mut s, doc) }).code }
+}
+
+priv fn spoiled_save(mut s: State, doc: u64) -> u64 fails { Fault } {
+    let old = spoil(mut s, doc, "</w:nothing>")
+    let made = try s.save(doc)
+    let _ = spoil(mut s, doc, old)
+    match move made { .Ok(b) => b, .Err(f) => fail f }
+}
+
+priv fn spoil(mut s: State, doc: u64, tail: str) -> str {
+    let taken = s.docs.remove(doc)
+    let .Some(d) = move taken else { return "" }
+    let old = d.swap_tail(tail)
+    s.docs.insert(doc, move d)
+    old
 }

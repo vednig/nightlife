@@ -1,0 +1,8 @@
+/// Test only, like trap_probe.blood: spoils what a save would write, so that the core refuses it.
+namespace nightlife.docx
+
+pub fn Docx.swap_tail(mut d: Docx, tail: str) -> str {
+    let old = d.tail.clone()
+    d.tail = tail.clone()
+    old
+}
