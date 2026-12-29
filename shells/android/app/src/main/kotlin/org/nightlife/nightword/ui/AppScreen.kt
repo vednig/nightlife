@@ -77,6 +77,8 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
     val snackbar = remember { SnackbarHostState() }
 
     FilePickers(vm)
+    // The page starts focused, so a hardware keyboard can type without a first tap.
+    LaunchedEffect(view) { view.post { view.requestFocus() } }
     BackHandler(enabled = vm.dirty) { vm.unlessDirty(onClose) }
 
     val notice = vm.notice?.let { stringResource(it) }
@@ -292,6 +294,7 @@ private fun FidelityBanner(vm: EditorViewModel, onDetails: () -> Unit) {
 private fun FileSheet(vm: EditorViewModel, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var info by rememberSaveable { mutableStateOf(!vm.bannerDismissed && vm.report.unsupported.isNotEmpty()) }
+    LaunchedEffect(Unit) { vm.refreshReport() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             fun run(action: () -> Unit): () -> Unit = {

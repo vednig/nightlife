@@ -75,6 +75,14 @@ abstract class CoreContractChecks {
         assertEquals(7, trap.trapCode)
     }
 
+    @Test fun aLossCausedByEditingShowsInTheReport() {
+        assumeTrue("The test double does not model signatures", !fakeCore)
+        val doc = core.openDocx(Fixtures.docx(Fixtures.paragraph("Signed"), signed = true))
+        assertTrue(!core.fidelityReport(doc).contentLoss)
+        core.transaction(doc) { insert(0, 0, "x") }
+        assertTrue(core.fidelityReport(doc).contentLoss)
+    }
+
     @Test fun everyG1ShortcutComesFromTheCore() {
         val registry = CommandRegistry.parse(core.commandList())
         assertTrue(registry.conflicts.isEmpty())

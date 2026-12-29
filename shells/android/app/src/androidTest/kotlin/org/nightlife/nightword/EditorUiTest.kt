@@ -25,6 +25,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +39,10 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class EditorUiTest {
+    private companion object {
+        const val TIMEOUT = 20_000L
+    }
+
     @get:Rule val compose = createEmptyComposeRule()
 
     private val instrumentation: Instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -51,8 +56,12 @@ class EditorUiTest {
     }
 
     @After fun finish() {
-        scenario.close()
-        Intents.release()
+        // A loaded emulator can time out while closing; that must not poison the next test.
+        try {
+            scenario.close()
+        } finally {
+            Intents.release()
+        }
     }
 
     private fun <T> onActivity(block: (MainActivity) -> T): T {
@@ -67,6 +76,27 @@ class EditorUiTest {
     private fun <T> ime(block: (InputConnection) -> T): T = onView { block(it.onCreateInputConnection(EditorInfo())) }
 
     private fun text() = onActivity { it.editor.session!!.index.text }
+
+    /**
+     * Hardware keys pass through the soft keyboard first, which may consume them and type through the
+     * InputConnection later, so effects are awaited rather than read at once.
+     */
+    private fun await(what: String, condition: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + TIMEOUT
+        while (!condition()) {
+            assertTrue("Timed out waiting for $what; text=<${text()}>", SystemClock.uptimeMillis() < deadline)
+            SystemClock.sleep(50)
+        }
+    }
+
+    private fun awaitText(expected: String) = await("text <$expected>") { text() == expected }
+
+    /** A dialog is its own window: keys sent before it has gone would go to it. */
+    private fun cancelDialog() {
+        compose.onNodeWithTag("cancel").performClick()
+        compose.waitForIdle()
+        await("window focus") { onActivity { it.hasWindowFocus() } }
+    }
 
     private fun key(code: Int, meta: Int = 0) {
         val now = SystemClock.uptimeMillis()
@@ -89,7 +119,7 @@ class EditorUiTest {
     private fun open(file: File) {
         answerPicker(Intent.ACTION_OPEN_DOCUMENT, file)
         key(KeyEvent.KEYCODE_O, ctrl)
-        compose.waitUntil(5_000) { onActivity { it.editor.fileName == file.name } }
+        compose.waitUntil(TIMEOUT) { onActivity { it.editor.fileName == file.name } }
         onView { it.requestFocus() }
         compose.waitForIdle()
     }
@@ -118,21 +148,23 @@ class EditorUiTest {
             c.commitText("Revenue ", 1)
         }
         for (code in listOf(KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_O, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_E)) key(code)
-        assertEquals("Quarterly notes\nRevenue rose", text())
+        awaitText("Quarterly notes\nRevenue rose")
         key(KeyEvent.KEYCODE_DEL)
+        awaitText("Quarterly notes\nRevenue ros")
         key(KeyEvent.KEYCODE_E)
+        awaitText("Quarterly notes\nRevenue rose")
         assertTrue(onActivity { it.editor.dirty })
 
         // Shift+arrows select "rose"; the ribbon button makes it bold.
         repeat(4) { key(KeyEvent.KEYCODE_DPAD_LEFT, shift) }
-        assertEquals("rose", ime { it.getSelectedText(0).toString() })
+        await("'rose' selected") { ime { it.getSelectedText(0)?.toString() } == "rose" }
         compose.onNodeWithTag("bold").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("bold").assertIsOn()
         screenshot("02-typed-bold")
 
         key(KeyEvent.KEYCODE_S, ctrl)
-        compose.waitUntil(5_000) { onActivity { !it.editor.dirty } }
+        compose.waitUntil(TIMEOUT) { onActivity { !it.editor.dirty } }
         screenshot("03-saved")
 
         val saved = source.readBytes()
@@ -140,9 +172,15 @@ class EditorUiTest {
         assertTrue(xml, Regex("<w:b\\s*/>.{0,200}rose", RegexOption.DOT_MATCHES_ALL).containsMatchIn(xml))
 
         key(KeyEvent.KEYCODE_N, ctrl)
-        compose.waitUntil(5_000) { onActivity { it.editor.fileName == null } }
+        compose.waitUntil(TIMEOUT) { onActivity { it.editor.fileName == null } }
         open(source)
         assertEquals("Quarterly notes\nRevenue rose", text())
+    }
+
+    @Test fun hardwareKeyboardTypesWithoutTouchingThePageFirst() {
+        await("the page to take focus") { onView { it.isFocused } }
+        for (code in listOf(KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_I)) key(code)
+        await("typed text") { text().equals("hi", ignoreCase = true) }
     }
 
     @Test fun keyboardShortcutsUndoRedoAndClipboard() {
@@ -154,11 +192,11 @@ class EditorUiTest {
         key(KeyEvent.KEYCODE_C, ctrl)
         key(KeyEvent.KEYCODE_MOVE_END)
         key(KeyEvent.KEYCODE_V, ctrl)
-        assertEquals("alphaalpha", text())
+        awaitText("alphaalpha")
         key(KeyEvent.KEYCODE_Z, ctrl)
-        assertEquals("alpha", text())
+        awaitText("alpha")
         key(KeyEvent.KEYCODE_Y, ctrl)
-        assertEquals("alphaalpha", text())
+        awaitText("alphaalpha")
         val clip = onActivity { it.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text }
         assertEquals("alpha", clip.toString())
     }
@@ -183,13 +221,17 @@ class EditorUiTest {
     @Test fun dirtyDocumentPromptsBeforeBeingReplaced() {
         ime { it.commitText("unsaved", 1) }
         key(KeyEvent.KEYCODE_N, ctrl)
+        await("the unsaved-changes prompt") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Dirty } }
+        compose.waitForIdle()
         compose.onNodeWithTag("discard").assertIsDisplayed()
         screenshot("04-dirty-prompt")
-        compose.onNodeWithTag("cancel").performClick()
+        cancelDialog()
         assertEquals("unsaved", text())
         key(KeyEvent.KEYCODE_W, ctrl)
+        await("the prompt on close") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Dirty } }
+        compose.waitForIdle()
         compose.onNodeWithTag("discard").assertIsDisplayed()
-        compose.onNodeWithTag("cancel").performClick()
+        cancelDialog()
     }
 
     @Test fun saveAsWritesANewFile() {
@@ -197,32 +239,38 @@ class EditorUiTest {
         val target = file("saved-as.docx")
         answerPicker(Intent.ACTION_CREATE_DOCUMENT, target)
         key(KeyEvent.KEYCODE_F12)
-        compose.waitUntil(5_000) { onActivity { it.editor.fileName == target.name && !it.editor.dirty } }
+        compose.waitUntil(TIMEOUT) { onActivity { it.editor.fileName == target.name && !it.editor.dirty } }
         assertTrue(Fixtures.documentXml(target.readBytes()).contains("copy me"))
     }
 
-    @Test fun lossyDocumentShowsReportAndWarnsBeforeSaving() {
+    @Test fun unsupportedContentShowsTheBannerAndReport() {
         val table = "<w:tbl><w:tr><w:tc>${Fixtures.paragraph("cell")}</w:tc></w:tr></w:tbl>"
-        // A second section break inside the body is content this shell's cores report as unsupported.
         val source = file("table.docx", Fixtures.docx(Fixtures.paragraph("Above") + table + Fixtures.paragraph("Below")))
-        val original = source.readBytes()
         open(source)
         compose.onNodeWithTag("banner").assertIsDisplayed()
         screenshot("05-fidelity-banner")
         compose.onNodeWithTag("details").performClick()
         compose.onNodeWithTag("info_panel").assertExists()
         screenshot("06-fidelity-details")
-        key(KeyEvent.KEYCODE_BACK)
+    }
+
+    @Test fun editThatCostsContentWarnsBeforeSaving() {
+        assumeTrue("The test double does not model signatures", !BuildConfig.USING_FAKE_CORE)
+        val source = file("signed.docx", Fixtures.docx(Fixtures.paragraph("Signed"), signed = true))
+        val original = source.readBytes()
+        open(source)
+        ime { it.commitText("x", 1) }
+        key(KeyEvent.KEYCODE_S, ctrl)
+        await("the loss warning") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Loss } }
         compose.waitForIdle()
-        if (onActivity { it.editor.report.contentLoss }) {
-            onView { it.requestFocus() }
-            ime { it.commitText("x", 1) }
-            key(KeyEvent.KEYCODE_S, ctrl)
-            compose.onNodeWithTag("save_anyway").assertIsDisplayed()
-            screenshot("07-loss-warning")
-            compose.onNodeWithTag("cancel").performClick()
-            assertTrue("Cancelling must leave the file alone", original.contentEquals(source.readBytes()))
-        }
+        compose.onNodeWithTag("save_anyway").assertIsDisplayed()
+        screenshot("07-loss-warning")
+        cancelDialog()
+        assertTrue("Cancelling must leave the file alone", original.contentEquals(source.readBytes()))
+        key(KeyEvent.KEYCODE_S, ctrl)
+        compose.onNodeWithTag("save_anyway").performClick()
+        compose.waitUntil(TIMEOUT) { onActivity { !it.editor.dirty } }
+        assertTrue(Fixtures.documentXml(source.readBytes()).contains("Signed"))
     }
 
     @Test fun failedOpenKeepsTheCurrentDocument() {
@@ -231,7 +279,7 @@ class EditorUiTest {
         answerPicker(Intent.ACTION_OPEN_DOCUMENT, bad)
         key(KeyEvent.KEYCODE_O, ctrl)
         compose.onNodeWithTag("discard").performClick()
-        compose.waitUntil(5_000) { onActivity { it.editor.dialog is EditorViewModel.Dialog.Error } }
+        compose.waitUntil(TIMEOUT) { onActivity { it.editor.dialog is EditorViewModel.Dialog.Error } }
         screenshot("08-open-error")
         compose.onNodeWithTag("ok").performClick()
         assertEquals("keep me", text())

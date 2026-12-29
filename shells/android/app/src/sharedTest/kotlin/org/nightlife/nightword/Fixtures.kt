@@ -7,7 +7,7 @@ import java.util.zip.ZipOutputStream
 
 /** Minimal synthetic DOCX files for the on-device tests. */
 object Fixtures {
-    fun docx(body: String): ByteArray {
+    fun docx(body: String, signed: Boolean = false): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
             fun part(name: String, xml: String) {
@@ -33,6 +33,8 @@ object Fixtures {
                 "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
                     "<w:body>$body</w:body></w:document>",
             )
+            // A signature no edit can keep valid: the core reports the loss only once the text changes.
+            if (signed) part("_xmlsignatures/sig1.xml", "<Signature/>")
         }
         return out.toByteArray()
     }

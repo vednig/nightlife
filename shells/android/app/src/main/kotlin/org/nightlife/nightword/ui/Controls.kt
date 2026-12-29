@@ -84,6 +84,9 @@ fun FormatToggle(
             colors = IconButtonDefaults.filledIconToggleButtonColors(
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
+                // Set explicitly: overriding contentColor left the checked icon dark on the primary fill.
+                checkedContainerColor = MaterialTheme.colorScheme.primary,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimary,
             ),
             modifier = Modifier.focusRing().testTag(tag),
         ) {

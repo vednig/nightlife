@@ -66,7 +66,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Set when the core has serialised (and so marked itself clean) but the file was not written. */
     private var unwritten = false
-    private var lossAcceptedFor: Uri? = null
+    /** The file and report the user last agreed to save over; a new loss asks again. */
+    private var lossAccepted: Pair<Uri, FidelityReport>? = null
 
     var dirty by mutableStateOf(false)
         private set
@@ -128,8 +129,19 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         when {
             session == null -> Unit
             uri == null -> requestSaveAs(then)
-            report.contentLoss && lossAcceptedFor != uri -> dialog = Dialog.Loss(then)
+            !refreshReport() -> Unit
+            report.contentLoss && lossAccepted != uri to report -> dialog = Dialog.Loss(then)
             else -> write(uri, then)
+        }
+    }
+
+    /** Editing can itself cost content (a signature, a section break), so the core is asked again. */
+    fun refreshReport(): Boolean {
+        val engine = core ?: return false
+        val s = session ?: return false
+        return guard {
+            s.finishComposing()
+            report = engine.fidelityReport(s.doc)
         }
     }
 
@@ -141,7 +153,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun acceptLossAndSave(then: () -> Unit) {
-        lossAcceptedFor = fileUri
+        lossAccepted = fileUri?.let { it to report }
         requestSave(then)
     }
 
@@ -227,7 +239,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         fileUri = uri
         fileName = name
         unwritten = false
-        lossAcceptedFor = null
+        lossAccepted = null
         refreshDirty()
         tick++
         if (old != null) guard { engine.closeDocument(old.doc) }
