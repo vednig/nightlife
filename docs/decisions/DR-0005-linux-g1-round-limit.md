@@ -20,3 +20,13 @@ Status: decided by orchestrator (2026-12-30). Rule: max 3 critic rounds per phas
    e.g. the CI workflow, which needs a pushed branch (user decision, outward-facing).
 3. The Linux branch may merge into the integration branch only when SEC-07 is closed by security-ip and no other
    critic holds an open blocker against it; "merge" ≠ "G1 PASS".
+
+## Addendum 1 — targeted SEC-07 re-check (reports/round-3/security-ip-SEC-07-linux.json)
+- SEC-07: **closed** by security-ip at t3/build-linux-gtk-shell@613f71e (checkout pinned to the v4.4.0 SHA, verified
+  by ls-remote; `contents: read`; hard-coded Blood hashes fail on mismatch).
+- New major (critic's id "SEC-10"; collides with round-1 SEC-10 "Windows saves docm as docx" — tracked here as
+  **SEC-10-linux**): the Linux workflow runs `bridge/build_all.sh`, which is not tracked on the Linux branch. It lives
+  on the core branch (t3/docx-core-bridge-slice, tracked there). Orchestrator ruling: this is a branch-composition
+  defect, not waivable. It closes only when the workflow runs on an integration branch containing the core's
+  `bridge/` and the security-ip critic confirms. The core branch cannot merge yet (open blockers BA-01, LR-001,
+  SEC-01..04, PERF-001 pending round-2 verification), so the Linux branch stays unmerged too.
