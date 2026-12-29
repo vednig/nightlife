@@ -2,6 +2,8 @@
 /// index of its end tag. Walking it needs no recursion and every node keeps its exact source range.
 namespace nightlife.docx
 
+/// `why` is a sentence for the user in `Refused`, and a detail for developers in the others: a user
+/// cannot do anything with where exactly a file is damaged.
 pub enum DocxError {
     /// Corrupt or not a DOCX.
     Bad { why: str }
@@ -10,6 +12,10 @@ pub enum DocxError {
     /// The core was about to write a file it could not read back.
     Internal { why: str }
 }
+
+const TOO_LARGE: str = "This document is too large to open safely."
+const ENCODING: str = "This document uses a text encoding that is not supported."
+const NOT_WORD: str = "This file is not a Word document."
 
 @derive(Copy)
 pub struct Node {
@@ -34,9 +40,9 @@ const MAX_XML_BYTES: u64 = 67_108_864
 const MAX_NODES: u64 = 4_000_000
 
 pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
-    if src.len() > MAX_XML_BYTES { fail .Refused { why: "XML part is too large" } }
+    if src.len() > MAX_XML_BYTES { fail .Refused { why: TOO_LARGE } }
     if src.len() >= 2 && ((src[0] == 0xFF && src[1] == 0xFE) || (src[0] == 0xFE && src[1] == 0xFF)) {
-        fail .Refused { why: "UTF-16 XML parts are not supported" }
+        fail .Refused { why: ENCODING }
     }
     let opts = xml.Options { max_token_bytes: src.len() + 1, max_buffer_bytes: src.len() + 1, ..xml.Options.standard() }
     let scan = xml.Scanner.with_options(opts)
@@ -77,7 +83,7 @@ pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
             .Pi => if at <= 1 && std.bytes.eq(t.qualified(src), "xml") { check_encoding(t.content(src))? },
             .Comment => (),
         }
-        if at >= MAX_NODES { fail .Refused { why: "over the limit of $MAX_NODES XML nodes in one part" } }
+        if at >= MAX_NODES { fail .Refused { why: TOO_LARGE } }
         nodes.push(node)
     }
     if open.len() > 0 { fail .Bad { why: "unclosed XML element" } }
@@ -94,7 +100,7 @@ priv fn check_encoding(decl: [u8]) fails { DocxError } {
     while to < decl.len() && decl[to] != '"' && decl[to] != '\'' { to += 1 }
     if to >= decl.len() { return }
     if !std.bytes.eq_ignore_ascii_case(decl, from + 1, to, "utf-8") && !std.bytes.eq_ignore_ascii_case(decl, from + 1, to, "us-ascii") {
-        fail .Refused { why: "only UTF-8 XML parts are supported" }
+        fail .Refused { why: ENCODING }
     }
 }
 

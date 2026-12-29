@@ -161,13 +161,19 @@ pub fn View.range(mut v: View, doc: nightlife.model.Document, changes: nightlife
     v.draw(doc, Window { from, to }, true)
 }
 
+/// More than the JSON before the lines ever needs: under 200 bytes of text and 11 numbers.
+const HEAD: u64 = 512
+
 /// Walk all blocks, write those in `window`. With `partial`, keep the JSON of just those.
 priv fn View.draw(mut v: View, doc: nightlife.model.Document, window: Window, partial: bool) -> Vec<u8> {
     let s = v.setup
     let canvas = Canvas { h: s.h.to_u64(), top: s.top.to_u64(), bottom: s.bottom.to_u64(), y: s.top.to_u64(), pages: 1, used: false, turn: false }
     let line = line_metrics()
     let height = line.height.to_u64()
-    let lines = std.bytes.Bytes.new()
+    // The page count comes first in the JSON and is known last: room for it is left in front, so that
+    // a list of many megabytes is not copied.
+    let out = std.bytes.Bytes.new()
+    out.resize(HEAD, ' ')
     let boxes = std.bytes.Bytes.new()
     let count: u64 = 0
     let kept: Map<u64, Lines> = Map.new()
@@ -207,7 +213,7 @@ priv fn View.draw(mut v: View, doc: nightlife.model.Document, window: Window, pa
                         if text is .Some(l) {
                             for j in 0..=more {
                                 let top = y + j * height
-                                if window.shows(top, height) { push_line(mut lines, l, k + j, count, top, line) }
+                                if window.shows(top, height) { push_line(mut out, l, k + j, count, top, line) }
                             }
                         }
                     }
@@ -225,19 +231,19 @@ priv fn View.draw(mut v: View, doc: nightlife.model.Document, window: Window, pa
         }
     }
     v.texts = move kept
-    let out = std.bytes.Bytes.with_capacity(lines.len() + boxes.len() + 384)
-    out.push_str("{\"v\":1,\"page\":{\"w\":${s.w},\"h\":${s.h},\"margin\":${s.left},\"margins\":{\"top\":${s.top},\"right\":${s.right},\"bottom\":${s.bottom},\"left\":${s.left}}},\"pages\":${canvas.pages}")
-    if partial { out.push_str(",\"total_h\":${canvas.pages * canvas.h},\"rev\":${v.rev}") }
-    out.push_str(",\"lines\":[")
-    out.push_bytes(lines)
+    let head = "{\"v\":1,\"page\":{\"w\":${s.w},\"h\":${s.h},\"margin\":${s.left},\"margins\":{\"top\":${s.top},\"right\":${s.right},\"bottom\":${s.bottom},\"left\":${s.left}}},\"pages\":${canvas.pages}"
+    if partial { head.push(",\"total_h\":${canvas.pages * canvas.h},\"rev\":${v.rev}") }
+    head.push(",\"lines\":[")
+    out.copy_from_str(HEAD - head.len(), head, 0, head.len())
     out.push_str("],\"blocks\":[")
     out.push_bytes(boxes)
     out.push_str("],\"caret_stops\":\"advances\"}")
+    out.consume(HEAD - head.len())
     out.into_vec()
 }
 
 priv fn push_line(mut out: std.bytes.Bytes, from: Lines, k: u64, para: u64, y: u64, line: LineMetrics) {
-    if out.len() > 0 { out.push_byte(',') }
+    if out.len() > HEAD { out.push_byte(',') }
     out.push_str("{\"para\":")
     out.push_u64(para)
     out.push_str(",\"y\":")

@@ -10,11 +10,18 @@
 
 static double cpu_ms(void) { return (double)clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) / 1e6; }
 
+static double peak_mb(void) {
+    task_vm_info_data_t i;
+    mach_msg_type_number_t k = TASK_VM_INFO_COUNT;
+    task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&i, &k);
+    return (double)i.ledger_phys_footprint_peak / 1048576;
+}
+
 #define STEP(name, call)                                               \
     do {                                                               \
         double t0 = cpu_ms();                                          \
         int32_t st = nl_check(call);                                   \
-        printf("%s_status=%d %s_ms=%.1f ", name, st, name, cpu_ms() - t0); \
+        printf("%s_status=%d %s_ms=%.1f %s_mb=%.0f ", name, st, name, cpu_ms() - t0, name, peak_mb()); \
         if (st) goto done;                                             \
     } while (0)
 
@@ -36,10 +43,7 @@ int main(int argc, char **argv) {
     if (nl_check(nl_buf_free(ctx, buf))) return 2;
     STEP("save", nl_doc_save_docx(ctx, doc, &buf));
     STEP("report", nl_doc_fidelity_report(ctx, doc, &buf));
-done:;
-    task_vm_info_data_t i;
-    mach_msg_type_number_t k = TASK_VM_INFO_COUNT;
-    task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&i, &k);
-    printf("peak_mb=%.0f\n", (double)i.ledger_phys_footprint_peak / 1048576);
+done:
+    printf("peak_mb=%.0f\n", peak_mb());
     return 0;
 }

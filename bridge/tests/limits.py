@@ -15,7 +15,8 @@ BOUNDS = {
     "sec01-few-declarations": ({0, UNSUPPORTED}, 1000, 100, 256),
     "sec02-paragraphs-4m": ({UNSUPPORTED}, 1500, 0, 512),
     "sec02-paragraphs-10m": ({UNSUPPORTED}, 1500, 0, 512),
-    "sec02-paragraphs-400k": ({0}, 1500, 100, 512),
+    # Under the paragraph limit, so it opens. While saving, the copy that is read back exists as well.
+    "sec02-paragraphs-400k": ({0}, 1500, 100, 640),
     "sec02-big-parts": ({UNSUPPORTED}, 1500, 0, 512),
     "sec03-names": ({0, UNSUPPORTED}, 1500, 100, 512),
     "perf002-names-100k": ({0}, 200, 100, 256),

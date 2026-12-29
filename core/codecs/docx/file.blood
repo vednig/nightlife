@@ -36,18 +36,18 @@ priv fn sniff(d: [u8]) fails { DocxError } {
         // "EncryptedPackage" in UTF-16LE is the stream name of a password-protected OOXML file.
         let sealed: [u8] = b"E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00"
         if std.bytes.find(d, 0, d.len(), sealed) < d.len() {
-            fail .Refused { why: "the file is password-protected (encrypted)" }
+            fail .Refused { why: "This document is password-protected (encrypted). Remove the password in the app that set it, then open it again." }
         }
-        fail .Refused { why: "legacy binary documents (.doc) are not supported" }
+        fail .Refused { why: "This is a legacy Word 97-2003 document (.doc). Save it as .docx, then open it again." }
     }
-    if std.bytes.starts_with(d, "{\\rtf") { fail .Refused { why: "RTF documents are not supported" } }
+    if std.bytes.starts_with(d, "{\\rtf") { fail .Refused { why: "This is a Rich Text (RTF) file. Save it as .docx, then open it again." } }
 }
 
 priv fn zip_fault(e: zip.Error) -> DocxError {
     match e {
-        .Unsupported { feature } => .Refused { why: "unsupported ZIP feature: $feature" },
+        .Unsupported { .. } => .Refused { why: "This file is packed in a way that is not supported." },
         .TooManyEntries { .. } | .ArchiveTooLarge { .. } | .EntryTooLarge { .. } | .AggregateTooLarge { .. } =>
-            .Refused { why: "the package exceeds a safety limit: $e" },
+            .Refused { why: TOO_LARGE },
         // Declared sizes are checked against the limits first, so data that inflates to more is wrong.
         .InflatedTooLarge { .. } | .Truncated | .Malformed | .InvalidName { .. } | .DuplicateEntry | .Overlap | .SizeMismatch | .CrcMismatch | .Missing =>
             .Bad { why: "damaged ZIP package: $e" },
@@ -160,7 +160,7 @@ pub fn Docx.open(bytes: [u8]) -> Docx fails { DocxError } {
     let main = archive.entries()[main_at].path.clone()
     let ty = types.of(main)
     if ty.contains("spreadsheetml") || ty.contains("presentationml") || ty.contains("ms-excel") || ty.contains("ms-powerpoint") {
-        fail .Refused { why: "the package is a spreadsheet or presentation, not a document" }
+        fail .Refused { why: "This is a spreadsheet or a presentation, not a text document." }
     }
     let t = Tree.parse(part(archive, main)?)?
     t.check_names()?

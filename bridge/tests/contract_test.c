@@ -104,6 +104,11 @@ static void test_version_and_context(void) {
     EXPECT(nl_doc_close(ctx, doc), NL_E_INVALID_HANDLE); /* children went with it */
 }
 
+static void test_status_texts(void) {
+    TRUE(nl_status_text(NL_OK)[0] == 0);
+    for (int32_t st = 1; st <= 11; st++) TRUE(strlen(nl_status_text(st)) > 20);
+}
+
 static void test_buffers(uint64_t ctx) {
     uint64_t buf = 0, len = 0;
     uint8_t dst[8192];
@@ -220,6 +225,12 @@ static void test_documents(uint64_t ctx, const char *corpus) {
         uint8_t *d = read_file(corpus, bad[i].name, &len);
         EXPECT(nl_doc_open_docx(ctx, d, len, &doc), bad[i].status);
         TRUE(last_error_has(ctx, bad[i].why));
+        /* A sentence for the user, without names from inside the core. */
+        EXPECT(nl_ctx_last_error(ctx, &buf), NL_OK);
+        char *why = text_of(ctx, buf, NULL);
+        TRUE(why[0] >= 'A' && why[0] <= 'Z' && why[strlen(why) - 1] == '.');
+        TRUE(!strstr(why, "Error") && !strstr(why, "Fault") && !strstr(why, "ZIP") && !strstr(why, "XML") && !strstr(why, "Malformed"));
+        free(why);
         free(d);
     }
 
@@ -579,6 +590,7 @@ int main(int argc, char **argv) {
     uint64_t ctx = 0;
     setvbuf(stdout, NULL, _IONBF, 0);
     test_version_and_context();
+    test_status_texts();
     EXPECT(nl_ctx_new(NL_ABI_MAJOR, NL_ABI_MINOR, &ctx), NL_OK);
     test_buffers(ctx);
     test_handles_are_typed_and_scoped(ctx);

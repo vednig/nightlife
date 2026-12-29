@@ -10,15 +10,15 @@ priv fn edit_fault(e: nightlife.model.EditError) -> Fault {
         .TxnOpen => bad(E_TXN_STATE, "the document has an open transaction"),
         .BadFormatBits => bad(E_INVALID_ARG, "format bits other than bold (1), italic (2) and underline (4)"),
         .BadChar { at } => bad(E_INVALID_ARG, "the text has a control character at byte $at that a document cannot store"),
-        .TooLarge => bad(E_UNSUPPORTED, "the document would grow past 8 MiB of text or 250000 paragraphs"),
+        .TooLarge => bad(E_UNSUPPORTED, "The document would become too large. Nothing was inserted."),
     }
 }
 
 priv fn docx_fault(e: nightlife.docx.DocxError) -> Fault {
     match e {
-        .Bad { why } => bad(E_FORMAT, why),
+        .Bad { .. } => bad(E_FORMAT, "This file is damaged or is not a Word document, so it cannot be opened."),
         .Refused { why } => bad(E_UNSUPPORTED, why),
-        .Internal { why } => bad(E_INTERNAL, why),
+        .Internal { .. } => bad(E_INTERNAL, "The document could not be saved correctly, so no file was made. It is still open with all your changes."),
     }
 }
 

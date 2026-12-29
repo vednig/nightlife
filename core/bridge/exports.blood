@@ -37,7 +37,7 @@ priv fn take(p: Option<std.ffi.Ptr<u8>>, len: u64, cap: u64) -> Option<Vec<u8>> 
 }
 
 priv fn why_not(missing: bool, code: i32) -> Fault {
-    if missing { bad(E_INVALID_ARG, "the input pointer is NULL but its length is not 0") } else { bad(code, "the input is too large") }
+    if missing { bad(E_INVALID_ARG, "the input pointer is NULL but its length is not 0") } else { bad(code, if code == E_UNSUPPORTED { "This document is too large to open safely." } else { "the input is too large" }) }
 }
 
 @export("nl_abi_version")

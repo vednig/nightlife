@@ -22,7 +22,7 @@ failed=
 exports() {
     # shellcheck disable=SC2086  # $2 may be empty
     "$nm" --defined-only --extern-only $2 "$1" 2>/dev/null | awk '{print $NF}' | sed 's/^_//' | grep '^nl_' | sort -u > "$logs/exports.$target"
-    grep -oE '\bnl_[a-z_]+\(' "$out/headers/nightlife.h" | tr -d '(' | grep -v '^nl_check$' | sort -u | diff - "$logs/exports.$target" ||
+    grep -oE '\bnl_[a-z_]+\(' "$out/headers/nightlife.h" | tr -d '(' | grep -vE '^nl_(check|status_text)$' | sort -u | diff - "$logs/exports.$target" ||
         { echo "exported functions differ from nightlife.h"; return 1; }
     echo "exports: $(wc -l < "$logs/exports.$target" | tr -d ' ') nl_* functions, same as nightlife.h"
 }
