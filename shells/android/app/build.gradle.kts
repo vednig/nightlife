@@ -21,7 +21,14 @@ android {
         versionName = "0.1.0-g1"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        externalNativeBuild { cmake { arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON" } }
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+                // Passed so that CMake reconfigures when the real library appears or disappears.
+                arguments += "-DNL_CORE_PRESENT=${realCore.exists()}"
+                providers.gradleProperty("nlHeaderDir").orNull?.let { arguments += "-DNL_HEADER_DIR=$it" }
+            }
+        }
     }
 
     externalNativeBuild {

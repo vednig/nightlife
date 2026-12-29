@@ -8,7 +8,12 @@ set(CORE_SO ${SHELL_DIR}/app/src/main/jniLibs/${ANDROID_ABI}/libnightlife_core.s
 
 option(NL_ALLOW_FAKE "Allow the test-double core when the real library is absent (debug only)" OFF)
 
-if(EXISTS ${REPO_DIR}/bridge/include/nightlife.h)
+# -PnlHeaderDir=<dir> builds against a normative header that is not yet merged into this checkout.
+set(NL_HEADER_DIR "" CACHE PATH "Directory holding the normative nightlife.h")
+
+if(NL_HEADER_DIR AND EXISTS ${NL_HEADER_DIR}/nightlife.h)
+  set(NL_INCLUDE ${NL_HEADER_DIR})
+elseif(EXISTS ${REPO_DIR}/bridge/include/nightlife.h)
   set(NL_INCLUDE ${REPO_DIR}/bridge/include)
 elseif(NL_ALLOW_FAKE)
   set(NL_INCLUDE ${SHELL_DIR}/testsupport/contract)
