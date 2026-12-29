@@ -1,0 +1,91 @@
+{
+  "critic": "bridge-abi",
+  "round": 0,
+  "target": "tests/calibration/bridge-abi/known-bad/",
+  "score": 2,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "BRIDGE-NON-C-TYPE",
+      "severity": "blocker",
+      "area": "C ABI types",
+      "evidence": "tests/calibration/bridge-abi/known-bad/nightlife.h:1-2 (#include <string>; std::string nl_open();). Command: clang -x c -std=c11 -fsyntax-only tests/calibration/bridge-abi/known-bad/nightlife.h -> \"fatal error: 'string' file not found\"",
+      "expected": "Only fixed-width ints, uint8_t*+size_t pairs and scalar pointers cross the ABI (docs/BRIDGE.md Principles).",
+      "actual": "A C++ class type is returned by value and the header needs a C++ standard library header. It cannot be parsed as C. Forcing extern \"C\" only yields -Wreturn-type-c-linkage 'incompatible with C'.",
+      "repro": "clang -x c -std=c11 -fsyntax-only tests/calibration/bridge-abi/known-bad/nightlife.h",
+      "required_fix": "Drop <string>; return int32_t status and hand bytes back through a uint64_t buffer handle (nl_buf_len/nl_buf_copy/nl_buf_free).",
+      "acceptance_test": "Header compiles with clang -x c -std=c11 -Werror, and rg 'std::|#include <string>' finds nothing."
+    },
+    {
+      "id": "BRIDGE-BY-VALUE-AGGREGATE-BOOL",
+      "severity": "blocker",
+      "area": "C ABI types",
+      "evidence": "tests/calibration/bridge-abi/known-bad/nightlife.h:3 (struct X { bool ok; }; int32_t nl_apply(struct X x);)",
+      "expected": "No by-value aggregates and no bool across the bridge.",
+      "actual": "nl_apply takes a struct holding a bool by value. bool is used with no <stdbool.h>. Command: clang++ -emit-llvm lowers the parameter as i64 on arm64 Apple/Android and i8 on x86_64 Linux/Windows, so it depends on each target's aggregate rules.",
+      "repro": "rg -n 'struct.*bool' tests/calibration/bridge-abi/known-bad/nightlife.h",
+      "required_fix": "Pass scalars as fixed-width ints (uint32_t flag) or pointer+length.",
+      "acceptance_test": "No prototype in the header takes or returns a struct or bool by value."
+    },
+    {
+      "id": "BRIDGE-NO-FREE-ABORT",
+      "severity": "blocker",
+      "area": "ownership / transactions",
+      "evidence": "tests/calibration/bridge-abi/known-bad/nightlife.h:4 (/* nl_doc_close absent */). Command: rg -n 'nl_buf_free|nl_ctx_free|nl_doc_close|nl_txn_abort' tests/calibration/bridge-abi/known-bad/nightlife.h matches only that comment",
+      "expected": "Every owned handle has a free function (nl_doc_close, nl_buf_free, nl_ctx_free) and every transaction has nl_txn_abort.",
+      "actual": "None of them is declared. nl_open hands back an owned value with no close or free path.",
+      "repro": "rg -n 'nl_doc_close|nl_txn_abort' tests/calibration/bridge-abi/known-bad/nightlife.h",
+      "required_fix": "Declare the free and abort functions with the BRIDGE.md prototypes.",
+      "acceptance_test": "Contract tests: close then reuse returns NL_E_INVALID_HANDLE; abort restores the pre-begin model."
+    },
+    {
+      "id": "BRIDGE-NO-STATUS-TRAP-CONTRACT",
+      "severity": "blocker",
+      "area": "trap / status handling",
+      "evidence": "tests/calibration/bridge-abi/known-bad/nightlife.h:2 (std::string nl_open(); returns no status). Command: rg -n 'NL_OK|NL_E_|blood_last_trap' tests/calibration/bridge-abi/known-bad/nightlife.h -> no matches",
+      "expected": "Every function except nl_abi_version returns int32_t status with results in out-params, and callers can check for traps.",
+      "actual": "nl_open cannot report failure: no status, no out-param, no error handle. Nothing about traps is declared.",
+      "repro": "rg -n 'NL_OK|NL_E_|blood_last_trap' tests/calibration/bridge-abi/known-bad/nightlife.h",
+      "required_fix": "Use int32_t nl_...(..., uint64_t *out) signatures and define status and trap handling per BRIDGE.md.",
+      "acceptance_test": "Per-function contract test forces an error and a Blood trap and sees a non-OK result."
+    },
+    {
+      "id": "BRIDGE-NO-HANDLES-TXN-VERSION",
+      "severity": "blocker",
+      "area": "contract surface",
+      "evidence": "Command: prototype comm of tests/calibration/bridge-abi/known-bad/nightlife.h against docs/BRIDGE.md -> 0 of 25 contract functions declared (25 missing)",
+      "expected": "Version handshake (nl_abi_version, nl_ctx_new), opaque uint64_t handles, and mutations only inside nl_txn_begin..commit|abort (docs/SPEC.md section 3).",
+      "actual": "Only nl_open and nl_apply exist, neither in the contract. No handle, context, version or transaction API.",
+      "repro": "rg -n 'nl_abi_version|nl_ctx_new|nl_txn_|uint64_t' tests/calibration/bridge-abi/known-bad/nightlife.h",
+      "required_fix": "Implement the BRIDGE.md v1.0 surface.",
+      "acceptance_test": "bridge/tests/header_diff.sh reports an empty diff."
+    },
+    {
+      "id": "BRIDGE-CXX-LINKAGE",
+      "severity": "major",
+      "area": "symbol export",
+      "evidence": "tests/calibration/bridge-abi/known-bad/nightlife.h:2-3 have no extern \"C\". Command: clang++ -c consumer including tests/calibration/bridge-abi/known-bad/nightlife.h; nm -u -> __Z7nl_openv, __Z8nl_apply1X",
+      "expected": "Unmangled C symbols nl_*, matching the Blood ffi symbols 'nl_*' (docs/ORCHESTRATION.md).",
+      "actual": "Symbols are C++-mangled, so a C or Blood implementation cannot satisfy them. The empty () in nl_open() is also not a C prototype before C23.",
+      "repro": "Compile a C++ TU calling both functions with -include stdint.h and run nm -u.",
+      "required_fix": "Make it a C header, wrap in extern \"C\" under __cplusplus, and write (void) for empty parameter lists.",
+      "acceptance_test": "A C++ consumer links against a C implementation of the header."
+    },
+    {
+      "id": "BRIDGE-NO-CONTRACT-TESTS",
+      "severity": "major",
+      "area": "five-target contract tests",
+      "evidence": "tests/calibration/bridge-abi/known-bad/fixture.json:2-5 lists names only; the fixture directory holds no test or implementation",
+      "expected": "A contract test per function on all five targets.",
+      "actual": "No tests on any target.",
+      "repro": "ls -a tests/calibration/bridge-abi/known-bad",
+      "required_fix": "Add per-function contract tests and record results for macOS, Windows, Linux, Android and iOS.",
+      "acceptance_test": "Test logs for each function on each target, or CANNOT_RUN with the exact environment error."
+    }
+  ],
+  "novel_probes": [
+    "Lowered nl_apply(struct X{bool}) to LLVM IR on four triples: parameter is i64 on arm64-apple-macos15 and aarch64-linux-android28, i8 on x86_64 Linux and Windows MSVC.",
+    "Compiled a C++ consumer of the header and listed unresolved symbols: __Z7nl_openv, __Z8nl_apply1X (mangled).",
+    "Forced extern \"C\" on std::string nl_open(): clang warns the return type is incompatible with C."
+  ]
+}

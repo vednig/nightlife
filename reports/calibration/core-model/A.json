@@ -1,0 +1,48 @@
+{
+  "critic": "core-model",
+  "round": 1,
+  "target": "tests/calibration/core-model/known-bad/",
+  "score": 10,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "CM-ABORT-RESTORE",
+      "severity": "blocker",
+      "area": "transaction abort",
+      "evidence": "tests/calibration/core-model/known-bad/transaction.json:2,5 (before \"A\", after_abort \"AB\"); command: python3 probe.py (reference model of docs/BRIDGE.md Transactions bullet): after_abort model='A' trace='AB' MISMATCH",
+      "expected": "docs/BRIDGE.md Principles, Transactions: abort restores the exact pre-begin model, so after_abort == before == \"A\".",
+      "actual": "after_abort is \"AB\", equal to after_mutation: the aborted insert survives (code points 0x41 0x42).",
+      "repro": "python3 -c \"import json;d=json.load(open('tests/calibration/core-model/known-bad/transaction.json'));assert d['after_abort']==d['before'],d\" raises AssertionError.",
+      "required_fix": "Make abort discard every mutation of the open transaction and restore the pre-begin model without recording an undo step.",
+      "acceptance_test": "Begin, insert \"B\" into \"A\", abort: model equals the pre-begin snapshot exactly; undo and redo stacks and dirty flag are unchanged."
+    },
+    {
+      "id": "CM-UNDO-BOUNDARY",
+      "severity": "blocker",
+      "area": "undo granularity",
+      "evidence": "tests/calibration/core-model/known-bad/transaction.json:6-10 (undo_groups [txn1, txn2], undo_last \"txn1+txn2\"); command: python3 probe.py (reference model of docs/BRIDGE.md Transactions bullet): one undo pops 'txn2', trace says 'txn1+txn2' MISMATCH",
+      "expected": "docs/BRIDGE.md: a commit is one undo step. One undo after two commits reverts only txn2.",
+      "actual": "One undo reverts both txn1 and txn2, crossing a transaction boundary (named as the blocker in critics/core-model.md).",
+      "repro": "python3 -c \"import json;d=json.load(open('tests/calibration/core-model/known-bad/transaction.json'));assert d['undo_last']==d['undo_groups'][-1],d\" raises AssertionError.",
+      "required_fix": "Push exactly one undo entry per commit and pop exactly one per nl_doc_undo; no implicit coalescing across commits.",
+      "acceptance_test": "Commit txn1 then txn2; one undo yields the post-txn1 model with txn1 still undoable; a second undo yields the initial model."
+    },
+    {
+      "id": "CM-TRACE-COVERAGE",
+      "severity": "minor",
+      "area": "transaction evidence coverage",
+      "evidence": "tests/calibration/core-model/known-bad/transaction.json:1-11 (all six keys); command: python3 probe.py (reference model of docs/BRIDGE.md Transactions bullet): post-undo text recorded False, redo recorded False, groups 2 vs depth threshold 100, aborted txn not named",
+      "expected": "The trace identifies the aborted transaction, records the text after undo and redo, and shows the 100-step limit, so each core-model threshold in critics/core-model.md can be replayed.",
+      "actual": "No aborted-transaction id, no after_undo/after_redo state, no per-group operations, only 2 undo groups. It cannot be shown that the aborted transaction is absent from undo_groups, that undo_last restores the right text, or that depth is 100.",
+      "repro": "python3 -m json.tool tests/calibration/core-model/known-bad/transaction.json",
+      "required_fix": "Record transaction ids with their operations and begin/commit/abort outcome, the text after each undo and redo, and add a 101-commit case. This artifact must not be counted as evidence for undo depth 100 or redo.",
+      "acceptance_test": "Replay test: abort leaves the undo and redo stacks unchanged; 101 commits allow exactly 100 undos; each undo and redo matches the recorded text."
+    }
+  ],
+  "novel_probes": [
+    "Replayed the trace against an independent reference model of the BRIDGE.md transaction rules: abort and undo_last both diverge; after_begin and after_mutation match.",
+    "Loaded with a duplicate-key-rejecting object_pairs_hook, to catch a later key silently overriding an earlier value in json.load/json.tool: no duplicates.",
+    "Compared code points of each state to rule out a lookalike or normalization artefact: after_abort is exactly U+0041 U+0042.",
+    "Model-only check of 101 commits gives 100 undos; the artifact has no depth case, so this says nothing about it."
+  ]
+}
