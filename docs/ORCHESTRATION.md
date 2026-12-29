@@ -27,15 +27,26 @@ requirements live in `docs/SPEC.md`.
 | Target | Emits | Status | Built here? |
 |---|---|---|---|
 | macos-arm64 | exe, cdylib, staticlib | CI-tested, floor macOS 15.0 | yes (staticlib, linked + ran) |
-| macos-x64 | exe, cdylib (no staticlib) | cross-compile only, no CI | pending |
+| macos-x64 | exe, cdylib (no staticlib) | cross-compile only, no CI | yes (Mach-O x86_64 dylib; not run — no Intel Mac) |
 | ios-arm64 / ios-sim-arm64 | staticlib only | cross-compile, floor iOS 17.4 | ios-sim-arm64: yes |
 | android-arm64 | exe, cdylib (no staticlib) | cross-compile, NDK API 28+ | yes (ELF aarch64 .so) |
-| windows-x64 | exe, cdylib | experimental | needs `lld-link` (installing) |
-| windows-arm64 | exe, cdylib | experimental, ABI checks only | needs `lld-link` |
-| linux-x64 / linux-arm64 | exe, cdylib, staticlib | CI / QEMU-smoked | needs `llvm-ar` (installing) |
+| windows-x64 | exe, cdylib | experimental | **fails**: lld-link can't find `ucrt.lib`/`vcruntime.lib` (MSVC CRT). Fix needs `xwin` (accepts Microsoft SDK license — user decision) or a Windows runner |
+| windows-arm64 | exe, cdylib | experimental, ABI checks only | **fails**: same CRT issue |
+| linux-x64 / linux-arm64 | exe, cdylib, staticlib | CI / QEMU-smoked | linux-x64 staticlib: yes (`BLOOD_CPU=generic`, `BLOOD_LLVM_BIN=/opt/homebrew/opt/llvm/bin`). cdylib needs a glibc sysroot (not present) |
 
 **Not supported by Blood at all:** Android armeabi-v7a / x86 / x86_64, iOS-simulator x86_64,
 32-bit Windows, macOS < 15, iOS < 17.4, Android < API 28. See `docs/decisions/DR-0001`.
+
+## Build env for Blood
+
+```sh
+export PATH="$HOME/.local/blood:/opt/homebrew/opt/lld/bin:/opt/homebrew/opt/llvm/bin:$PATH"
+export BLOOD_LLVM_BIN=/opt/homebrew/opt/llvm/bin
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # iOS targets
+export ANDROID_NDK_HOME=$HOME/Library/Android/sdk/ndk/29.0.13846066 # android-arm64
+```
+
+Homebrew: gtk4 4.24.2, libadwaita 1.10.0, gradle 9.9.4, llvm, lld installed.
 
 ## Host facts
 

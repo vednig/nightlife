@@ -1,0 +1,13 @@
+{
+  "tokens": {
+    "accent": "#0078d4",
+    "focus_width_px": 1
+  },
+  "assets": [
+    {
+      "name": "mark.svg",
+      "grid_px": 18,
+      "provenance": null
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "tokens": {
+    "accent": "#4f46e5",
+    "focus_width_px": 2
+  },
+  "assets": [
+    {
+      "name": "document.svg",
+      "grid_px": 24,
+      "provenance": "design/icons/PROVENANCE.md#document.svg"
+    }
+  ]
+}

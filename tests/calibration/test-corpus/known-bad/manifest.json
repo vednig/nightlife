@@ -1,0 +1,6 @@
+{
+  "manifest_version": null,
+  "golden_roundtrip": false,
+  "silent_loss_accepted": true,
+  "p0_pagination_identical_percent": 96
+}

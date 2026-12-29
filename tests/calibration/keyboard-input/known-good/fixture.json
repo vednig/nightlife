@@ -1,0 +1,16 @@
+{
+  "commands": [
+    {
+      "key": "Ctrl+B",
+      "action": "bold"
+    },
+    {
+      "key": "Ctrl+S",
+      "action": "save"
+    },
+    {
+      "key": "F12",
+      "action": "save_as"
+    }
+  ]
+}

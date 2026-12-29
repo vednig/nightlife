@@ -1,0 +1,5 @@
+{
+  "extension": ".doc",
+  "action": "explicitly unsupported with fidelity report",
+  "macros": "preserve or reject with dialog; never execute"
+}

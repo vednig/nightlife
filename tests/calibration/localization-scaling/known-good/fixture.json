@@ -1,0 +1,19 @@
+{
+  "launch_locales": [
+    "en",
+    "de",
+    "fr",
+    "es",
+    "pt-BR",
+    "it",
+    "nl",
+    "pl",
+    "ru",
+    "ja",
+    "zh-CN",
+    "ar"
+  ],
+  "text_scale": 200,
+  "zoom": 400,
+  "g1_bidi_limitation_documented": true
+}

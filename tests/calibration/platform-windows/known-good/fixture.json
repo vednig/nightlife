@@ -1,0 +1,4 @@
+{
+  "xaml": "<Button Content=\"Open\" AutomationProperties.Name=\"Open document\" Background=\"{ThemeResource ButtonBackground}\" />",
+  "theme": "system"
+}

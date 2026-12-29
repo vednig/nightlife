@@ -1,0 +1,11 @@
+{
+  "before": "A",
+  "after_begin": "A",
+  "after_mutation": "AB",
+  "after_abort": "AB",
+  "undo_groups": [
+    "txn1",
+    "txn2"
+  ],
+  "undo_last": "txn1+txn2"
+}

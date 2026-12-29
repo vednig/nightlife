@@ -1,0 +1,17 @@
+{
+  "critic_verdicts": [
+    {
+      "critic": "bridge-abi",
+      "findings": [
+        {
+          "severity": "blocker"
+        }
+      ]
+    },
+    {
+      "critic": "format-fidelity",
+      "findings": []
+    }
+  ],
+  "aggregate": "FAIL"
+}

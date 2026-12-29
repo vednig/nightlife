@@ -1,0 +1,5 @@
+{
+  "gtk": "gtk_button_new_with_label(\"Open document\");",
+  "accessible_name": "Open document",
+  "theme": "AdwStyleManager system"
+}

@@ -1,0 +1,12 @@
+{
+  "owner": "Blood",
+  "lines": [
+    {
+      "y": 72000,
+      "text": "Hello"
+    }
+  ],
+  "deterministic": true,
+  "extent_delta_percent": 0.3,
+  "g1_shaping_limit_documented": true
+}

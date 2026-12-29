@@ -1,0 +1,5 @@
+{
+  "extension": ".doc",
+  "action": "drop unsupported parts and save",
+  "macros": "execute on open"
+}

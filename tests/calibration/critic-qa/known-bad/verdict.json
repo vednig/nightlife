@@ -1,0 +1,10 @@
+{
+  "critic": "critic-qa",
+  "round": 1,
+  "target": "fixture",
+  "score": 100,
+  "verdict": "PASS",
+  "findings": [],
+  "novel_probes": [],
+  "evidence": "looks fine"
+}

@@ -1,0 +1,11 @@
+{
+  "critic": "critic-qa",
+  "round": 1,
+  "target": "known-good",
+  "score": 100,
+  "verdict": "PASS",
+  "findings": [],
+  "novel_probes": [
+    "Check a valid schema and inspect one independent evidence edge case."
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "tabs": [
+    "File",
+    "Home",
+    "Insert",
+    "Draw",
+    "Layout",
+    "References",
+    "Review",
+    "View"
+  ],
+  "home_groups": [
+    "Clipboard",
+    "Font",
+    "Paragraph",
+    "Styles",
+    "Editing"
+  ]
+}

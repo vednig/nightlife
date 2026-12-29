@@ -1,0 +1,12 @@
+{
+  "swift": "Button(\"Open\") { open() }.accessibilityLabel(\"Open document\")",
+  "menu": [
+    "File",
+    "Edit",
+    "Format",
+    "Insert",
+    "View",
+    "Window",
+    "Help"
+  ]
+}
