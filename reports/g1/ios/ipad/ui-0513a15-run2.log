@@ -1,0 +1,5 @@
+	 Executed 2 tests, with 0 failures (0 unexpected) in 39.565 (39.566) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 39.565 (39.567) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 39.565 (39.568) seconds
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testPinchChangesThePageSizeOnly]' passed (14.699 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testSelectionInALongDocumentSurvivesScrolling]' passed (24.866 seconds).

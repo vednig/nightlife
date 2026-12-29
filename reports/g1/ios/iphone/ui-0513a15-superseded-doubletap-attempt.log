@@ -1,0 +1,8 @@
+	 Executed 3 tests, with 2 failures (0 unexpected) in 54.318 (54.320) seconds
+	 Executed 3 tests, with 2 failures (0 unexpected) in 54.318 (54.321) seconds
+	 Executed 3 tests, with 2 failures (0 unexpected) in 54.318 (54.322) seconds
+UITests/iOS/MobileEditFlowTests.swift:169: error: -[NightWordMobileUITests.MobileEditFlowTests testDoubleTapOnTheEndOfAWord] : XCTAssertEqual failed: ("Night skymoon evenings") is not equal to ("Night moon evenings")
+UITests/iOS/MobileEditFlowTests.swift:169: error: -[NightWordMobileUITests.MobileEditFlowTests testDoubleTapSelectsTheWord] : XCTAssertEqual failed: ("Night skymoon evenings") is not equal to ("Night moon evenings")
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testDoubleTapOnTheEndOfAWord]' failed (14.978 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testDoubleTapSelectsTheWord]' failed (14.799 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testPinchChangesThePageSizeOnly]' passed (24.540 seconds).

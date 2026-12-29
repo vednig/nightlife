@@ -1,7 +1,7 @@
 #!/bin/bash
 # test-ios.sh SIMULATOR_UDID Debug|Debug-FAKE OUTPUT_DIR [Class/test ...]
 # Runs the iOS UI tests on a booted simulator from an existing build-for-testing. Fixtures go in the
-# app's Documents folder; screenshots attached by the tests are written to OUTPUT_DIR.
+# app's Documents folder; NL_ITERATIONS repeats each test; screenshots attached by the tests are written to OUTPUT_DIR.
 set -u
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -17,7 +17,7 @@ only=(); for test in "$@"; do only+=("-only-testing:NightWordMobileUITests/$test
 result="build/ios-$config-$$.xcresult"; rm -rf "$result"
 xcodebuild test-without-building -project NightWord.xcodeproj -scheme NightWordMobile -configuration "$config" \
     -destination "platform=iOS Simulator,id=$device" -derivedDataPath build/xcode -resultBundlePath "$result" \
-    -parallel-testing-enabled NO ${only[@]+"${only[@]}"} > "build/ui-$config.log" 2>&1
+    -parallel-testing-enabled NO ${NL_ITERATIONS:+-test-iterations "$NL_ITERATIONS"} ${only[@]+"${only[@]}"} > "build/ui-$config.log" 2>&1
 status=$?
 shots=$(mktemp -d "$PWD/build/shots.XXXX")
 xcrun xcresulttool export attachments --path "$result" --output-path "$shots" > /dev/null

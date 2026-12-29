@@ -180,7 +180,8 @@ final class MobileEditFlowTests: XCTestCase {
         sleep(1)
         spot.tap()
         let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Select All'")).firstMatch
-        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        if !all.waitForExistence(timeout: 5) { attach("no-select-all") }
+        XCTAssertTrue(all.exists)
         all.tap()
         for _ in 0..<3 { app.swipeUp(velocity: .fast) }
         sleep(2)
@@ -199,9 +200,9 @@ final class MobileEditFlowTests: XCTestCase {
         sleep(1)
         page.swipeDown() // back to the text
         attach("19-zoomed-in")
-        let ratio = canvas.frame.height / before.height
-        XCTAssertGreaterThan(ratio, 1.3)
-        XCTAssertEqual(canvas.frame.width / before.width, ratio, accuracy: ratio * 0.2, "one factor both ways: lines did not re-break")
+        XCTAssertGreaterThan(canvas.frame.height / before.height, 1.3)
+        let gutter: CGFloat = app.frame.width < 500 ? 8 : 24
+        XCTAssertEqual((canvas.frame.width - 2 * gutter) / (canvas.frame.height - 2 * gutter), 612 / 792, accuracy: 0.01, "still a Letter page: lines did not re-break")
         page.pinch(withScale: 0.1, velocity: -4)
         sleep(1)
         XCTAssertLessThanOrEqual(canvas.frame.width, app.frame.width + 1, "at the smallest the whole page fits")

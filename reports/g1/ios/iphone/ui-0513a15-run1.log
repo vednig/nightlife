@@ -1,0 +1,17 @@
+	 Executed 12 tests, with 1 test skipped and 2 failures (0 unexpected) in 243.145 (243.155) seconds
+	 Executed 12 tests, with 1 test skipped and 2 failures (0 unexpected) in 243.145 (243.156) seconds
+	 Executed 12 tests, with 1 test skipped and 2 failures (0 unexpected) in 243.145 (243.157) seconds
+UITests/iOS/MobileEditFlowTests.swift:169: error: -[NightWordMobileUITests.MobileEditFlowTests testDoubleTapOnTheEndOfAWord] : XCTAssertEqual failed: ("Night sky moonevenings") is not equal to ("Night moon evenings")
+UITests/iOS/MobileEditFlowTests.swift:204: error: -[NightWordMobileUITests.MobileEditFlowTests testPinchChangesThePageSizeOnly] : XCTAssertLessThanOrEqual failed: ("898.8022078439521") is greater than ("394.0") - at the smallest the whole page fits
+NOTE suggestions: ["no bar"]
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testBannerAndDetails]' passed (28.832 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testCorruptFile]' passed (16.389 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testDoubleTapOnTheEndOfAWord]' failed (12.010 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testDoubleTapSelectsTheWord]' passed (10.819 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testOpenEditSaveReopen]' passed (29.753 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testPinchChangesThePageSizeOnly]' failed (19.515 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testSaveAsWritesANewFile]' passed (24.990 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testSelectionInALongDocumentSurvivesScrolling]' passed (33.374 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testTypeBoldUndoRedo]' passed (11.783 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testUnsavedChangesPrompt]' passed (13.515 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testUnsavedTextSurvivesTermination]' passed (15.464 seconds).
