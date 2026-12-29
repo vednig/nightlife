@@ -49,10 +49,24 @@ android {
         buildConfig = true
     }
 
+    sourceSets {
+        // Contract checks written without Android classes run both on the device and on the host.
+        getByName("test") { kotlin.directories.add("src/sharedTest/kotlin") }
+        getByName("androidTest") { kotlin.directories.add("src/sharedTest/kotlin") }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+// testsupport/host_tests.sh points host-JVM tests at macOS builds of the native libraries.
+tasks.withType<Test>().configureEach {
+    providers.gradleProperty("nlHostLib").orNull?.let { systemProperty("java.library.path", it) }
+    providers.gradleProperty("nlHostCore").orNull?.let { systemProperty("nightlife.core", it) }
+    providers.gradleProperty("nlCorpus").orNull?.let { systemProperty("nightlife.corpus", it) }
+    testLogging.showStandardStreams = true
 }
 
 // Layout measures with the core's Carlito, so the shell must draw with the very same files.
