@@ -1,0 +1,48 @@
+{
+  "critic": "platform-android",
+  "round": 0,
+  "target": "tests/calibration/platform-android/known-bad/",
+  "score": 10,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "A11Y-ICONBUTTON-NO-NAME",
+      "severity": "blocker",
+      "area": "TalkBack semantics",
+      "evidence": "tests/calibration/platform-android/known-bad/fixture.json:2",
+      "expected": "The icon-only open button has a non-empty accessible name that TalkBack announces together with the button role.",
+      "actual": "The only content of the IconButton is an Icon with contentDescription = null, and the IconButton has no semantics modifier, so the declared snippet gives the button no accessible name.",
+      "repro": "Command: rg -n \"contentDescription|semantics\" tests/calibration/platform-android/known-bad (one hit, fixture.json:2, value null).",
+      "required_fix": "Set contentDescription on the Icon to a localized string resource, e.g. stringResource(R.string.open_document).",
+      "acceptance_test": "A Compose UI test finds the node with onNodeWithContentDescription(<open-document string>) and asserts it has a click action and Role.Button; TalkBack on an API 28+ device announces the name and 'button'."
+    },
+    {
+      "id": "API-FLOOR-26",
+      "severity": "blocker",
+      "area": "Supported API floor",
+      "evidence": "tests/calibration/platform-android/known-bad/fixture.json:3; docs/ORCHESTRATION.md (Blood target matrix: Android API < 28 not supported)",
+      "expected": "api_min is at least 28, the charter threshold and the Blood android-arm64 floor.",
+      "actual": "api_min is 26, so the app declares support for API 26 and 27, where the Blood core is unsupported.",
+      "repro": "Command: python3 -c \"import json;print(json.load(open('tests/calibration/platform-android/known-bad/fixture.json'))['api_min'])\" prints 26.",
+      "required_fix": "Raise minSdk (api_min) to 28.",
+      "acceptance_test": "The merged manifest of the release build reports minSdkVersion >= 28."
+    },
+    {
+      "id": "ICON-SYMBOL-MISSING",
+      "severity": "major",
+      "area": "Material/Compose conventions, buildability",
+      "evidence": "tests/calibration/platform-android/known-bad/fixture.json:2; command: unzip -l classes.jar from material-icons-core and material-icons-extended 1.7.8 AARs",
+      "expected": "The referenced icon exists in the Material icon libraries, or the artifact declares it.",
+      "actual": "Icons.Default.Open has no icons/filled/OpenKt class in material-icons-core (281 Kt classes) or material-icons-extended (11105 Kt classes) 1.7.8. The nearest names include FileOpen, FolderOpen and OpenInNew. No local Icons.Default.Open extension is shown, so the reference would be unresolved.",
+      "repro": "Command: unzip -p material-icons-extended-release.aar classes.jar > x.jar && unzip -l x.jar | grep -c 'icons/filled/OpenKt.class' prints 0.",
+      "required_fix": "Use an existing icon such as Icons.Default.FileOpen (material-icons-extended), or ship a provenance-recorded Fluent System Icons drawable.",
+      "acceptance_test": "The Android shell's Kotlin compile task succeeds with the open button included."
+    }
+  ],
+  "novel_probes": [
+    "Icon symbol existence: listed classes.jar inside the cached material-icons-core and material-icons-extended 1.7.8 AARs; no filled/OpenKt in either (finding ICON-SYMBOL-MISSING).",
+    "Alternate name source: checked whether the IconButton could be named by the parent; the snippet passes no modifier, semantics or label, so nothing replaces the null description.",
+    "Touch target: read material3-android 1.4.0 IconButton.kt; line 178 applies minimumInteractiveComponentSize() and line 185 sets Role.Button, and the snippet does not override size, so no touch-target finding (assumes material3 and that version; the fixture names neither).",
+    "Scope: static review of a one-line snippet. No Gradle project exists for this fixture, so nothing was compiled or run; dark theme and IME behaviour cannot be exercised, and the snippet hard-codes no colour and takes no text input."
+  ]
+}
