@@ -1,0 +1,83 @@
+{
+  "critic": "format-fidelity",
+  "round": 1,
+  "target": "t3/docx-core-bridge-slice@c24b8ab",
+  "score": 74,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "FF-001",
+      "severity": "major",
+      "area": "XML namespace round-trip",
+      "evidence": "core/codecs/docx/read.blood:352-359; command: C harness del:0:2:1 and ins:0:5:\\n on w:p xmlns:z=\"urn:z\" with w:r z:attr=\"1\" -> ET.fromstring ParseError: unbound prefix",
+      "expected": "Splitting or joining a paragraph that declares an XML namespace prefix on <w:p> preserves valid namespace bindings on every emitted <w:r> element, or rejects invalid XML on save.",
+      "actual": "with_ns() injects paragraph namespace declarations into Text.props (<w:rPr>) but leaves Text.attrs (<w:r> attributes) unchanged. Joining such a paragraph into a preceding paragraph or splitting it with '\\n' emits <w:r z:attr=\"1\"> inside a <w:p> that lacks xmlns:z=\"urn:z\". nl_doc_save_docx returns NL_OK (because Tree.parse is not namespace-aware), producing namespace-malformed XML rejected by xml.etree.ElementTree ('unbound prefix').",
+      "repro": "Open a DOCX with <w:p xmlns:z=\"urn:z\"><w:r z:attr=\"1\"><w:t>hello world</w:t></w:r></w:p>, call nl_txn_insert_text(ctx, txn, 0, 5, \"\\n\", 1), commit, save via nl_doc_save_docx (returns NL_OK), and parse word/document.xml with Python xml.etree.ElementTree.fromstring().",
+      "required_fix": "Carry or inject needed xmlns declarations from <w:p> into Text.attrs (or onto the serialized <w:r> start tag in write_paragraph) whenever a run moves to another paragraph or split half.",
+      "acceptance_test": "Round-trip C/Python test splits and joins paragraphs carrying xmlns:z=\"urn:z\" and <w:r z:attr=\"1\">, asserts nl_doc_save_docx returns NL_OK, xml.etree.ElementTree.fromstring succeeds on word/document.xml, and reopening preserves text and attributes."
+    },
+    {
+      "id": "FF-002",
+      "severity": "major",
+      "area": "default-namespace round-trip",
+      "evidence": "core/codecs/docx/names.blood:60-62; core/codecs/docx/read.blood:57,95-107; command: C harness fmt:0:0:4:1:0 on default-namespace DOCX without attribute prefix, reopen returned paragraphs=[\"\"], unsupported=[w:p]",
+      "expected": "Unbolding, un-italicizing, or clearing underline in a default-namespace DOCX (<document xmlns=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">) saves a file whose edited paragraph remains modelled and editable when reopened.",
+      "actual": "Names.val_attr() emits <b xmlns:nlw=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" nlw:val=\"0\"/> because n.attr is empty. On reopen, rebinds() checks (a.0 == own) != (a.1 == n.uri) with own=\"xmlns\"; seeing xmlns:nlw bound to n.uri, it treats the paragraph as rebinding WordprocessingML and turns the entire edited <p> into an uneditable, unrendered .Opaque block (paragraph_count=1 synthetic empty paragraph, paragraph_text=\"\").",
+      "repro": "Open <document xmlns=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><body><p><r><rPr><b/></rPr><t>BoldText</t></r></p></body></document>, call nl_txn_set_format(0, 0, 4, 1, 0), commit, save, and reopen with nl_doc_open_docx; nl_doc_paragraph_text(0) returns \"\" and nl_doc_fidelity_report lists w:p preserved-verbatim.",
+      "required_fix": "Allow rebinds() (or Names) to recognise additional prefixes bound to the same WordprocessingML URI, or declare the attribute prefix on the root element / rewrite n.attr consistently instead of emitting a per-element xmlns:nlw binding that rebinds() rejects.",
+      "acceptance_test": "Open a default-namespace DOCX with no attribute prefix, toggle bold/italic/underline off via nl_txn_set_format, save, reopen, and verify nl_doc_paragraph_text returns the full text and nl_txn_set_format(0, 0, 4, 1, 1) succeeds with NL_OK."
+    },
+    {
+      "id": "FF-003",
+      "severity": "major",
+      "area": "XML attribute preservation",
+      "evidence": "core/codecs/docx/read.blood:362-381; command: C harness del:0:2:1 on z:a=\"1>2\" and ins:0:0:X on <w:rPr\\txmlns:z=\"urn:z\"> returned save1_status=4 (NL_E_FORMAT Fault.BadAttribute)",
+      "expected": "Editing or joining a paragraph with xmlns:z on <w:p> and an element containing '>' inside a quoted attribute value or tab/newline whitespace before xmlns:z produces well-formed XML and saves with NL_OK.",
+      "actual": "inject() scans for '>' with std.bytes.find_byte(b, at, b.len(), '>') without skipping quoted attribute values, and searches for literal \" xmlns:z=\" (space prefix only). When '>' appears inside an earlier attribute or '\\t'/'\\n' precedes xmlns:z, inject() fails to detect the existing xmlns:z attribute and inserts a duplicate xmlns:z=\"urn:z\", causing Tree.parse() in Docx.save() to fail with NL_E_FORMAT (Fault.BadAttribute).",
+      "repro": "Open a DOCX with <w:p xmlns:z=\"urn:z\"><w:r><w:rPr\\txmlns:z=\"urn:z\"><w:color w:val=\"112233\"/></w:rPr><w:t>styled</w:t></w:r></w:p>, insert 'X' at (0, 0), commit, and call nl_doc_save_docx; it fails with status 4 (NL_E_FORMAT).",
+      "required_fix": "Parse attributes cleanly in inject() (e.g. reuse Tree.attributes(i) or quote-aware tag boundary + whitespace-agnostic attribute name matching) before inserting missing xmlns declarations.",
+      "acceptance_test": "Test paragraphs with xmlns:z on <w:p> and children containing z:a=\"1>2\" before xmlns:z and \\txmlns:z=\"urn:z\"; edit and join, verify nl_doc_save_docx returns NL_OK and xml.etree.ElementTree.fromstring succeeds."
+    },
+    {
+      "id": "FF-004",
+      "severity": "minor",
+      "area": "ZIP integrity verification",
+      "evidence": "core/codecs/docx/file.blood:141-182; bridge/BUILD_RESULTS.md:161; command: C harness open/save on corrupt word/footnotes.xml payload returned open_status=0 save1_status=0, saved zipfile testzip() failed Error -3",
+      "expected": "Opening a DOCX whose secondary part (such as word/footnotes.xml, word/header1.xml, or word/vbaProject.bin) has corrupted deflate data or a CRC mismatch returns NL_E_FORMAT instead of accepting and re-emitting the corrupt archive.",
+      "actual": "note_parts() only inflates parts matching .styles+xml and .settings+xml. A DOCX with a bit-flip inside word/footnotes.xml's compressed stream opens with NL_OK and content_loss:false, and nl_doc_save_docx writes the corrupt raw_compressed payload verbatim into the saved DOCX.",
+      "repro": "Flip one byte in the compressed payload of word/footnotes.xml in a valid DOCX, open with nl_doc_open_docx (returns NL_OK), save with nl_doc_save_docx, and run zipfile.ZipFile.testzip() on the saved file.",
+      "required_fix": "Verify CRCs / inflate integrity of all archive entries during Docx.open() (while retaining raw_compressed for untouched entries on save).",
+      "acceptance_test": "Flipping a byte in the compressed payload of any DOCX part (main, footnotes, header, media, vbaProject.bin) returns NL_E_FORMAT from nl_doc_open_docx."
+    },
+    {
+      "id": "FF-005",
+      "severity": "minor",
+      "area": "fidelity reporting / container edits",
+      "evidence": "core/codecs/docx/file.blood:107-109,215-238; core/model/paragraph.blood:167-215,243-253; command: C harness ins:0:13:\\n on inline w:sdt (a2_sdt_split) and del:0:5:1 across w:pStyle (n7_join_pstyle)",
+      "expected": "Fidelity report reflects edit-time structural changes accurately, and splitting inline containers does not silently duplicate unique identifiers.",
+      "actual": "d.facts is computed only at Docx.open() and never refreshed after edits (except lost_sections and broken digital signatures): joining a normal paragraph with a Heading1 paragraph drops the second paragraph's w:pStyle without updating report counts, and splitting an inline w:sdt or w:ins across paragraphs duplicates the <w:sdtPr><w:id .../> / <w:ins w:id=...> attributes while edits inside w:ins silently inherit the original reviewer attribution.",
+      "repro": "Split an inline <w:sdt><w:sdtPr><w:id w:val=\"10\"/></w:sdtPr><w:sdtContent><w:r><w:t>inline sdt text</w:t></w:r></w:sdtContent></w:sdt> with '\\n' and inspect the two emitted <w:sdtPr><w:id w:val=\"10\"/></w:sdtPr> elements.",
+      "required_fix": "Document or warn in the fidelity report when edits modify inside tracked insertions or split containers with IDs, and recompute/adjust construct facts on save or report.",
+      "acceptance_test": "Recomputing or inspecting fidelity report after edits reflects dropped/modified constructs accurately and flags edits inside w:ins/w:sdt if identifiers or attribution are affected."
+    },
+    {
+      "id": "FF-006",
+      "severity": "minor",
+      "area": "multi-platform verification",
+      "evidence": "bridge/BUILD_RESULTS.md:8-18,61-73; docs/ORCHESTRATION.md:25-36; command: macOS host build only (core staticlib linked with C harness on macos-arm64)",
+      "expected": "G1 DOCX open -> edit -> save vertical slice verified on all five target platforms (macOS, Windows, Linux, Android, iOS) per critics/format-fidelity.md.",
+      "actual": "CANNOT_RUN on Windows, Linux, iOS, and Android in this macOS review environment (no Windows/MSVC CRT, no Linux glibc sysroot/host, and no iOS/Android device/emulator run executed here). Only macOS arm64 staticlib was compiled and executed in this review.",
+      "repro": "See bridge/BUILD_RESULTS.md and docs/decisions/DR-0002-verification-limits-g1.md.",
+      "required_fix": "Execute the C contract and DOCX round-trip/adversarial suite on Windows, Linux, iOS, and Android targets once toolchains/runners are provisioned.",
+      "acceptance_test": "All 5 targets pass the C harness round-trip and adversarial DOCX test suite with byte-identical output."
+    }
+  ],
+  "novel_probes": [
+    "Corpus unedited & edit suite (custom C harness linked against libcore.a): all 12 readable corpus DOCX/DOCM files (01..12) saved unedited with 0 byte diffs across all 50 ZIP parts, 0 canonical XML diffs, 100% save determinism (save1==save2 and reopen+save==save1), and exact golden text match; all 5 negative corpus files (90..94) returned expected NL_E_FORMAT (4) / NL_E_UNSUPPORTED (5). Edits before/after/across tables (03), inside/around hyperlinks and complex/simple fields (05), inside tracked insertions and around deletions (06), across section breaks (11 + synthetic two-sectPr DOCX flagging content_loss:true and restoring content_loss:false on undo), and bolding across a footnote reference (04) preserved every table, footnote, hyperlink, field, image, and vbaProject.bin (unedited & edited, never executed).",
+    "Synthetic adversarial DOCX suite (python zipfile + C harness + ElementTree): verified preservation, editability, determinism, and reopen parity across unknown namespaces, block and inline mc:AlternateContent, block and inline w:sdt (with sdtEndPr), w:smartTag (with smartTagPr), nested tables (w:tbl count=2), w:customXml parts and elements, w:altChunk (with html part), UTF-8 BOM in document.xml/[Content_Types].xml/_rels/.rels/styles.xml, w:t xml:space=\"preserve\" leading/trailing spaces, w:rPr with w:rStyle + w:b w:val=\"0\", CRLF in w:t, escaping of &/</]]> (both source and inserted), Strict OOXML, uppercase WORD/DOCUMENT.XML, DTD rejection (NL_E_FORMAT), XLSX rejection (NL_E_UNSUPPORTED), UTF-16 rejection (NL_E_UNSUPPORTED), and encrypted ZIP entry rejection (NL_E_UNSUPPORTED).",
+    "Novel probe — namespace-unaware inject() & with_ns() interaction: discovered FF-001 (with_ns omits Text.attrs, emitting unbound prefix on <w:r> after join/split while nl_doc_save_docx returns NL_OK) and FF-003 (inject() stops at '>' inside quoted attributes and misses \\t before xmlns:*, causing duplicate attribute NL_E_FORMAT on save).",
+    "Novel probe — default-namespace unbold self-incompatibility: discovered FF-002 where Names.val_attr emits xmlns:nlw on <b/>/<bCs/> when clearing bold/italic/underline in a default-namespace DOCX, causing rebinds() on reopen to classify the entire edited paragraph as opaque.",
+    "Novel probe — secondary part CRC bypass: flipping a compressed byte inside word/footnotes.xml opened with NL_OK / content_loss:false and wrote an archive failing zipfile.ZipFile.testzip() (FF-004).",
+    "Baseline checks in scratch clone at c24b8ab: python3 tests/corpus/build_corpus.py --check ('corpus up to date') and blood test (36 passed, 0 failed) both passed."
+  ]
+}

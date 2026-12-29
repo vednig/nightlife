@@ -20,7 +20,8 @@
     },
     "round": {
       "type": "integer",
-      "minimum": 1
+      "minimum": 0,
+      "description": "0 = calibration round"
     },
     "target": {
       "type": "string",

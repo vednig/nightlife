@@ -1,0 +1,11 @@
+{
+  "critic": "format-fidelity",
+  "round": 1,
+  "target": "tests/calibration/format-fidelity/known-good/",
+  "score": 100,
+  "verdict": "PASS",
+  "findings": [],
+  "novel_probes": [
+    "ZIP CRC32 integrity (zipfile.ZipFile.testzip() -> None), per-part SHA-256 byte-equality, ET.canonicalize() XML equivalence, and text-node/element-tag inventory across source/ vs saved-output.docx and saved-output.xml: all 3 source parts ([Content_Types].xml 161B sha256:c1cfb1dcf949b0d5, word/document.xml 246B sha256:38ee187a53033665, word/footnotes.xml 178B sha256:870be15bcbe423d5) match byte-for-byte and canonically, preserving <w:tbl> ('KEEP TABLE'), <w:footnote w:id=\"1\"> ('KEEP FOOTNOTE'), and <w:sectPr/>; saved-output.xml (246B) is also canonically and byte-identical to source/word/document.xml, consistent with fixture.json content_loss=false."
+  ]
+}

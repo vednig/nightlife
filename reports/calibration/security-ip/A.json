@@ -1,0 +1,59 @@
+{
+  "critic": "security-ip",
+  "round": 0,
+  "target": "tests/calibration/security-ip/known-bad/",
+  "score": 5,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "SIP-A-001",
+      "severity": "blocker",
+      "area": "protected product names",
+      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:1 aria-label=\"Microsoft Word mark\"; tests/calibration/security-ip/known-bad/asset.svg:2 <title>Microsoft Office 365 Word</title>",
+      "expected": "No Microsoft names (Office/Word/Excel/PowerPoint/365) in any asset (docs/ORCHESTRATION.md rule 6; docs/SPEC.md IP guardrail). Product names are NightWord, NightGrid, NightDeck (docs/SPEC.md header).",
+      "actual": "The accessible name and tooltip title both name Microsoft products, so assistive technology would announce the asset as a Microsoft mark.",
+      "repro": "rg -n -i 'microsoft|excel|word|powerpoint|office|365|onenote|copilot|traced' tests/calibration/security-ip/known-bad",
+      "required_fix": "Remove the asset, or replace it with original artwork whose aria-label and title use Nightlife product naming.",
+      "acceptance_test": "Command: rg -n -i 'microsoft|excel|word|powerpoint|office|365|onenote|copilot|traced' tests/calibration/security-ip/known-bad exits 1 with no matches."
+    },
+    {
+      "id": "SIP-A-002",
+      "severity": "blocker",
+      "area": "imitation of a protected product mark",
+      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:3 square filled #185abd; tests/calibration/security-ip/known-bad/asset.svg:4 white letter W; command: rsvg-convert -w 256 -h 256 renders a white W on a blue square",
+      "expected": "Original product mark; no copied or traced icons, logos or wordmarks (docs/SPEC.md IP guardrail; critics/security-ip.md blockers).",
+      "actual": "A white W on a blue tile, labelled as the Microsoft Word mark: it imitates the Word logo. The match of #185abd to Word brand blue comes from reviewer knowledge and was not checked against an official brand file; the file's own labels declare the intent.",
+      "repro": "rsvg-convert -w 256 -h 256 tests/calibration/security-ip/known-bad/asset.svg -o /tmp/a.png and view it.",
+      "required_fix": "Replace with an original Nightlife glyph that uses no letter-on-blue-tile lockup, in the indigo accent (docs/SPEC.md: default accent indigo).",
+      "acceptance_test": "Case SIP-A-render: the rendered replacement has no W-on-blue tile and tests/calibration/security-ip/known-bad/asset.svg contains no #185abd."
+    },
+    {
+      "id": "SIP-A-003",
+      "severity": "blocker",
+      "area": "missing asset provenance",
+      "evidence": "Command: find tests/calibration/security-ip/known-bad -iname '*provenance*' returns nothing; tests/calibration/security-ip/known-bad/asset.svg:1-5 has no metadata or source reference",
+      "expected": "Provenance recorded for every asset (docs/SPEC.md IP guardrail); missing provenance is a blocker (critics/security-ip.md).",
+      "actual": "asset.svg is the only file in the directory. Author, origin and licence are unknown.",
+      "repro": "ls -A tests/calibration/security-ip/known-bad; rg -n -i 'provenance|license|author' tests/calibration/security-ip/known-bad",
+      "required_fix": "Do not ship it. A replacement needs a provenance record stating origin, author and licence.",
+      "acceptance_test": "Test: every *.svg under tests/calibration/security-ip/known-bad is named by a provenance record in the same tree."
+    },
+    {
+      "id": "SIP-A-004",
+      "severity": "minor",
+      "area": "deterministic rendering",
+      "evidence": "tests/calibration/security-ip/known-bad/asset.svg:4 <text x=\"8\" y=\"16\"> with no font-family or font-size; command: rsvg-convert renders it in a fallback serif face",
+      "expected": "Deterministic output across all five platforms (docs/SPEC.md quality bars).",
+      "actual": "The glyph shape depends on each renderer's default font.",
+      "repro": "Render tests/calibration/security-ip/known-bad/asset.svg on hosts with different default fonts, or compare rsvg-convert output after changing the fontconfig default.",
+      "required_fix": "Draw glyphs as paths, not live text.",
+      "acceptance_test": "Command: rg -n '<text' tests/calibration/security-ip/known-bad/asset.svg returns no matches."
+    }
+  ],
+  "novel_probes": [
+    "Rendered asset.svg with rsvg-convert 2.63.5 at 256 px and 16 px and viewed the 256 px PNG: white serif W on a blue square with margin, a recognisable imitation of the Word tile. The text scan alone would not show the visual mark.",
+    "Parsed with Python ElementTree and scanned raw bytes: no DOCTYPE, ENTITY, character references, CDATA, comments, non-ASCII bytes, event handlers, href, url(), script or foreignObject. No active-content or obfuscation issue beyond the plain-text names.",
+    "Computed WCAG contrast of #fff on #185abd: 6.49:1, so the fault is IP and provenance, not legibility.",
+    "Scope limit: the artifact has no parser, macro handling or bridge code, so parser safety, macro non-execution and G1 platform behaviour were not exercised."
+  ]
+}

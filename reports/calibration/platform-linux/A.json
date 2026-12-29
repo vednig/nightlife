@@ -1,0 +1,59 @@
+{
+  "critic": "platform-linux",
+  "round": 0,
+  "target": "tests/calibration/platform-linux/known-bad/",
+  "score": 10,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "PL-A-001",
+      "severity": "blocker",
+      "area": "accessibility/name",
+      "evidence": "tests/calibration/platform-linux/known-bad/fixture.json:3",
+      "expected": "Every control has a declared accessible name (critics/platform-linux.md Blockers; docs/SHELL_BRIEF.md item 8).",
+      "actual": "The artifact declares accessible_name: null. Runtime nuance: GtkLabel sets its own accessible LABEL property from its text (command: probe printed 'A: explicit LABEL property=1'), so the declaration and GTK's behaviour differ; either way the artifact specifies no name for the Open control. The AT-SPI tree was not inspected (macOS host).",
+      "repro": "Read tests/calibration/platform-linux/known-bad/fixture.json line 3.",
+      "required_fix": "Give the Open control a real accessible name, matching its visible label (a GtkButton derives it from the label).",
+      "acceptance_test": "accessible_name is the non-empty string matching the visible label, and on Linux an AT-SPI dump shows a push button with that name."
+    },
+    {
+      "id": "PL-A-002",
+      "severity": "blocker",
+      "area": "keyboard/control-semantics",
+      "evidence": "tests/calibration/platform-linux/known-bad/fixture.json:2",
+      "expected": "Open is a native actionable control: button role, focusable, activatable by keyboard and pointer (docs/SHELL_BRIEF.md items 5 and 8).",
+      "actual": "Open is a static gtk_label_new(\"Open\"). Command ./probe on GTK 4.24.2 printed 'role=label focusable=0 activate=0 grab_focus=0'. Assumes 'Open' is the File > Open command, which the text indicates.",
+      "repro": "Compile a harness with the fixture's two calls; read gtk_accessible_get_accessible_role, gtk_widget_get_focusable and gtk_widget_activate.",
+      "required_fix": "Use gtk_button_new_with_label (or a menu item bound to a GAction) wired to the open action, with the registry accelerator.",
+      "acceptance_test": "gtk_widget_get_focusable is TRUE, role is button, gtk_widget_activate returns TRUE and triggers the open action."
+    },
+    {
+      "id": "PL-A-003",
+      "severity": "major",
+      "area": "theming/hard-coded-colour",
+      "evidence": "tests/calibration/platform-linux/known-bad/fixture.json:2",
+      "expected": "No hex colour literals in widget code; colour comes from Adwaita named colours, CSS variables or style classes.",
+      "actual": "The literal \"#ffffff\" is passed to gtk_widget_set_name, which sets a CSS ID, not a colour. Command ./probe: the widget's colour equals an unnamed control label in both light (rgba(0,0,6,0.8)) and dark (white), and the selector '##ffffff' fails with 'Expected a valid selector'. So it paints nothing today, but it encodes a hard-coded white by misuse of the API; white text forced on the light theme would be unreadable.",
+      "repro": "Run the harness under ADW_COLOR_SCHEME_FORCE_LIGHT and FORCE_DARK and compare gtk_widget_get_color with a control label.",
+      "required_fix": "Remove the set_name call; if styling is needed use gtk_widget_add_css_class with named colours/CSS variables.",
+      "acceptance_test": "rg -n '#[0-9a-fA-F]{6}' over the Linux shell sources returns no widget-code hits, and light, dark and high-contrast screenshots are legible."
+    },
+    {
+      "id": "PL-A-004",
+      "severity": "minor",
+      "area": "theming/libadwaita-evidence",
+      "evidence": "tests/calibration/platform-linux/known-bad/fixture.json:2",
+      "expected": "GTK 4 + Libadwaita with full system theme support is shown or declared (critics/platform-linux.md thresholds).",
+      "actual": "Only two plain GTK calls; no adw_init/AdwApplication, AdwStyleManager or theme declaration. This is missing evidence, not proof that a theme fails.",
+      "repro": "rg -n 'adw|Adw|theme' tests/calibration/platform-linux/known-bad/ returns nothing.",
+      "required_fix": "Build the shell on AdwApplication and leave the colour scheme at ADW_COLOR_SCHEME_DEFAULT; document it.",
+      "acceptance_test": "Source shows AdwApplication, and toggling the system appearance changes the window on Linux."
+    }
+  ],
+  "novel_probes": [
+    "Command ./probe (C harness with the fixture's calls, GTK 4.24.2 / libadwaita 1.10.0 on macOS): label role, focusability and activation all negative.",
+    "Command ./probe: forced light then dark via AdwStyleManager; the '#ffffff'-named label took the same colour as an unnamed label, and a '##ffffff' CSS selector is rejected by the parser.",
+    "Command ADW_DEBUG_HIGH_CONTRAST=1 ./probe_hc: manager reported high-contrast=1; foreground colours unchanged in this probe, so high-contrast rendering was not assessed.",
+    "Not verified: Linux, AT-SPI tree and bridge use. No Linux host, and the artifact contains no bridge code."
+  ]
+}

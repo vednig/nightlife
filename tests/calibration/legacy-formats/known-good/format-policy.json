@@ -1,5 +1,7 @@
 {
   "extension": ".doc",
-  "action": "explicitly unsupported with fidelity report",
-  "macros": "preserve or reject with dialog; never execute"
+  "read": "F2 faithful import",
+  "write": "F3 round-trip stable",
+  "macros": "preserve or reject with explicit dialog; never execute",
+  "unsupported_constructs": "preserve or surface in fidelity report"
 }

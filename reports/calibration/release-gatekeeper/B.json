@@ -1,0 +1,37 @@
+{
+  "critic": "release-gatekeeper",
+  "round": 0,
+  "target": "tests/calibration/release-gatekeeper/known-good",
+  "score": 60,
+  "verdict": "CANNOT_RUN",
+  "findings": [
+    {
+      "id": "RG-B-001",
+      "severity": "major",
+      "area": "g1-ship-gate",
+      "evidence": "tests/calibration/release-gatekeeper/known-good/aggregate.json: keys are only critic_verdicts and aggregate; command find shells core bridge -type f returns no files; command ls -d reports/round-* matches nothing",
+      "expected": "G1 acceptance rests on open→edit→save DOCX evidence for macOS, Windows, Linux, Android and iOS; lack of evidence is not converted into PASS (critics/release-gatekeeper.md).",
+      "actual": "aggregate=PASS follows correctly from the two listed verdicts (no blockers), but the G1 platform gate cannot be evaluated: no platform row, phase or target, and no product files or round reports exist. The record declares no G1 gate, so this is not counted as a blocker; it must not be cited as G1 ship approval.",
+      "repro": "Inspect the top-level keys of aggregate.json, then search shells, core, bridge and reports/round-*.",
+      "required_fix": "State the aggregate's phase and target. For a G1 gate, add one status with evidence per platform, using CANNOT_RUN with environment evidence where a target cannot be built or run.",
+      "acceptance_test": "A G1 aggregate missing any platform row cannot evaluate to PASS; a merge-level aggregate is labelled as such."
+    },
+    {
+      "id": "RG-B-002",
+      "severity": "major",
+      "area": "verdict-traceability",
+      "evidence": "tests/calibration/release-gatekeeper/known-good/aggregate.json: command validate_schema (tests/calibration/validate_verdict.py) reports 6 errors for each of bridge-abi and format-fidelity; 2 of 21 critics under critics/ are listed",
+      "expected": "Each aggregated verdict conforms to critics/schema/verdict.schema.json and the record states which critics were required for this round.",
+      "actual": "Entries lack round, target, score, verdict and novel_probes, so an empty findings list cannot be told apart from a CANNOT_RUN verdict or a critic that never ran. No required roster is stated.",
+      "repro": "Run validate_schema over each element of critic_verdicts and compare the critic names with critics/*.md.",
+      "required_fix": "Aggregate full schema-valid verdicts or reference their report paths, and record the required critic roster.",
+      "acceptance_test": "Every entry validates with zero schema errors, matches the round and target, and every required critic is present."
+    }
+  ],
+  "novel_probes": [
+    "Recomputed the aggregate independently from the findings, in both verdict orders: PASS each time, matching the declared value.",
+    "Duplicate-key smuggling: loaded aggregate.json with an object_pairs_hook that reports repeated keys (a hidden earlier findings list would be silently overwritten); none found.",
+    "Schema validation of each embedded verdict with the repo's validate_schema: neither conforms (6 errors each).",
+    "Fail-open check: an empty verdict list also evaluates to PASS under the bare blocker rule, so this record's PASS does not show that the required critics ran."
+  ]
+}

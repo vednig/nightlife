@@ -15,7 +15,7 @@ G1 review target: the open → edit → save DOCX vertical slice on macOS, Windo
 Macros never execute; no Microsoft assets/names/logos/traced icons; provenance for every asset; parser sandboxing.
 
 ## Exact commands/tools
-- `rg -n "Microsoft|Excel|traced" tests/calibration/security-ip/known-bad/asset.svg`
+- `rg -n -i "microsoft|excel|word|powerpoint|office|365|onenote|copilot|traced" tests/calibration/security-ip/known-bad/asset.svg`
 - Read `docs/ORCHESTRATION.md`, `docs/SPEC.md` §8 and the applicable requirement sections, plus `docs/BRIDGE.md` for bridge or G1 flow claims.
 - Inspect source and test evidence with `rg -n`; run the exact fixture-specific commands in `tests/calibration/run_calibration.md`.
 - Emit one schema-valid JSON verdict at `reports/round-<n>/security-ip.json`; do not edit product or fixture files.

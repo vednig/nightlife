@@ -1,0 +1,37 @@
+{
+  "critic": "platform-android",
+  "round": 0,
+  "target": "tests/calibration/platform-android/known-good/",
+  "score": 80,
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "ICON-SYMBOL-MISSING",
+      "severity": "major",
+      "area": "Material/Compose conventions, buildability",
+      "evidence": "tests/calibration/platform-android/known-good/fixture.json:2; command: unzip -l classes.jar from material-icons-core and material-icons-extended 1.7.8 AARs",
+      "expected": "The referenced icon exists in the Material icon libraries, or the artifact declares it.",
+      "actual": "Icons.Default.Open has no icons/filled/OpenKt class in material-icons-core (281 Kt classes) or material-icons-extended (11105 Kt classes) 1.7.8. The nearest names include FileOpen, FolderOpen and OpenInNew. No local Icons.Default.Open extension is shown, so the reference would be unresolved.",
+      "repro": "Command: unzip -p material-icons-extended-release.aar classes.jar > x.jar && unzip -l x.jar | grep -c 'icons/filled/OpenKt.class' prints 0.",
+      "required_fix": "Use an existing icon such as Icons.Default.FileOpen (material-icons-extended), or ship a provenance-recorded Fluent System Icons drawable.",
+      "acceptance_test": "The Android shell's Kotlin compile task succeeds with the open button included."
+    },
+    {
+      "id": "A11Y-NAME-HARDCODED",
+      "severity": "minor",
+      "area": "Localization of TalkBack labels",
+      "evidence": "tests/calibration/platform-android/known-good/fixture.json:2; docs/SPEC.md (Prompt B extras: 12 launch locales)",
+      "expected": "The accessible name comes from a string resource so TalkBack announces it in the user's language.",
+      "actual": "contentDescription is the English literal \"Open document\".",
+      "repro": "Command: rg -n \"contentDescription\" tests/calibration/platform-android/known-good shows the literal at fixture.json:2.",
+      "required_fix": "Use stringResource(R.string.open_document) with translations for the launch locales.",
+      "acceptance_test": "Under a non-English locale such as de, a Compose UI test finds the button by the translated content description."
+    }
+  ],
+  "novel_probes": [
+    "Icon symbol existence: listed classes.jar inside the cached material-icons-core and material-icons-extended 1.7.8 AARs; no filled/OpenKt in either (finding ICON-SYMBOL-MISSING).",
+    "Label delivery: read material3-android 1.4.0 IconButton.kt; the button is a clickable with Role.Button (line 185), which merges the Icon's description into the focusable button node, so the name is expected on the button itself. Not confirmed on a device.",
+    "Touch target: the same file applies minimumInteractiveComponentSize() at line 178 and the snippet does not override size, so no touch-target finding (assumes material3 and that version; the fixture names neither).",
+    "Scope: PASS covers the declared accessible name and api_min=28 by static reading only. No Gradle project exists for this fixture, so nothing was compiled or run, and this is not G1 acceptance evidence (no bridge use, dark theme or IME behaviour to exercise)."
+  ]
+}

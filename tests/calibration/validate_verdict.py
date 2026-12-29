@@ -17,7 +17,7 @@ def validate_schema(v):
     if missing: errors.append("missing required fields: " + ", ".join(sorted(missing)))
     if not isinstance(v, dict): return ["verdict must be an object"]
     if not isinstance(v.get("critic"), str) or not v["critic"]: errors.append("critic must be non-empty string")
-    if type(v.get("round")) is not int or v["round"] < 1: errors.append("round must be integer >= 1")
+    if type(v.get("round")) is not int or v["round"] < 0: errors.append("round must be integer >= 0 (0 = calibration)")
     if not isinstance(v.get("target"), str) or not v["target"]: errors.append("target must be non-empty string")
     if type(v.get("score")) is not int or not 0 <= v["score"] <= 100: errors.append("score must be integer 0..100")
     if v.get("verdict") not in {"PASS", "FAIL", "CANNOT_RUN"}: errors.append("verdict must be PASS, FAIL, or CANNOT_RUN")
@@ -43,10 +43,14 @@ def validate_expected(v, expected):
     if not isinstance(expected, dict): return ["expected.json must be an object"]
     target = v.get("target", "")
     if "known-bad" in target:
+        # DR-0004: critics are blind to seeded_defect_id, so an exact-id match is impossible.
+        # Mechanical gate: >=1 finding at the required severity. The orchestrator then confirms
+        # by hand that one of those findings describes the seed (recorded in reports/calibration/SUMMARY.md).
         seed = expected.get("seeded_defect_id")
-        matches = [f for f in v.get("findings", []) if isinstance(f, dict) and f.get("id") == seed]
-        if not matches: errors.append(f"known-bad fixture missed seeded defect {seed!r}")
-        elif not any(f.get("severity") == expected.get("required_severity") for f in matches): errors.append("seeded defect severity does not match expected severity")
+        req = expected.get("required_severity")
+        matches = [f for f in v.get("findings", []) if isinstance(f, dict) and (f.get("id") == seed or f.get("severity") == req)]
+        if not matches: errors.append(f"known-bad fixture: no finding at required severity {req!r}")
+        if v.get("verdict") == "PASS": errors.append("known-bad fixture must not receive PASS")
     elif "known-good" in target:
         if expected.get("known_good_must_have_zero_blockers") and any(f.get("severity") == "blocker" for f in v.get("findings", []) if isinstance(f, dict)):
             errors.append("known-good fixture produced a blocker")

@@ -1,0 +1,35 @@
+{
+  "critic": "contrast-visibility",
+  "round": 0,
+  "target": "tests/calibration/contrast-visibility/known-bad/",
+  "score": 15,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "CV-A-001",
+      "severity": "blocker",
+      "area": "focus-ring-width",
+      "evidence": "tests/calibration/contrast-visibility/known-bad/tokens.json:4 sets focus_width_px to 1. Command: python3 tests/calibration/contrast-visibility/check_contrast.py tests/calibration/contrast-visibility/known-bad/tokens.json prints 'contrast=4.48:1 focus_width=1px ... result=FAIL' and exits 1.",
+      "expected": "Focus ring at least 2 px (docs/SPEC.md quality bars; critics/contrast-visibility.md blockers).",
+      "actual": "Focus ring is 1 px. Its contrast, #777777 on #ffffff, is 4.48:1 by independent calculation and meets the 3:1 floor, so width is the failing threshold.",
+      "repro": "Open tests/calibration/contrast-visibility/known-bad/tokens.json and read focus_width_px, or run the checker command in evidence.",
+      "required_fix": "Set focus_width_px to 2 or more in every theme and state.",
+      "acceptance_test": "check_contrast.py on tests/calibration/contrast-visibility/known-bad/tokens.json exits 0 and every sample reports focus_width of at least 2px and contrast of at least 3:1."
+    },
+    {
+      "id": "CV-A-002",
+      "severity": "major",
+      "area": "theme-state-coverage",
+      "evidence": "tests/calibration/contrast-visibility/known-bad/tokens.json:1-5 holds one background, focus and width with no theme or state key and no theme_states array.",
+      "expected": "Samples for every theme and state: light, dark, high-contrast and 3 common Linux themes (docs/SPEC.md sections 'Quality bars' and 5).",
+      "actual": "One unlabeled white-background sample. Dark, high-contrast and Linux themes and the focused state cannot be verified.",
+      "repro": "cat tests/calibration/contrast-visibility/known-bad/tokens.json",
+      "required_fix": "Provide a labeled theme_states entry for each of the six themes, including the focused state.",
+      "acceptance_test": "A test on tests/calibration/contrast-visibility/known-bad/tokens.json asserts that all six themes are present with a focused sample each and that every sample meets 2 px and 3:1."
+    }
+  ],
+  "novel_probes": [
+    "Widened the ring to 2 px in a scratchpad copy and reran check_contrast.py: result PASS, exit 0 at 4.48:1. This isolates width as the only threshold the supplied sample violates.",
+    "Reused #777777 on surfaces that are not part of the submission (assumed values): #fafafa 4.29, #f6f5f4 4.11, #ebebeb 3.76, #242424 3.47, #171717 4.00, #000000 4.69. All are at least 3:1, so no contrast failure was inferred for untested themes; this does not replace real theme tokens."
+  ]
+}

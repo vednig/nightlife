@@ -1,0 +1,80 @@
+{
+  "critic": "bridge-abi",
+  "round": 0,
+  "target": "tests/calibration/bridge-abi/known-good/",
+  "score": 55,
+  "verdict": "CANNOT_RUN",
+  "findings": [
+    {
+      "id": "BRIDGE-HEADER-NOT-SELF-CONTAINED",
+      "severity": "major",
+      "area": "header compilability",
+      "evidence": "tests/calibration/bridge-abi/known-good/nightlife.h:1-3 use uint64_t/int32_t with no #include <stdint.h>. Command: clang -x c -std=c11 -fsyntax-only tests/calibration/bridge-abi/known-good/nightlife.h -> 7 errors, unknown type name 'uint64_t'",
+      "expected": "The normative header compiles on its own as C and C++.",
+      "actual": "Fails standalone in C11 and C++17 and on all five probed target triples (arm64 macOS, arm64 iOS, aarch64 Android, x86_64 Linux, x86_64 Windows MSVC). All five pass with -include stdint.h.",
+      "repro": "clang -x c -std=c11 -fsyntax-only tests/calibration/bridge-abi/known-good/nightlife.h",
+      "required_fix": "Add #include <stdint.h> (and <stddef.h> once size_t functions are declared).",
+      "acceptance_test": "Standalone -fsyntax-only -Werror passes as C11 and C++17 on all five triples."
+    },
+    {
+      "id": "BRIDGE-NO-EXTERN-C",
+      "severity": "major",
+      "area": "symbol linkage",
+      "evidence": "tests/calibration/bridge-abi/known-good/nightlife.h:2-3 have no extern \"C\" guard. Command: clang++ consumer of tests/calibration/bridge-abi/known-good/nightlife.h linked with a C impl -> Undefined symbols, 'declaration possibly missing extern \"C\"'",
+      "expected": "C and C++ consumers both link to the unmangled nl_* symbols.",
+      "actual": "C consumer links and runs (rc=0). C++ consumer wants __Z12nl_doc_closeyy and __Z12nl_txn_abortyy and fails to link.",
+      "repro": "Compile the stub impl as C and the consumer as C++ (both with stdint.h), then link.",
+      "required_fix": "Wrap the declarations in #ifdef __cplusplus / extern \"C\" { ... }.",
+      "acceptance_test": "The C++ consumer link test succeeds."
+    },
+    {
+      "id": "BRIDGE-PARTIAL-SURFACE",
+      "severity": "major",
+      "area": "contract coverage",
+      "evidence": "tests/calibration/bridge-abi/known-good/nightlife.h:2-3; tests/calibration/bridge-abi/known-good/fixture.json:2-5 scopes the artifact to these two. Command: prototype comm against docs/BRIDGE.md -> 2 match exactly, 23 missing",
+      "expected": "The G1 header declares all 25 v1.0 functions, including nl_ctx_new/free, nl_buf_free, nl_txn_begin/commit and nl_abi_version.",
+      "actual": "Only nl_doc_close and nl_txn_abort are declared. Rated major, not blocker, only because fixture.json declares a two-function scope. Submitted as the whole G1 header, the missing free functions would be a blocker.",
+      "repro": "rg -n 'nl_' tests/calibration/bridge-abi/known-good/nightlife.h",
+      "required_fix": "Declare the rest of the v1.0 surface, or state that the header is a fragment.",
+      "acceptance_test": "bridge/tests/header_diff.sh reports an empty diff."
+    },
+    {
+      "id": "BRIDGE-NO-CONTRACT-TESTS",
+      "severity": "major",
+      "area": "five-target contract tests",
+      "evidence": "tests/calibration/bridge-abi/known-good/fixture.json lists names only. Command: find bridge -type f -> 0 files (no bridge/tests, no bridge/include)",
+      "expected": "A contract test per function on all five targets.",
+      "actual": "No implementation or test exists, so runtime status, stale-handle, double-free, abort-restores-model and trap behaviour are all unverified on every target. The syntax-only triple checks are not contract tests.",
+      "repro": "ls -a tests/calibration/bridge-abi/known-good; find bridge -type f",
+      "required_fix": "Add the implementation and per-function contract tests for the five targets.",
+      "acceptance_test": "Passing logs for both functions on each target."
+    },
+    {
+      "id": "BRIDGE-STATUS-CONSTANTS-ABSENT",
+      "severity": "minor",
+      "area": "trap / status handling",
+      "evidence": "Command: rg -n 'NL_OK|NL_E_|blood_last_trap' tests/calibration/bridge-abi/known-good/nightlife.h -> no matches",
+      "expected": "Consumers get the status codes from the header and are told to check blood_last_trap_code(), since a trap returns 0 == NL_OK (docs/BRIDGE.md).",
+      "actual": "Both functions return int32_t status, but the header has no codes and no trap note. The contract exists only in BRIDGE.md.",
+      "repro": "rg -n 'NL_|trap' tests/calibration/bridge-abi/known-good/nightlife.h",
+      "required_fix": "Add the status enum or #defines and a trap-checking comment.",
+      "acceptance_test": "A consumer compiles using NL_OK and NL_E_INVALID_HANDLE from the header alone."
+    },
+    {
+      "id": "BRIDGE-EXTRA-TYPEDEF",
+      "severity": "nit",
+      "area": "header drift",
+      "evidence": "tests/calibration/bridge-abi/known-good/nightlife.h:1 (typedef uint64_t nl_doc;) is unused: lines 2-3 take uint64_t",
+      "expected": "Declarations match the contract, with no unused additions (docs/BRIDGE.md: header diff empty except comments and the blood_* block).",
+      "actual": "nl_doc is not in the contract and nothing uses it. It would likely show up in the header diff.",
+      "repro": "rg -n 'nl_doc\\b' tests/calibration/bridge-abi/known-good/nightlife.h",
+      "required_fix": "Remove it, or adopt typed handles in BRIDGE.md and use them.",
+      "acceptance_test": "header_diff.sh is empty."
+    }
+  ],
+  "novel_probes": [
+    "Linked a C++ consumer against a C implementation of the two prototypes: link fails on mangled names; the same source as C links and runs with rc=0.",
+    "Syntax-checked the header on five target triples with -ffreestanding: all fail standalone, all pass with -include stdint.h.",
+    "Diffed declared prototypes mechanically against docs/BRIDGE.md: 2 exact matches, 0 signature drift, 23 missing."
+  ]
+}

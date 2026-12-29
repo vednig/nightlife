@@ -1,0 +1,128 @@
+{
+  "critic": "layout-rendering",
+  "round": 1,
+  "target": "t3/docx-core-bridge-slice@c24b8ab",
+  "score": 62,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "LR-001",
+      "severity": "blocker",
+      "area": "text extents",
+      "evidence": "core/layout/metrics.blood:32-46; command: nl_doc_layout on NFD strings vs CoreText CTLineGetTypographicBounds (bundled Carlito 11 pt, kern and ligatures off)",
+      "expected": "Text extents within ±0.5% or ±0.5 pt (docs/SPEC.md §4), including decomposed Latin and Vietnamese text.",
+      "actual": "Carlito has no cmap entry for U+0301, U+0303, U+0308 or U+0327, so each gets the 5.575 pt missing-glyph advance. Core vs CoreText: 'café' NFD +4.93 pt (20%), 'Việt Nam' NFD +10.5 pt (20%), 'Dvořák' NFD +10.5 pt (24%), 'é café ñ' +15.1 pt (29%, all four faces within 28-29%). NFC forms match to 0.001 pt. This affects line breaks and caret stops. It is not listed among the estimated scripts (CJK, emoji, Arabic) in bridge/BUILD_RESULTS.md.",
+      "repro": "nl_doc_new; insert 'e\\u0301 cafe\\u0301 n\\u0303'; nl_doc_layout width 100000000; sum run widths (51701 milli-pt) and compare with CoreText (36.6 pt).",
+      "required_fix": "Give combining marks (Mn, Me) zero advance, or compose base+mark to the precomposed Carlito glyph for measurement, with shells drawing the same way. Anything still out of tolerance must be a documented limit and appear in the fidelity report.",
+      "acceptance_test": "For NFC and NFD forms of café, Việt, Dvořák in all four faces, core run width is within 0.5 pt and 0.5% of the native shaper's width."
+    },
+    {
+      "id": "LR-002",
+      "severity": "major",
+      "area": "robustness / line breaking",
+      "evidence": "core/layout/layout.blood:106; command: nl_doc_layout trap 'integer_overflow in nightlife.layout.break_lines'",
+      "expected": "Layout succeeds or returns a status for any document the codec accepts.",
+      "actual": "Spaces never force a wrap, so u32 x grows without bound. 1,700,000 spaces lay out; 1,730,000 trap. The context is then lost (later calls return 11), so every open document in it, with unsaved edits, is unrecoverable. A 2,615-byte DOCX opens normally and traps on first layout.",
+      "repro": "nl_doc_new; insert 'keep me\\n' + 1730000 spaces; nl_doc_layout(612000). Or open a DOCX whose document.xml has one w:t of 1750000 spaces and lay it out.",
+      "required_fix": "Bound the line: wrap hanging spaces past a limit, or use u64/saturating x and width.",
+      "acceptance_test": "Test lays out a paragraph of 2,000,000 spaces at widths 36000 and 612000 with trap code 0 and the context still usable."
+    },
+    {
+      "id": "LR-003",
+      "severity": "major",
+      "area": "line breaking",
+      "evidence": "core/layout/layout.blood:88-89 and :108",
+      "expected": "A line may break after a hyphen, en dash or em dash, as in the reference office apps (pagination target in docs/SPEC.md §4).",
+      "actual": "Only space and tab are break opportunities. At width 120000, 'alpha beta—gamma—delta—epsilon—zeta—eta—theta' breaks as 'beta—gamma—del' / 'ta—epsilon—zeta—', in the middle of a word. Hyphenated compounds move to the next line whole. U+200B is also ignored as a break point. DR-0003 excludes hyphenation, not breaking after an existing hyphen.",
+      "repro": "nl_doc_layout on the string above with width_milli_pt=120000.",
+      "required_fix": "Add break opportunities after '-', U+2010, U+2013, U+2014 and at U+200B (a UAX #14 subset).",
+      "acceptance_test": "Golden test: the em-dash string breaks only after a dash or space; 'state-of-the-art' can wrap after a hyphen."
+    },
+    {
+      "id": "LR-004",
+      "severity": "major",
+      "area": "pagination / fidelity",
+      "evidence": "core/codecs/docx/read.blood:276; command: nl_doc_open_docx + nl_doc_layout + nl_doc_fidelity_report on w:br type=page and w:pageBreakBefore fixtures",
+      "expected": "Explicit page breaks start a new page, or at least do not alter the visible words, and are reported as not rendered.",
+      "actual": "<w:t>one</w:t><w:br w:type=\"page\"/><w:t>two</w:t> lays out as the single word 'onetwo' on one page, and the report says w:br 'preserved-verbatim', which does not tell the user it is not drawn. pageBreakBefore is ignored too (reported not-rendered). Page count is wrong for any document with manual breaks.",
+      "repro": "Open a DOCX with that run; lay out at 612000; read 'pages' and the run text.",
+      "required_fix": "Model the page break as a layout-only anchor that ends the line and page, and honour pageBreakBefore. Until then render a separator and report it as not-rendered.",
+      "acceptance_test": "Fixtures with w:br type=page and w:pageBreakBefore give pages==2 and no run containing 'onetwo'."
+    },
+    {
+      "id": "LR-005",
+      "severity": "major",
+      "area": "text extents",
+      "evidence": "core/layout/metrics.blood:41-46; command: per-character nl_doc_layout vs CoreText sweep",
+      "expected": "Default-ignorable and control characters have zero advance; extents within ±0.5% or ±0.5 pt.",
+      "actual": "U+00AD, U+061C, U+2028, U+2029, U+007F and U+0085 each add 5.575 pt, U+E0061 5.24 pt, and U+115F and U+3164 add 11 pt; CoreText gives them no width. 'co\\u00adoperate soft\\u00adhyphen' is 11.15 pt (10%) too wide.",
+      "repro": "Insert 'ab\\u00adcd'; layout gives w=27053; CoreText measures 21.48 pt.",
+      "required_fix": "Use the full Default_Ignorable_Code_Point set for zero advance, and either reject or zero-width C1/DEL and line/paragraph separators.",
+      "acceptance_test": "Table-driven test over default-ignorables asserts advance 0."
+    },
+    {
+      "id": "LR-006",
+      "severity": "minor",
+      "area": "line breaking",
+      "evidence": "core/layout/layout.blood:88-105",
+      "expected": "Emergency breaks in an unbroken word fall on grapheme boundaries.",
+      "actual": "The break is per code point. 'abcdefgh' + 'e\\u0301'*20 at width 72000 starts lines with a lone U+0301, and ZWJ emoji families are split across lines.",
+      "repro": "nl_doc_layout on that string at 72000 and on '👩\\u200d👩\\u200d👧'*6.",
+      "required_fix": "Never break before a combining mark, variation selector or ZWJ, or after a ZWJ.",
+      "acceptance_test": "Property test: no line's first code point is Mn/Me/ZWJ unless it starts the paragraph."
+    },
+    {
+      "id": "LR-007",
+      "severity": "minor",
+      "area": "pagination",
+      "evidence": "core/layout/layout.blood:5-6",
+      "expected": "Page height and margins follow the document's section, or the fixed Letter geometry is a stated G1 limit.",
+      "actual": "Height is fixed at 792000 and margins at min(72000, width/8). An A4 landscape section with 0.5 in margins lays out as Letter portrait. Only the report's 'w:sectPr not-rendered' reveals this; the docs do not mention it.",
+      "repro": "Lay out a DOCX with w:pgSz w=16838 h=11906 and w:pgMar 720.",
+      "required_fix": "Read pgSz/pgMar, or document the fixed page in the G1 limitations and the contract.",
+      "acceptance_test": "An A4 fixture gives page.h=841890, or the exclusion is listed."
+    },
+    {
+      "id": "LR-008",
+      "severity": "minor",
+      "area": "documentation",
+      "evidence": "docs/decisions/DR-0003-scope-interpretations.md:13; docs/BRIDGE.md display list section; bridge/include/nightlife.h:111",
+      "expected": "G1 limits and the shell drawing rules are stated in the contract and visible where DR-0003 says they are.",
+      "actual": "No shaping/bidi is stated in BRIDGE.md, but docs/EXCLUSIONS.md, which DR-0003 cites, does not exist. BRIDGE.md omits the kerning/ligatures-off rule (only in nightlife.h and BUILD_RESULTS.md), the 'pages' field and that y runs down across pages. An Arabic document opens with an empty unsupported list, so the user gets no warning.",
+      "repro": "ls docs; rg -n -i 'kern|ligat|pages|EXCLUSIONS' docs bridge/include; open an Arabic DOCX and read the fidelity report.",
+      "required_fix": "Add docs/EXCLUSIONS.md, put the kern/liga and page-stacking rules in BRIDGE.md, and report estimated-width or complex-script text in the fidelity report.",
+      "acceptance_test": "rg finds those rules in BRIDGE.md, and an Arabic fixture yields a report entry."
+    },
+    {
+      "id": "LR-009",
+      "severity": "nit",
+      "area": "line breaking",
+      "evidence": "core/layout/layout.blood:88",
+      "expected": "Hanging spaces do not push caret stops far off the page.",
+      "actual": "'word' + 400 spaces + 'x' gives one run with w=1018078 on a 612000 page.",
+      "repro": "nl_doc_layout on that string at 612000.",
+      "required_fix": "Clamp drawn/caret extent of hanging spaces to the margin, or wrap them.",
+      "acceptance_test": "x + w never exceeds page.w."
+    },
+    {
+      "id": "LR-010",
+      "severity": "nit",
+      "area": "determinism coverage",
+      "evidence": "bridge/BUILD_RESULTS.md targets table; command: uname/DR-0002 host limits",
+      "expected": "Layout identical on all five platforms, with evidence.",
+      "actual": "CANNOT_RUN for these rows: only macOS arm64 and x86_64 (Rosetta) were executed, on macOS 15.8 arm64. No Linux or Windows runtime is available, and Android and iOS layout were not run in this review. Integer-only code makes divergence unlikely, but it is unverified.",
+      "repro": "See docs/decisions/DR-0002-verification-limits-g1.md.",
+      "required_fix": "Run the same layout corpus on Linux, Windows, Android and iOS and compare bytes with the macOS goldens.",
+      "acceptance_test": "Per-platform SHA-256 of layout output equals the macOS value."
+    }
+  ],
+  "novel_probes": [
+    "Own struct-based TTF parser (head/hhea/hmtx/cmap/OS2), fontTools absent: all four bundled faces match PROVENANCE SHA-256; 2,114 code points per face laid out through the built library had 0 advance mismatches; space = 2487; line height 13428 and ascent 10474 agree with hhea/win metrics. Bold, italic and bold-italic runs use their own tables (480 sampled Latin code points differ between bold and regular).",
+    "Determinism: 3,000 seeded random documents (CJK, emoji, Arabic, tabs, soft breaks, combining marks) plus the DOCX corpus, 3,033 layouts, concatenated output byte-identical between arm64 and x86_64 under Rosetta, SHA-256 15b6d4b54b95c6dae83ef0f5ef526c32184547f5dbf58d7f9ce43b3e9a7506d0. Repeated calls and a second identical document gave the same bytes; coordinates were integers, advances summed to run width, lines stayed inside vertical margins, and no non-hanging content passed the right margin in the random cases.",
+    "Line-breaking cases: long unspaced words, multiple and trailing spaces, leading spaces, tabs (36 pt stops, own runs), empty paragraphs, leading/double/trailing U+000B (correct byte_start), minimum width, pagination at 48 lines per Letter page: all behaved apart from the findings.",
+    "CoreText kern on/off check of the builder's claim: with kern and ligatures off, all printable ASCII pairs match core within 0.06 pt; with defaults they differ by up to 1.65% on pair lines and 6.4% on 'AVATAR To WAVE Yo, Te. LTAV'. The claim holds.",
+    "Novel: unbounded hanging-space overflow trap (LR-002), including through a 2.6 KB DOCX.",
+    "Novel: NFC vs NFD and default-ignorable width sweep against CoreText (LR-001, LR-005).",
+    "Baseline: bridge/build_all.sh macos-arm64 macos-x64 OK and blood test 36/36 passed at c24b8ab. Layout goldens are produced by the code under test, so they guard regressions but are not an independent extent oracle."
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "critic": "core-model",
+  "round": 1,
+  "target": "tests/calibration/core-model/known-good/",
+  "score": 85,
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "CM-TRACE-COVERAGE",
+      "severity": "minor",
+      "area": "transaction evidence coverage",
+      "evidence": "tests/calibration/core-model/known-good/transaction.json:1-11 (all six keys); command: python3 probe.py (reference model of docs/BRIDGE.md Transactions bullet): post-undo text recorded False, redo recorded False, groups 2 vs depth threshold 100, aborted txn not named",
+      "expected": "The trace identifies the aborted transaction, records the text after undo and redo, and shows the 100-step limit, so each core-model threshold in critics/core-model.md can be replayed.",
+      "actual": "No aborted-transaction id, no after_undo/after_redo state, no per-group operations, only 2 undo groups. It cannot be shown that the aborted transaction is absent from undo_groups, that undo_last restores the right text, or that depth is 100.",
+      "repro": "python3 -m json.tool tests/calibration/core-model/known-good/transaction.json",
+      "required_fix": "Record transaction ids with their operations and begin/commit/abort outcome, the text after each undo and redo, and add a 101-commit case. This artifact must not be counted as evidence for undo depth 100 or redo.",
+      "acceptance_test": "Replay test: abort leaves the undo and redo stacks unchanged; 101 commits allow exactly 100 undos; each undo and redo matches the recorded text."
+    }
+  ],
+  "novel_probes": [
+    "Replayed against an independent reference model of the BRIDGE.md transaction rules: after_begin, after_mutation, after_abort and undo_last all match; abort pushes no undo step.",
+    "Loaded with a duplicate-key-rejecting object_pairs_hook: no duplicate keys that could hide a bad value from json.load.",
+    "Compared code points: after_abort is exactly U+0041, identical to before.",
+    "Checked whether the aborted transaction could be one of the listed undo_groups: the trace names no aborted id, so it neither shows nor rules out that error (see CM-TRACE-COVERAGE).",
+    "Scope: PASS covers only the states this trace records. It is not G1 evidence; core/ holds no product code and undo depth 100 and redo are unexercised."
+  ]
+}

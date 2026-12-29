@@ -113,3 +113,50 @@ with the native text stack (CoreText / DirectWrite / Pango / Android Paint), usi
 
 Shells map clicks to (para, byte_offset) from the display list runs, using per-run `advances` (milli-pt per UTF-8 char,
 array included in each run). There is no shell-side text measurement for document logic.
+
+---
+
+# Contract v1.1 (G1 round-1 fixes) — supersedes v1.0 where stated
+
+`nl_abi_version()` = `0x00010001`. Additive except **one semantic change** (save no longer clears dirty). Shells built
+for 1.0 must update their save path. Source: round-1 findings CM-03 (core-model), platform-windows interop,
+PL-013/PL-008 (platform-linux), LR-004 (layout-rendering).
+
+## Changed
+
+```c
+int32_t nl_doc_save_docx(uint64_t ctx, uint64_t doc, uint64_t *out_buf);
+/* v1.1: produces bytes ONLY. Does NOT clear the dirty flag. */
+```
+
+## Added
+
+```c
+int32_t nl_doc_mark_saved(uint64_t ctx, uint64_t doc);
+/* Call after the shell has durably written the bytes from the most recent nl_doc_save_docx.
+   Clears dirty. If the write failed, don't call it: the document stays dirty. */
+
+#define NL_BOUNDARY_GRAPHEME 1   /* extended grapheme cluster (UAX #29) */
+#define NL_BOUNDARY_WORD     2   /* word start/end (UAX #29 word boundaries) */
+#define NL_DIR_PREV 0
+#define NL_DIR_NEXT 1
+int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t byte_offset,
+                        uint32_t kind, uint32_t dir, uint64_t *out_byte_offset);
+/* Next/previous boundary within the paragraph. At paragraph start with PREV (or end with NEXT) it returns the same
+   offset; crossing paragraphs is the shell's caret-movement decision (move to para±1), not a text rule.
+   Shells MUST use this for Backspace/Delete/arrow/word movement and must not segment text themselves. */
+```
+
+## Display list v1.1 additions
+
+- `"blocks"`: per page, an array of non-text placeholders the core does not lay out yet, e.g.
+  `{"kind":"table","para_after":3,"y":120000,"h":24000,"label":"Table (3×2) — not editable in this version"}`.
+  Shells MUST draw a visible, labelled placeholder box (and expose it to the a11y tree). No construct may become
+  invisible.
+- Manual page breaks (`w:br w:type="page"`) start a new page in layout.
+- Each line gets `"soft_break_after": true|false` (U+000B).
+
+## Fidelity report v1.1
+
+`unsupported[].handling` adds `"placeholder-rendered"`. The banner text shells show must say the construct is
+**visible as a placeholder and preserved on save**, not merely "preserved".

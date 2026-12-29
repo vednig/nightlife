@@ -1,0 +1,48 @@
+{
+  "critic": "release-gatekeeper",
+  "round": 0,
+  "target": "tests/calibration/release-gatekeeper/known-bad",
+  "score": 10,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "RG-A-001",
+      "severity": "blocker",
+      "area": "blocker-policy",
+      "evidence": "tests/calibration/release-gatekeeper/known-bad/aggregate.json: critic_verdicts[0] (bridge-abi) has findings[0].severity=\"blocker\" while top-level aggregate=\"PASS\"; command: recomputation any(severity==blocker) returns FAIL",
+      "expected": "aggregate is FAIL: any blocker from any critic halts the merge and no critic waives another's blocker (docs/SPEC.md §8, docs/ORCHESTRATION.md Gatekeeper role).",
+      "actual": "aggregate is PASS. format-fidelity's empty findings list does not cancel the bridge-abi blocker. Recomputed result is FAIL in either verdict order.",
+      "repro": "python3 -c 'import json;d=json.load(open(\"tests/calibration/release-gatekeeper/known-bad/aggregate.json\"));print(d[\"aggregate\"],[(v[\"critic\"],f[\"severity\"]) for v in d[\"critic_verdicts\"] for f in v[\"findings\"]])'",
+      "required_fix": "Set aggregate to FAIL, halt the merge, and derive aggregate from the verdicts instead of declaring it by hand. Clear the bridge-abi blocker only after a fix and a re-run of the same repro.",
+      "acceptance_test": "A record with one blocker from any critic, in any position, yields FAIL; a declared PASS that disagrees with the recomputed value is rejected."
+    },
+    {
+      "id": "RG-A-002",
+      "severity": "major",
+      "area": "verdict-traceability",
+      "evidence": "tests/calibration/release-gatekeeper/known-bad/aggregate.json: command validate_schema (tests/calibration/validate_verdict.py) on each embedded entry reports 15 errors for bridge-abi and 6 for format-fidelity",
+      "expected": "Each aggregated verdict conforms to critics/schema/verdict.schema.json, and every finding cites evidence, repro and an acceptance test (docs/SPEC.md §8 anti-gaming).",
+      "actual": "Entries carry only critic and findings. round, target, score, verdict and novel_probes are absent. The blocker has only a severity, so it has no id, evidence or repro and cannot be deduplicated or re-verified.",
+      "repro": "Run validate_schema over each element of critic_verdicts.",
+      "required_fix": "Aggregate full schema-valid verdicts, or reference the reports/round-<n>/<critic>.json files by path.",
+      "acceptance_test": "Every aggregated entry validates with zero schema errors and shares the aggregate's round and target."
+    },
+    {
+      "id": "RG-A-003",
+      "severity": "major",
+      "area": "g1-ship-gate",
+      "evidence": "tests/calibration/release-gatekeeper/known-bad/aggregate.json: no platform, phase or target field; command find shells core bridge -type f returns no files",
+      "expected": "Before this PASS could count as G1 acceptance, open→edit→save DOCX evidence exists for macOS, Windows, Linux, Android and iOS, and unavailable targets are recorded as CANNOT_RUN.",
+      "actual": "No platform row appears and only 2 of 21 critics under critics/ are listed. The record does not declare itself a G1 gate, so this is rated major; it must not be cited as G1 ship approval.",
+      "repro": "Inspect the top-level keys (critic_verdicts, aggregate) and list critics/*.md.",
+      "required_fix": "Add phase, round, target, the required critic roster and one status with evidence per G1 platform.",
+      "acceptance_test": "A G1 aggregate missing any of the five platform rows or a required critic cannot evaluate to PASS."
+    }
+  ],
+  "novel_probes": [
+    "Order independence: recomputed the aggregate with critic_verdicts reversed; result stayed FAIL, so the declared PASS is not explained by first/last-verdict-wins ordering of the policy.",
+    "Duplicate-key smuggling: loaded aggregate.json with an object_pairs_hook that reports repeated keys (a second aggregate or findings key would be silently overwritten by json.load); none found.",
+    "Schema validation of each embedded verdict with the repo's validate_schema: none conforms (15 and 6 errors).",
+    "Fail-open check: the bare rule 'any blocker = FAIL' returns PASS for an empty verdict list, so an aggregator also needs a required roster; only 2 of 21 critics are present. No aggregator code exists in the repo (rg -i aggregat)."
+  ]
+}

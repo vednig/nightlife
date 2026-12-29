@@ -1,0 +1,47 @@
+{
+  "critic": "performance",
+  "round": 0,
+  "target": "tests/calibration/performance/known-good/",
+  "score": 50,
+  "verdict": "CANNOT_RUN",
+  "findings": [
+    {
+      "id": "PERF-B-01",
+      "severity": "major",
+      "area": "methodology",
+      "evidence": "tests/calibration/performance/known-good/benchmark.json:1; docs/BENCHMARKS.md:25; docs/BENCHMARKS.md:27",
+      "expected": "Each result records commit, ABI version, OS build, hardware, fixture, sample count, warm-up, percentile and build type; budgets apply to p95 unless the row says median.",
+      "actual": "Seven bare scalars with no method. All are nominally within budget, but headroom is thin: a p95/reported ratio above 1.026 (save), 1.053 (open) or 1.067 (keystroke) would breach the budget if these are medians or single runs.",
+      "repro": "python3 -m json.tool tests/calibration/performance/known-good/benchmark.json",
+      "required_fix": "Attach method metadata and raw samples; report median, p95 and maximum per metric.",
+      "acceptance_test": "p95 computed from the attached raw samples meets every budget, or median for the cold-start and median-based rows."
+    },
+    {
+      "id": "PERF-B-02",
+      "severity": "major",
+      "area": "provenance",
+      "evidence": "tests/calibration/performance/known-good/benchmark.json:2; tests/calibration/performance/known-good/benchmark.json:7; tests/calibration/performance/known-good/benchmark.json:8; docs/BENCHMARKS.md:14; docs/BENCHMARKS.md:46; docs/decisions/DR-0003-scope-interpretations.md:16",
+      "expected": "Reference-relative deltas name the reference build measured on the same machine; mobile cold start comes from a named physical device.",
+      "actual": "cold_start_delta_percent = 8, idle_memory_delta_percent = 12 and mobile_cold_start_ms = 1450 name no reference build or device. The project docs list no physical iOS or Android device, and /Applications has no Microsoft Word to serve as the DOCX reference.",
+      "repro": "command: ls /Applications | grep -i -E 'word|microsoft'",
+      "required_fix": "Name the reference build and device with raw runs, or mark these three rows unmeasured with the reason.",
+      "acceptance_test": "Each of the three values traces to a recorded reference build or physical device, or is recorded as unmeasured."
+    },
+    {
+      "id": "PERF-B-03",
+      "severity": "minor",
+      "area": "scrolling",
+      "evidence": "tests/calibration/performance/known-good/benchmark.json:6; docs/BENCHMARKS.md:43",
+      "expected": "Scroll result states the share of frames over 16.7 ms in a 30 s scripted scroll, with fixture and display refresh rate.",
+      "actual": "scroll_fps = 60 is a single average (apparently rounded); it does not show the slow-frame share that decides B-06.",
+      "repro": "python3 -m json.tool tests/calibration/performance/known-good/benchmark.json",
+      "required_fix": "Report frame-time distribution and the percentage of frames over 16.7 ms.",
+      "acceptance_test": "Compositor frame trace shows under 1% of frames over 16.7 ms."
+    }
+  ],
+  "novel_probes": [
+    "Parsed the file with a duplicate-key detector and NaN/Infinity rejection: no duplicate keys or non-finite values.",
+    "Computed the breaking p95/reported ratio per millisecond budget: save 1.026, mobile cold start 1.034, open 1.053, keystroke 1.067, so an unstated percentile can decide pass or fail.",
+    "Cross-checked claimed metrics against what this host can measure (BENCHMARKS.md hardware table, /Applications, tests/corpus/perf, repo search for the metric keys): no perf fixtures, no producer of the keys, no physical device listed and no Word reference."
+  ]
+}

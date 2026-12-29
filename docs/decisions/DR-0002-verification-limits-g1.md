@@ -16,3 +16,10 @@ The only build host is a macOS 15.8 arm64 machine. There is no Windows machine, 
 Consequence: G1 on "all five platforms" can't be fully verified here. Critics must mark unverifiable rows as
 `blocker` with evidence "cannot run", never as PASS. Closing them needs a Windows runner and a Linux runner
 (GitHub Actions `windows-latest` / `ubuntu-24.04` workflows are provided in `.github/workflows/` for this).
+
+## Amendment (2026-12-29): CANNOT_RUN vs blocker
+
+Critic charters use verdict `CANNOT_RUN` for targets they can't build or run. This DR said "blocker". Resolution:
+a critic reports `CANNOT_RUN` with environment evidence and doesn't invent a blocker. **The release gatekeeper
+treats CANNOT_RUN on any required G1 platform slice as a gate FAIL**, identical in effect to a blocker. Neither
+route can produce a PASS without evidence. The G1 gate names its required critic set; a missing verdict = FAIL.

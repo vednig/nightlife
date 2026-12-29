@@ -7,7 +7,15 @@
     {
       "name": "document.svg",
       "grid_px": 24,
-      "provenance": "design/icons/PROVENANCE.md#document.svg"
+      "provenance": "PROVENANCE.md#document.svg",
+      "path": "document.svg"
     }
-  ]
+  ],
+  "platform_mappings": {
+    "windows": "accent",
+    "macos": "accent",
+    "ios": "accent",
+    "linux": "accent",
+    "android": "accent"
+  }
 }
