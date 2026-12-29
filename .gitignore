@@ -3,3 +3,4 @@ bridge/out/
 bridge/tests/bin/
 __pycache__/
 .DS_Store
+shells/android/app/src/main/jniLibs/
