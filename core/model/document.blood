@@ -448,7 +448,8 @@ pub fn Document.delete_text(mut d: Document, para: u64, off: u64, len: u64) fail
     let at = d.para_at[para]
     // Find the paragraph and offset where the range ends.
     let last = para
-    let end = off + len
+    // `len` may be any number.
+    let end = if len > avail { 0 } else { off + len }
     if len > avail {
         let rem = len - avail
         loop {

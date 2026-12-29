@@ -722,6 +722,11 @@ static void test_long_paragraphs(uint64_t ctx) {
     one_edit(ctx, doc, ERASE, 0, 2000000, NULL, 1, NL_OK, 1);
     one_edit(ctx, doc, ERASE, 0, 0, NULL, 4000001, NL_OK, 1);
     EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_delete_text(ctx, txn, 0, 1, UINT64_MAX), NL_E_RANGE);
+    EXPECT(nl_txn_delete_text(ctx, txn, 1, 1, UINT64_MAX), NL_E_RANGE);
+    EXPECT(nl_txn_set_format(ctx, txn, 0, 1, UINT64_MAX, 1, 1), NL_E_RANGE);
+    EXPECT(nl_txn_abort(ctx, txn), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
     EXPECT(nl_txn_delete_text(ctx, txn, 0, 2000000, 1), NL_OK);
     EXPECT(nl_txn_insert_text(ctx, txn, 0, 7, (const uint8_t *)"x", 1), no);
     EXPECT(nl_txn_abort(ctx, txn), NL_OK);
@@ -730,7 +735,7 @@ static void test_long_paragraphs(uint64_t ctx) {
     /* Split in halves until every part can be typed in. */
     doc = open_long(ctx, giant, 1);
     uint64_t count = 1, total = 0;
-    for (uint64_t i = 0; i < count && count < 100;) {
+    for (uint64_t i = 0, tries = 0; i < count && tries < 100; tries++) {
         EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
         int32_t st = nl_check(nl_txn_insert_text(ctx, txn, i, 0, (const uint8_t *)"x", 1));
         if (st) {
