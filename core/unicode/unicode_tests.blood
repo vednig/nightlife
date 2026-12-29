@@ -1,0 +1,78 @@
+/// The official Unicode 16.0 conformance files, in both directions and from every offset.
+namespace nightlife.unicode
+
+priv fn push_code(mut s: str, c: u32) {
+    let v: Vec<u8> = if c < 0x80 { [c.to_u8()] }
+        else if c < 0x800 { [(0xC0 | (c >> 6)).to_u8(), (0x80 | (c & 63)).to_u8()] }
+        else if c < 0x10000 { [(0xE0 | (c >> 12)).to_u8(), (0x80 | ((c >> 6) & 63)).to_u8(), (0x80 | (c & 63)).to_u8()] }
+        else { [(0xF0 | (c >> 18)).to_u8(), (0x80 | ((c >> 12) & 63)).to_u8(), (0x80 | ((c >> 6) & 63)).to_u8(), (0x80 | (c & 63)).to_u8()] }
+    s.push(std.text.from_utf8_lossy(v))
+}
+
+/// One line `÷ 0020 × 0308 ÷ ...` as text and its boundaries.
+priv fn parse_case(line: str) -> (str, Vec<u64>) {
+    let text = ""
+    let marks: Vec<u64> = []
+    for tok in line.split(" ") {
+        let t = tok.trim()
+        if t == "÷" { marks.push(text.len()) } else if t != "×" && t != "" {
+            let c: u32 = 0
+            for i in 0..t.len() {
+                let b = t.byte(i)
+                c = c * 16 + (if b <= '9' { b - '0' } else { b - 'A' + 10 }).to_u32()
+            }
+            push_code(mut text, c)
+        }
+    }
+    (move text, move marks)
+}
+
+priv fn check_file(name: str, words: bool) -> (u64, u64) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let ran: u64 = 0
+    let bad: u64 = 0
+    for line in std.sys.Fs.read_text("unicode/data/$name")?.split("\n") {
+        let body = line.split("#")[0].trim()
+        if body == "" { continue }
+        let (s, marks) = parse_case(body)
+        ran += 1
+        let ok = true
+        for at in 0..=s.len() {
+            if !s.is_char_boundary(at) { continue }
+            let next = s.len()
+            let prev: u64 = 0
+            for m in marks { if m < at { prev = m } }
+            for m in marks { if m > at { next = m; break } }
+            ok = ok && (if words { next_word(s, at) } else { next_grapheme(s, at) }) == next
+            ok = ok && (if words { prev_word(s, at) } else { prev_grapheme(s, at) }) == prev
+        }
+        if !ok { bad += 1 }
+    }
+    (ran, bad)
+}
+
+test "UAX 29 grapheme conformance" {
+    provide { std.sys.Host } { assert check_file("GraphemeBreakTest.txt", false)? == (1093, 0) }
+}
+
+test "UAX 29 word conformance" {
+    provide { std.sys.Host } { assert check_file("WordBreakTest.txt", true)? == (1826, 0) }
+}
+
+test "long text uses its anchors and still agrees with a walk from the start" {
+    let s = ""
+    for i in 0..40 { s.push(["plain words, 3.14 ", "e\u{301}te\u{301} ", "👩‍👩‍👧🇫🇷🇩🇪", "don't stop_it ", "漢字カナ "][i % 5]) }
+    let at: u64 = 0
+    while at < s.len() {
+        let g = next_grapheme(s, at)
+        assert g > at && prev_grapheme(s, g) == at
+        at = g
+    }
+    at = 0
+    while at < s.len() {
+        let w = next_word(s, at)
+        assert w > at && prev_word(s, w) == at
+        at = w
+    }
+    assert next_word("don't go", 0) == 5 && next_word("don't go", 5) == 6 && prev_word("don't go", 8) == 6
+    assert next_grapheme("", 0) == 0 && prev_word("", 0) == 0
+}
