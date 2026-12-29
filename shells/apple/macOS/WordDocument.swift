@@ -262,6 +262,7 @@ struct DocumentView: View {
     var body: some View {
         VStack(spacing: 0) {
             RibbonView(editor: editor, registry: registry, perform: document.run) { state.showsInfo = true }
+            if Engine.isTestDouble { Text("TEST CORE, not the product engine").padding(4) }
             if !editor.report.unsupported.isEmpty, !state.bannerDismissed {
                 FidelityBanner(report: editor.report) { state.showsInfo = true } dismiss: { state.bannerDismissed = true }
             }

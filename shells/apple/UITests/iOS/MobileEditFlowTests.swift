@@ -96,6 +96,22 @@ final class MobileEditFlowTests: XCTestCase {
         attach("03-reopened")
     }
 
+    /// iOS may end a backgrounded app without asking, so unsaved text must come back.
+    func testUnsavedTextSurvivesTermination() {
+        focus()
+        app.typeText("not saved yet")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        sleep(1)
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 20))
+        XCTAssertEqual(text, "not saved yet")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Edited'")).firstMatch.exists)
+        attach("14-recovered-draft")
+    }
+
     func testBannerAndDetails() {
         file("menu.file.open")
         pickFromFiles("table")
@@ -116,14 +132,24 @@ final class MobileEditFlowTests: XCTestCase {
         wait(for: [expectation(for: NSPredicate { _, _ in self.text == "" }, evaluatedWith: nil)], timeout: 5)
     }
 
-    func testSaveAsShowsThePicker() {
+    func testSaveAsWritesANewFile() {
         focus()
         app.typeText("new file")
         file("menu.file.save_as")
-        let save = app.buttons["Save"].firstMatch
-        XCTAssertTrue(save.waitForExistence(timeout: 15))
-        sleep(3) // the picker is another process; let it draw
+        // The system labels the export button Move: the app hands over a temporary file.
+        let move = app.buttons["Move"].firstMatch
+        XCTAssertTrue(move.waitForExistence(timeout: 15))
+        sleep(2)
         attach("07-save-as")
+        if !move.isEnabled { // Files opened at the list of places instead of in a folder
+            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'On My'")).firstMatch.tap()
+        }
+        move.tap()
+        let replace = app.buttons["Replace"].firstMatch
+        if replace.waitForExistence(timeout: 2) { replace.tap() }
+        let named = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Untitled' AND NOT label CONTAINS 'Edited'")).firstMatch
+        XCTAssertTrue(named.waitForExistence(timeout: 10))
+        attach("09-saved-as")
     }
 
     func testCorruptFile() {

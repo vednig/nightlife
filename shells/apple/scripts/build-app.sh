@@ -7,11 +7,12 @@ platform=${1:?} config=${2:?} action=${3:-build}
 case $platform in
     macos) scheme=NightWord destination="platform=macOS,arch=arm64" ;;
     ios-sim) scheme=NightWordMobile destination="generic/platform=iOS Simulator" ;;
-    ios) scheme=NightWordMobile destination="generic/platform=iOS" ;;
+    ios) scheme=NightWordMobile destination="generic/platform=iOS"
+        export CODE_SIGNING_ALLOWED=NO ;; # signing for a device needs a developer team
     *) echo "unknown platform $platform" >&2; exit 64 ;;
 esac
 xcodegen generate --quiet
 exec xcodebuild -project NightWord.xcodeproj -scheme "$scheme" -configuration "$config" \
     -destination "$destination" -derivedDataPath build/xcode \
     MODULE_CACHE_DIR="$PWD/build/ModuleCache.noindex" \
-    COMPILER_INDEX_STORE_ENABLE=NO "$action"
+    COMPILER_INDEX_STORE_ENABLE=NO ${CODE_SIGNING_ALLOWED:+CODE_SIGNING_ALLOWED=$CODE_SIGNING_ALLOWED} "$action"
