@@ -235,7 +235,14 @@ public final class EditorController: ObservableObject {
             candidates.removeLast()
         }
         let best = candidates.min { abs($0.x - x) < abs($1.x - x) }!
-        return TextPosition(para: line.para, byte: best.byte)
+        let position = TextPosition(para: line.para, byte: best.byte)
+        guard position.byte > 0, position.byte < paragraphs[line.para].utf8.count else { return position }
+        // The stop may fall inside a character. If so, take the nearer end of that character on this line.
+        let start = boundary(.grapheme, from: position, forward: false)
+        let end = boundary(.grapheme, from: start, forward: true)
+        guard end != position else { return position }
+        let ends = candidates.filter { $0.byte == start.byte || $0.byte == end.byte }
+        return TextPosition(para: line.para, byte: ends.min { abs($0.x - x) < abs($1.x - x) }?.byte ?? start.byte)
     }
 
     // MARK: Navigation
@@ -254,9 +261,9 @@ public final class EditorController: ObservableObject {
 
     public func destination(_ movement: Movement, from p: TextPosition) -> TextPosition {
         switch movement {
-        case .left: return step(p, by: -1)
-        case .right: return step(p, by: 1)
-        case .wordLeft, .wordRight: return wordBoundary(from: p, forward: movement == .wordRight)
+        case .left: return boundary(.grapheme, from: p, forward: false)
+        case .right: return boundary(.grapheme, from: p, forward: true)
+        case .wordLeft, .wordRight: return wordEdge(from: p, forward: movement == .wordRight)
         case .documentStart: return TextPosition(para: 0, byte: 0)
         case .documentEnd: return documentEnd
         case .lineStart, .lineEnd:
@@ -274,40 +281,59 @@ public final class EditorController: ObservableObject {
         }
     }
 
-    /// One user-perceived character left or right; paragraph ends count as one.
-    private func step(_ p: TextPosition, by direction: Int) -> TextPosition {
-        let offset = committedOffset(of: p)
-        if direction < 0 {
-            guard offset > 0 else { return p }
-            return committedPosition(at: plain.rangeOfComposedCharacterSequence(at: offset - 1).location)
+    /// The core's next or previous boundary. Moving past a paragraph's end is one step of its own.
+    private func boundary(_ kind: Document.BoundaryKind, from p: TextPosition, forward: Bool) -> TextPosition {
+        if p.byte == (forward ? paragraphs[p.para].utf8.count : 0) {
+            let next = p.para + (forward ? 1 : -1)
+            guard paragraphs.indices.contains(next) else { return p }
+            return TextPosition(para: next, byte: forward ? 0 : paragraphs[next].utf8.count)
         }
-        guard offset < plain.length else { return p }
-        return committedPosition(at: NSMaxRange(plain.rangeOfComposedCharacterSequence(at: offset)))
+        do {
+            return TextPosition(para: p.para, byte: try document.boundary(kind, paragraph: p.para, byteOffset: p.byte, forward: forward))
+        } catch {
+            onError?(error)
+            return p
+        }
     }
 
-    private func wordBoundary(from p: TextPosition, forward: Bool) -> TextPosition {
-        let offset = committedOffset(of: p)
-        let range = forward ? NSRange(location: offset, length: plain.length - offset) : NSRange(location: 0, length: offset)
-        var result = forward ? plain.length : 0
-        var options: NSString.EnumerationOptions = [.byWords, .substringNotRequired]
-        if !forward { options.insert(.reverse) }
-        plain.enumerateSubstrings(in: range, options: options) { _, word, _, stop in
-            result = forward ? NSMaxRange(word) : word.location
-            stop.pointee = true
+    /// Moves over spaces and punctuation to the far edge of a word, as Option-arrow does elsewhere.
+    private func wordEdge(from p: TextPosition, forward: Bool) -> TextPosition {
+        var position = p
+        while true {
+            let next = boundary(.word, from: position, forward: forward)
+            if next == position || isWord(from: min(position, next), to: max(position, next)) { return next }
+            position = next
         }
-        return committedPosition(at: result)
+    }
+
+    /// Whether the text between two of the core's word boundaries is a word, not spaces or punctuation.
+    private func isWord(from start: TextPosition, to end: TextPosition) -> Bool {
+        guard start.para == end.para else { return false }
+        return plain.substring(with: range(from: start, to: end)).unicodeScalars
+            .contains { $0.properties.isAlphabetic || $0.properties.numericType != nil }
     }
 
     public func selectWord(at p: TextPosition) {
-        let offset = committedOffset(of: p)
-        let paragraph = plain.paragraphRange(for: NSRange(location: offset, length: 0))
-        var found: NSRange?
-        plain.enumerateSubstrings(in: paragraph, options: [.byWords, .substringNotRequired]) { _, word, _, stop in
-            if NSLocationInRange(offset, word) || NSMaxRange(word) == offset { found = word }
-            if word.location > offset { stop.pointee = true }
+        let atEnd = p.byte == paragraphs[p.para].utf8.count
+        let end = atEnd ? p : boundary(.word, from: p, forward: true)
+        guard end.byte > 0 else { return select(anchor: p, head: p) }
+        let start = boundary(.word, from: end, forward: false)
+        // Between a word and a space, take the word.
+        if start == p, p.byte > 0, !isWord(from: start, to: end) {
+            let before = boundary(.word, from: p, forward: false)
+            if isWord(from: before, to: p) { return select(anchor: before, head: p) }
         }
-        guard let found else { return select(anchor: p, head: step(p, by: 1)) }
-        select(anchor: committedPosition(at: found.location), head: committedPosition(at: NSMaxRange(found)))
+        select(anchor: start, head: end)
+    }
+
+    /// UTF-16 range of the character at `offset`; a composition, which the core hasn't seen, is one unit.
+    public func characterRange(atInputOffset offset: Int) -> NSRange {
+        if let markedRange, NSLocationInRange(offset, markedRange) { return markedRange }
+        let p = position(atInputOffset: offset)
+        let end = boundary(.grapheme, from: p, forward: true)
+        guard end != p else { return NSRange(location: offset, length: 0) }
+        let length = range(from: boundary(.grapheme, from: end, forward: false), to: end).length
+        return NSRange(location: inputOffset(of: end) - length, length: length)
     }
 
     public func selectParagraph(at p: TextPosition) {

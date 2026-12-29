@@ -213,8 +213,19 @@ final class HostedTests: XCTestCase {
         try press("s", .command)
         wait("⌘S saved") { !document.isDocumentEdited }
         XCTAssertNotEqual(try Data(contentsOf: url), before)
+        XCTAssertFalse(try document.editor.document.isDirty(), "the engine was told the file is written")
         XCTAssertTrue(NSDocumentController.shared.recentDocumentURLs.contains { $0.lastPathComponent == "sample.docx" })
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["sample.docx"], "no temporary file left behind")
+    }
+
+    func testFailedSaveStaysEdited() throws {
+        let document = try open(fixture("sample.docx"))
+        try press("x")
+        let missing = folder.appendingPathComponent("no such folder/edited.docx")
+        XCTAssertThrowsError(try save(document, to: missing, .saveAsOperation))
+        XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertTrue(try document.editor.document.isDirty(), "nothing was written, so the engine must still be dirty")
+        XCTAssertEqual(document.fileURL?.lastPathComponent, "sample.docx")
     }
 
     func testEditingKeys() throws {
@@ -251,6 +262,9 @@ final class HostedTests: XCTestCase {
         let url = try fixture("table.docx"), before = try Data(contentsOf: url)
         let document = try open(url)
         XCTAssertTrue(document.editor.report.unsupported.contains { $0.construct == "w:tbl" })
+        let placeholders = document.editor.displayList.placeholders
+        XCTAssertEqual(placeholders.count, 1, "the table must be visible")
+        XCTAssertEqual((try canvas(document).accessibilityChildren() as? [NSAccessibilityElement])?.map { $0.accessibilityLabel() }, placeholders.map(\.label))
         try snap("05-fidelity-banner", document)
         document.showInfo()
         let window = try window(document)

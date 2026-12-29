@@ -20,6 +20,7 @@ struct Doc {
     Model m{Para{}};
     std::vector<Model> undo, redo;
     std::vector<std::pair<std::string, int>> lost;  // constructs the double drops
+    std::vector<std::pair<size_t, std::string>> tables;  // paragraphs before each table, and its label
     bool dirty = false;
     uint64_t txn = 0;
     Model before;
@@ -146,7 +147,13 @@ bool parse(const std::string &x, Doc &d) {
         if (end == std::string::npos) return false;
         std::string tag = x.substr(i + 1, end - i - 1), name = tag.substr(0, tag.find_first_of(" /\t\r\n", tag[0] == '/' ? 1 : 0));
         bool off = tag.find("w:val=\"0\"") != std::string::npos || tag.find("w:val=\"false\"") != std::string::npos || tag.find("w:val=\"none\"") != std::string::npos;
-        if (name == "w:p") d.m.emplace_back();
+        if (name == "w:tbl") {
+            size_t close = x.find("</w:tbl>", end); if (close == std::string::npos) return false;
+            auto count = [&](const char *t) { int n = 0; for (size_t k = x.find(t, end); k < close; k = x.find(t, k + 1)) n++; return n; };
+            int rows = count("</w:tr>"), cells = count("</w:tc>");
+            d.tables.push_back({d.m.size(), "Table (" + std::to_string(rows) + "×" + std::to_string(rows ? cells / rows : 0) + ") — not editable in this version"});
+            lost[name]++; end = close;
+        } else if (name == "w:p") d.m.emplace_back();
         else if (name == "w:r") f = 0;
         else if (name == "w:b" && !off) f |= 1;
         else if (name == "w:i" && !off) f |= 2;
@@ -156,7 +163,7 @@ bool parse(const std::string &x, Doc &d) {
             if (close == std::string::npos || d.m.empty()) return false;
             if (!split(unescape(x.substr(end + 1, close - end - 1)), f, d.m.back())) return false;
             end = close;
-        } else if (name == "w:tbl" || name == "w:drawing" || name == "w:sdt" || name == "w:footnoteReference" || name == "w:hyperlink") lost[name]++;
+        } else if (name == "w:drawing" || name == "w:sdt" || name == "w:footnoteReference" || name == "w:hyperlink") lost[name]++;
         i = end;
     }
     if (d.m.empty()) d.m.emplace_back();
@@ -214,9 +221,9 @@ void blood_thread_leave(void) {}
 int32_t blood_last_trap_code(void) { return 0; }
 const char *blood_last_trap_msg(void) { return ""; }
 
-uint32_t nl_abi_version(void) { return 0x00010000; }
+uint32_t nl_abi_version(void) { return 0x00010001; }
 int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) {
-    if (major != 1 || minor > 0) return NL_E_VERSION;
+    if (major != 1 || minor > 1) return NL_E_VERSION;
     *out = next_handle++; contexts[*out]; return NL_OK;
 }
 int32_t nl_ctx_free(uint64_t h) { return contexts.erase(h) ? NL_OK : NL_E_INVALID_HANDLE; }
@@ -242,11 +249,35 @@ int32_t nl_doc_open_docx(uint64_t h, const uint8_t *b, size_t n, uint64_t *out) 
     *out = next_handle++; c->docs[*out] = std::move(d); return NL_OK;
 }
 int32_t nl_doc_save_docx(uint64_t h, uint64_t doc, uint64_t *out) {
-    CTX(h); DOC(doc); d.dirty = false;
+    CTX(h); DOC(doc);
     return give(c, zip({
         {"[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"},
         {"_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"},
         {"word/document.xml", body(d.m)}}), out);
+}
+int32_t nl_doc_mark_saved(uint64_t h, uint64_t doc) { CTX(h); DOC(doc); d.dirty = false; return NL_OK; }
+
+// Boundaries come from Core Foundation, not from the UAX #29 tables the real core uses.
+int32_t nl_doc_boundary(uint64_t h, uint64_t doc, uint64_t p, uint64_t at, uint32_t kind, uint32_t dir, uint64_t *out) {
+    CTX(h); DOC(doc); *out = 0; if (p >= d.m.size()) return fail(c, NL_E_RANGE, "No such paragraph.");
+    long i = index_at(d.m[p], at); if (i < 0) return fail(c, NL_E_RANGE, "The offset is not a character boundary.");
+    if ((kind != NL_BOUNDARY_GRAPHEME && kind != NL_BOUNDARY_WORD) || dir > NL_DIR_NEXT) return fail(c, NL_E_INVALID_ARG, "No such boundary.");
+    *out = at; if (dir == NL_DIR_NEXT ? i == (long)d.m[p].size() : i == 0) return NL_OK;
+    std::string s; for (auto &ch : d.m[p]) s += ch.s;
+    auto utf16 = [](unsigned char b) { return (b & 0xC0) == 0x80 ? 0 : b >= 0xF0 ? 2 : 1; };
+    CFIndex u = 0; for (uint64_t k = 0; k < at; k++) u += utf16((unsigned char)s[k]);
+    CFStringRef cf = CFStringCreateWithBytes(nullptr, (const UInt8 *)s.data(), (CFIndex)s.size(), kCFStringEncodingUTF8, false);
+    CFIndex probe = dir == NL_DIR_NEXT ? u : u - 1; CFRange r;
+    if (kind == NL_BOUNDARY_GRAPHEME) r = CFStringGetRangeOfComposedCharactersAtIndex(cf, probe);
+    else {
+        CFStringTokenizerRef t = CFStringTokenizerCreate(nullptr, cf, CFRangeMake(0, CFStringGetLength(cf)), kCFStringTokenizerUnitWordBoundary, nullptr);
+        CFStringTokenizerGoToTokenAtIndex(t, probe); r = CFStringTokenizerGetCurrentTokenRange(t); CFRelease(t);
+        if (r.location == kCFNotFound) r = CFRangeMake(probe, 1);
+    }
+    CFRelease(cf);
+    CFIndex target = dir == NL_DIR_NEXT ? r.location + r.length : r.location; uint64_t k = 0;
+    for (CFIndex n = 0; k < s.size(); k++) { if (n >= target && (s[k] & 0xC0) != 0x80) break; n += utf16((unsigned char)s[k]); }
+    *out = k; return NL_OK;
 }
 int32_t nl_doc_close(uint64_t h, uint64_t doc) { CTX(h); return c->docs.erase(doc) ? NL_OK : fail(c, NL_E_INVALID_HANDLE, "No such document."); }
 
@@ -314,8 +345,16 @@ int32_t nl_doc_layout(uint64_t h, uint64_t doc, uint32_t width, uint64_t *out) {
     const int margin = width < 500000 ? 24000 : 72000, right = (int)width - margin;
     const int page = 792000; int pages = 1;
     std::string o = "{\"v\":1,\"page\":{\"w\":" + std::to_string(width) + ",\"h\":792000,\"margin\":" + std::to_string(margin) + "},\"lines\":[";
-    int y = margin; bool first = true;
+    int y = margin; bool first = true; std::string blocks;
+    auto place = [&](size_t before) {
+        for (auto &[at, label] : d.tables) if (std::min(at, d.m.size()) == before) {
+            if (y + 24000 > pages * page - margin) y = pages++ * page + margin;
+            blocks += (blocks.empty() ? "" : ",") + ("{\"kind\":\"table\",\"para_after\":" + std::to_string(before)) + ",\"y\":" + std::to_string(y) + ",\"h\":24000,\"label\":\"" + label + "\"}";
+            y += 30000;
+        }
+    };
     for (size_t p = 0; p < d.m.size(); p++) {
+        place(p);
         const Para &t = d.m[p]; size_t i = 0; uint64_t byte = 0;
         do {
             int x = margin; size_t j = i, brk = 0;
@@ -336,7 +375,8 @@ int32_t nl_doc_layout(uint64_t h, uint64_t doc, uint32_t width, uint64_t *out) {
         } while (i < t.size());
         y += 6000;
     }
-    return give(c, o + "],\"pages\":" + std::to_string(pages) + "}", out);
+    place(d.m.size());
+    return give(c, o + "],\"blocks\":[" + blocks + "],\"pages\":" + std::to_string(pages) + "}", out);
 }
 
 int32_t nl_command_list(uint64_t h, uint64_t *out) {

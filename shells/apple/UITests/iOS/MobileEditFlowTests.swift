@@ -117,9 +117,33 @@ final class MobileEditFlowTests: XCTestCase {
         pickFromFiles("table")
         XCTAssertTrue(app.buttons["banner.details"].waitForExistence(timeout: 10))
         attach("04-banner")
+        let table = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Table ('")).firstMatch
+        XCTAssertTrue(table.exists, "the table's placeholder is in the accessibility tree")
+        XCTAssertGreaterThan(table.frame.width, 100)
         app.buttons["banner.details"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'w:tbl'")).firstMatch.waitForExistence(timeout: 5))
         attach("05-details")
+    }
+
+    /// Only the test double reports content loss for table.docx, so a real core skips this.
+    func testContentLossWarning() throws {
+        file("menu.file.open")
+        pickFromFiles("table")
+        let warned = app.staticTexts["Saving will remove parts of this document."].waitForExistence(timeout: 10)
+        try XCTSkipUnless(warned, "this core loses nothing from table.docx")
+        focus()
+        app.typeText("x")
+        let edited = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Edited'")).firstMatch
+        XCTAssertTrue(edited.waitForExistence(timeout: 5))
+        file("menu.file.save")
+        let alert = app.alerts["Saving will remove content from this document"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        attach("15-loss-warning")
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(edited.exists, "Cancel saves nothing")
+        file("menu.file.save")
+        alert.buttons["Save Anyway"].tap()
+        wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: edited)], timeout: 5)
     }
 
     func testUnsavedChangesPrompt() {

@@ -41,6 +41,15 @@ final class MobileCanvasScrollView: UIScrollView {
         if canvas.frame.size != size { canvas.frame = CGRect(origin: .zero, size: size) }
         if contentSize != size { contentSize = size }
         canvas.showSurface(bounds)
+        // The page is one accessibility element, so its placeholders have to be listed beside it.
+        let placeholders = canvas.placeholders
+        accessibilityElements = placeholders.isEmpty ? nil : [canvas] + placeholders.map { label, frame in
+            let element = UIAccessibilityElement(accessibilityContainer: self)
+            element.accessibilityLabel = label
+            element.accessibilityTraits = .image
+            element.accessibilityFrameInContainerSpace = frame
+            return element
+        }
         if laidOutSize != bounds.size { // rotation, or the keyboard arriving
             laidOutSize = bounds.size
             canvas.revealCaret()
@@ -71,6 +80,27 @@ private final class SelectionRect: UITextSelectionRect {
     override var isVertical: Bool { false }
 }
 
+/// Word movement (Option-arrow, Option-delete) from the core's boundaries. The keyboard's own questions,
+/// such as which word to autocorrect, stay with the system.
+private final class Tokenizer: UITextInputStringTokenizer {
+    private let editor: EditorController
+
+    init(canvas: MobileCanvas, editor: EditorController) {
+        self.editor = editor
+        super.init(textInput: canvas)
+    }
+
+    override func position(from position: UITextPosition, toBoundary granularity: UITextGranularity, inDirection direction: UITextDirection) -> UITextPosition? {
+        guard granularity == .word || granularity == .character, editor.marked == nil else {
+            return super.position(from: position, toBoundary: granularity, inDirection: direction)
+        }
+        let forward = direction == .storage(.forward) || direction == .layout(.right)
+        let from = editor.position(atInputOffset: (position as! Position).offset)
+        let movement: EditorController.Movement = granularity == .word ? (forward ? .wordRight : .wordLeft) : (forward ? .right : .left)
+        return Position(editor.inputOffset(of: editor.destination(movement, from: from)))
+    }
+}
+
 /// The page on iOS. Full UITextInput: the system supplies caret, handles, loupe, edit menu and
 /// input methods through UITextInteraction. Offsets are UTF-16 in the text the input method sees.
 final class MobileCanvas: UIView, UITextInput {
@@ -81,7 +111,7 @@ final class MobileCanvas: UIView, UITextInput {
     private var fromKeyboard = false
     private var noticePending = false
     weak var inputDelegate: UITextInputDelegate?
-    lazy var tokenizer: UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    lazy var tokenizer: UITextInputTokenizer = Tokenizer(canvas: self, editor: editor)
     var markedTextStyle: [NSAttributedString.Key: Any]?
 
     var autocorrectionType: UITextAutocorrectionType = .default
@@ -151,6 +181,10 @@ final class MobileCanvas: UIView, UITextInput {
         return CGSize(width: width, height: renderer.sheetSize.height + 2 * gutter)
     }
 
+    var placeholders: [(label: String, frame: CGRect)] {
+        editor.displayList.placeholders.map { ($0.label, onPage(editor.displayList.rect(of: $0))) }
+    }
+
     private var sheetOrigin: CGPoint {
         CGPoint(x: ((bounds.width - renderer.sheetSize.width) / 2).rounded(.down), y: gutter(bounds.width))
     }
@@ -161,7 +195,9 @@ final class MobileCanvas: UIView, UITextInput {
         context.fill(rect)
         context.translateBy(x: origin.x, y: origin.y)
         renderer.drawSheet(in: context, focused: isFirstResponder)
-        renderer.drawText(in: context, dirty: rect.offsetBy(dx: -origin.x, dy: -origin.y))
+        let dirty = rect.offsetBy(dx: -origin.x, dy: -origin.y)
+        renderer.drawPlaceholders(in: context, dirty: dirty)
+        renderer.drawText(in: context, dirty: dirty)
         if let marked = editor.marked {
             renderer.drawMarked(renderer.layoutMarked(marked, at: editor.caretRect(editor.head)), in: context)
         }
@@ -331,7 +367,7 @@ final class MobileCanvas: UIView, UITextInput {
 
     func characterRange(at point: CGPoint) -> UITextRange? {
         guard let p = closestPosition(to: point) as? Position, p.offset < editor.inputLength else { return nil }
-        return Range(editor.inputText.rangeOfComposedCharacterSequence(at: p.offset))
+        return Range(editor.characterRange(atInputOffset: p.offset))
     }
 
     // MARK: Accessibility

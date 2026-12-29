@@ -231,7 +231,7 @@ public struct FidelityBanner: View {
     public var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
-            Text(report.contentLoss ? "Saving will remove parts of this document." : "Some of this document isn’t shown.")
+            Text(report.bannerText)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Details", action: showDetails).accessibilityIdentifier("banner.details")

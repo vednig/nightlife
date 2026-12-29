@@ -15,4 +15,21 @@
 #define NL_APPLE_NORMATIVE_HEADER 0
 #endif
 
+/* Contract v1.1 additions, transcribed from docs/BRIDGE.md, for headers that still describe v1.0. */
+#ifndef NL_BOUNDARY_GRAPHEME
+#define NL_BOUNDARY_GRAPHEME 1
+#define NL_BOUNDARY_WORD 2
+#define NL_DIR_PREV 0
+#define NL_DIR_NEXT 1
+#ifdef __cplusplus
+extern "C" {
+#endif
+int32_t nl_doc_mark_saved(uint64_t ctx, uint64_t doc);
+int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t byte_offset,
+                        uint32_t kind, uint32_t dir, uint64_t *out_byte_offset);
+#ifdef __cplusplus
+}
+#endif
+#endif
+
 #endif

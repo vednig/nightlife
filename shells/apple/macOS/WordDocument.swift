@@ -87,6 +87,17 @@ final class WordDocument: NSDocument {
         super.save(withDelegate: delegate, didSave: didSave, contextInfo: contextInfo)
     }
 
+    /// The engine keeps the document dirty until the file itself is written.
+    override func save(to url: URL, ofType typeName: String, for operation: NSDocument.SaveOperationType,
+                       completionHandler: @escaping (Error?) -> Void) {
+        super.save(to: url, ofType: typeName, for: operation) { [self] error in
+            if error == nil, operation == .saveOperation || operation == .saveAsOperation {
+                MainActor.assumeIsolated { do { try editor.document.markSaved() } catch { present(error) } }
+            }
+            completionHandler(error)
+        }
+    }
+
     override func saveAs(_ sender: Any?) { confirmLoss { if $0 { super.saveAs(sender) } } }
 
     private func confirmLoss(_ then: @escaping (Bool) -> Void) {

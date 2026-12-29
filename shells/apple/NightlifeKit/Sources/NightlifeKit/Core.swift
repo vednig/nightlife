@@ -67,7 +67,7 @@ extension NightlifeError: LocalizedError {
 @MainActor
 public final class Core {
     public static let clientMajor: UInt32 = 1
-    public static let clientMinor: UInt32 = 0
+    public static let clientMinor: UInt32 = 1
 
     let ctx: UInt64
 
@@ -187,7 +187,23 @@ public final class Document {
         isClosed = true
     }
 
+    /// The document as DOCX bytes. It stays dirty until `markSaved`.
     public func saveDocx() throws -> Data { try core.bytes { nl_doc_save_docx(core.ctx, handle, $0) } }
+
+    /// Call once the bytes from the latest `saveDocx` are safely in the user's file, and only then.
+    public func markSaved() throws { try core.check { nl_doc_mark_saved(core.ctx, handle) } }
+
+    public enum BoundaryKind: UInt32 { case grapheme = 1, word = 2 }
+
+    /// The next or previous boundary in a paragraph; at the paragraph's end it returns the same offset.
+    public func boundary(_ kind: BoundaryKind, paragraph: Int, byteOffset: Int, forward: Bool) throws -> Int {
+        var result: UInt64 = 0
+        try core.check {
+            nl_doc_boundary(core.ctx, handle, UInt64(paragraph), UInt64(byteOffset), kind.rawValue,
+                            UInt32(forward ? NL_DIR_NEXT : NL_DIR_PREV), &result)
+        }
+        return Int(result)
+    }
 
     public func paragraphCount() throws -> Int {
         var count: UInt64 = 0

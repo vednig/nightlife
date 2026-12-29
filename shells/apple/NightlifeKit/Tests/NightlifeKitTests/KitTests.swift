@@ -132,6 +132,82 @@ final class KitTests: XCTestCase {
         XCTAssertEqual(try text(editor), ["a"])
     }
 
+    func testStaysDirtyUntilMarkedSaved() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("x")
+        _ = try editor.document.saveDocx()
+        XCTAssertTrue(try editor.document.isDirty(), "making the bytes is not saving the file")
+        try editor.document.markSaved()
+        XCTAssertFalse(try editor.document.isDirty())
+        editor.insert("y")
+        XCTAssertTrue(try editor.document.isDirty())
+    }
+
+    func testWordMovementAndSelection() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("one, two\nthree")
+        func at(_ para: Int, _ byte: Int) -> TextPosition { TextPosition(para: para, byte: byte) }
+        XCTAssertEqual(editor.destination(.wordRight, from: at(0, 0)), at(0, 3))
+        XCTAssertEqual(editor.destination(.wordRight, from: at(0, 3)), at(0, 8), "skips the comma and space")
+        XCTAssertEqual(editor.destination(.wordRight, from: at(0, 8)), at(1, 5), "goes on into the next paragraph")
+        XCTAssertEqual(editor.destination(.wordRight, from: at(1, 5)), at(1, 5))
+        XCTAssertEqual(editor.destination(.wordLeft, from: at(1, 0)), at(0, 5))
+        XCTAssertEqual(editor.destination(.wordLeft, from: at(0, 0)), at(0, 0))
+        XCTAssertEqual(editor.destination(.left, from: at(1, 0)), at(0, 8))
+        XCTAssertEqual(editor.destination(.right, from: at(0, 8)), at(1, 0))
+        for (position, word) in [(at(0, 0), "one"), (at(0, 1), "one"), (at(0, 3), "one"), (at(0, 6), "two"), (at(0, 8), "two"), (at(1, 2), "three")] {
+            editor.selectWord(at: position)
+            XCTAssertEqual(editor.selectedText, word, "\(position)")
+        }
+    }
+
+    func testClicksNeverLandInsideACharacter() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("a👨‍👩‍👧e\u{301}b")
+        let edges: Set<Int> = [0, 1, 19, 22, 23]
+        let line = editor.displayList.lines[0]
+        let width = line.runs.reduce(0) { $0 + $1.w }
+        var hit: Set<Int> = []
+        for x in stride(from: 0, through: width + 5000, by: 250) {
+            hit.insert(editor.position(at: CGPoint(x: Double(line.runs[0].x + x) / 1000, y: Double(line.y + 1000) / 1000)).byte)
+        }
+        XCTAssertEqual(hit, edges)
+        XCTAssertEqual(editor.characterRange(atInputOffset: 3), NSRange(location: 1, length: 8))
+        XCTAssertEqual(editor.characterRange(atInputOffset: 9), NSRange(location: 9, length: 2))
+    }
+
+    func testPlaceholders() throws {
+        func list(_ blocks: String) throws -> DisplayList {
+            try DisplayList(json: Data(#"{"v":1,"page":{"w":612000,"h":792000,"margin":72000},"pages":1,"lines":[]\#(blocks)}"#.utf8))
+        }
+        XCTAssertEqual(try list("").placeholders, [])
+        let page = try list(#","blocks":[{"kind":"table","para_after":3,"y":120000,"h":24000,"label":"Table (3×2)"}]"#)
+        XCTAssertEqual(page.placeholders.map(\.label), ["Table (3×2)"])
+        XCTAssertEqual(page.rect(of: page.placeholders[0]), CGRect(x: 72, y: 120, width: 468, height: 24))
+
+        // The box has to be visible: count dark pixels inside and outside it.
+        let context = CGContext(data: nil, width: 612, height: 792, bitsPerComponent: 8, bytesPerRow: 612, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
+        context.translateBy(x: 0, y: 792); context.scaleBy(x: 1, y: -1)
+        let renderer = PageRenderer(displayList: page, theme: .current(dark: false, highContrast: false))
+        renderer.drawSheet(in: context, focused: false)
+        renderer.drawPlaceholders(in: context, dirty: CGRect(x: 0, y: 0, width: 612, height: 792))
+        let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
+        func dark(_ rows: Range<Int>) -> Int { rows.reduce(0) { sum, y in sum + (72..<540).filter { pixels[y * 612 + $0] < 128 }.count } }
+        XCTAssertGreaterThan(dark(120..<144), 300)
+        XCTAssertEqual(dark(0..<119) + dark(146..<700), 0)
+    }
+
+    func testBannerText() throws {
+        func text(_ handling: [String], loss: Bool = false) throws -> String {
+            let items = handling.map { #"{"construct":"c","count":1,"handling":"\#($0)","location":"l"}"# }.joined(separator: ",")
+            return try FidelityReport(json: Data(#"{"format":"docx","level":"F1","preserved_parts":[],"unsupported":[\#(items)],"content_loss":\#(loss)}"#.utf8)).bannerText
+        }
+        XCTAssertEqual(try text(["placeholder-rendered"]), "Some content appears as a placeholder and is kept when you save.")
+        XCTAssertEqual(try text(["placeholder-rendered", "not-rendered"]), "Some content appears as a placeholder and is kept when you save. Some isn’t shown.")
+        XCTAssertEqual(try text(["not-rendered"]), "Some of this document isn’t shown.")
+        XCTAssertEqual(try text(["placeholder-rendered"], loss: true), "Saving will remove parts of this document.")
+    }
+
     func testTypingFormatWithCollapsedCaret() throws {
         let editor = try EditorController(document: core.newDocument())
         editor.insert("plain ")

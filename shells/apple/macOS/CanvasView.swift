@@ -113,7 +113,9 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         context.translateBy(x: origin.x, y: origin.y)
         renderer.drawSheet(in: context, focused: isFocused)
         renderer.drawSelection(editor.selectionRects, in: context)
-        renderer.drawText(in: context, dirty: dirtyRect.offsetBy(dx: -origin.x, dy: -origin.y))
+        let dirty = dirtyRect.offsetBy(dx: -origin.x, dy: -origin.y)
+        renderer.drawPlaceholders(in: context, dirty: dirty)
+        renderer.drawText(in: context, dirty: dirty)
         if let marked = editor.marked {
             renderer.drawMarked(renderer.layoutMarked(marked, at: editor.caretRect(editor.head)), in: context)
         }
@@ -344,6 +346,13 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
     override func accessibilityLabel() -> String? { "Document" }
     override func accessibilityValue() -> Any? { editor.inputText as String }
+    override func accessibilityChildren() -> [Any]? {
+        editor.displayList.placeholders.map { block in
+            let frame = editor.displayList.rect(of: block).offsetBy(dx: sheetOrigin.x, dy: sheetOrigin.y)
+            return NSAccessibilityElement.element(withRole: .image, frame: window?.convertToScreen(convert(frame, to: nil)) ?? .zero,
+                                                  label: block.label, parent: self)
+        }
+    }
     override func accessibilityNumberOfCharacters() -> Int { editor.inputLength }
     override func isAccessibilityFocused() -> Bool { isFocused }
     override func setAccessibilityFocused(_ focused: Bool) { if focused { window?.makeFirstResponder(self) } }
@@ -360,7 +369,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     }
     override func accessibilityLine(for index: Int) -> Int { editor.lineIndex(of: editor.position(atInputOffset: index)) }
     override func accessibilityRange(forLine line: Int) -> NSRange { editor.inputRange(ofLine: line) ?? NSRange(location: NSNotFound, length: 0) }
-    override func accessibilityRange(for index: Int) -> NSRange { editor.inputText.rangeOfComposedCharacterSequence(at: min(index, max(0, editor.inputLength - 1))) }
+    override func accessibilityRange(for index: Int) -> NSRange { editor.characterRange(atInputOffset: index) }
     override func accessibilityRange(for point: NSPoint) -> NSRange { NSRange(location: characterIndex(for: point), length: 0) }
     override func accessibilityString(for range: NSRange) -> String? {
         editor.inputText.substring(with: NSIntersectionRange(range, NSRange(location: 0, length: editor.inputLength)))

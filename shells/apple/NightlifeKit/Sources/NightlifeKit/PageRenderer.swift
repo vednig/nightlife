@@ -109,6 +109,29 @@ public struct PageRenderer {
         context.restoreGState()
     }
 
+    /// A labelled box for each construct the core doesn't lay out yet.
+    public func drawPlaceholders(in context: CGContext, dirty: CGRect) {
+        for block in displayList.placeholders {
+            let box = displayList.rect(of: block).insetBy(dx: 0.5, dy: 0.5)
+            guard box.intersects(dirty) else { continue }
+            context.saveGState()
+            context.setFillColor(theme.canvas)
+            context.fill(box)
+            context.setStrokeColor(theme.text)
+            context.setLineWidth(1)
+            context.setLineDash(phase: 0, lengths: [4, 3])
+            context.stroke(box)
+            context.clip(to: box)
+            let font = CTFontCreateUIFontForLanguage(.system, min(11, box.height * 0.6), nil)!
+            let full = Self.line(block.label, font: font, color: theme.text), more = Self.line("…", font: font, color: theme.text)
+            let line = CTLineCreateTruncatedLine(full, Double(box.width - 16), .end, more) ?? full
+            context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            context.textPosition = CGPoint(x: box.minX + 8, y: box.midY + (CTFontGetAscent(font) - CTFontGetDescent(font)) / 2)
+            CTLineDraw(line, context)
+            context.restoreGState()
+        }
+    }
+
     private func draw(_ run: DisplayList.Run, baseline: Int, in context: CGContext) {
         let font = FontBook.font(for: run)
         let y = CGFloat(baseline) / 1000

@@ -13,6 +13,7 @@ public struct FidelityReport: Decodable, Equatable, Sendable {
             case "preserved-verbatim": return "Kept unchanged in the file, not shown here"
             case "dropped-on-edit": return "Lost if the surrounding text is edited"
             case "not-rendered": return "Not shown here"
+            case "placeholder-rendered": return "Shown as a placeholder, and kept when you save"
             default: return handling
             }
         }
@@ -24,6 +25,14 @@ public struct FidelityReport: Decodable, Equatable, Sendable {
     public let unsupported: [Construct]
     public let contentLoss: Bool
 
+    public var bannerText: String {
+        if contentLoss { return "Saving will remove parts of this document." }
+        let placeholders = unsupported.filter { $0.handling == "placeholder-rendered" }.count
+        if placeholders == 0 { return "Some of this document isn’t shown." }
+        let kept = "Some content appears as a placeholder and is kept when you save."
+        return placeholders == unsupported.count ? kept : kept + " Some isn’t shown."
+    }
+
     enum CodingKeys: String, CodingKey {
         case format, level, unsupported
         case preservedParts = "preserved_parts"
@@ -33,7 +42,7 @@ public struct FidelityReport: Decodable, Equatable, Sendable {
     init(json: Data) throws { self = try JSONDecoder().decode(Self.self, from: json) }
 }
 
-/// Display list JSON v1. All lengths are integer milli-points.
+/// Display list JSON v1, with the contract v1.1 additions. All lengths are integer milli-points.
 public struct DisplayList: Decodable, Equatable, Sendable {
     public struct Page: Decodable, Equatable, Sendable {
         public let w: Int
@@ -69,17 +78,14 @@ public struct DisplayList: Decodable, Equatable, Sendable {
 
         public var byteEnd: Int { byteStart + text.utf8.count }
 
-        /// Caret stops of this run: byte offset in the paragraph and x, in order, ends included.
-        /// Stops that fall inside a grapheme cluster are left out.
+        /// Byte offset in the paragraph and x of every scalar edge in this run, in order, ends included.
+        /// Some fall inside a character; the core's boundaries say which.
         public var caretStops: [(byte: Int, x: Int)] {
             var stops: [(Int, Int)] = [(byteStart, x)]
-            var byte = byteStart, position = x, scalar = 0
-            for character in text {
-                for unicode in character.unicodeScalars {
-                    byte += UTF8.width(unicode)
-                    if scalar < advances.count { position += advances[scalar] }
-                    scalar += 1
-                }
+            var byte = byteStart, position = x
+            for (scalar, unicode) in text.unicodeScalars.enumerated() {
+                byte += UTF8.width(unicode)
+                if scalar < advances.count { position += advances[scalar] }
                 stops.append((byte, position))
             }
             return stops
@@ -97,11 +103,27 @@ public struct DisplayList: Decodable, Equatable, Sendable {
         public var byteEnd: Int { runs.last?.byteEnd ?? 0 }
     }
 
+    /// Content the core doesn't lay out yet, such as a table. It must stay visible.
+    public struct Block: Decodable, Equatable, Sendable {
+        public let kind: String
+        public let y: Int
+        public let h: Int
+        public let label: String
+    }
+
     public let v: Int
     public let page: Page
     /// Pages are stacked without gaps: page n starts at y = n × page.h.
     public let pages: Int
     public let lines: [Line]
+    private let blocks: [Block]?
+    /// In document order. Like a line's, a block's `y` is measured from the top of the first page.
+    public var placeholders: [Block] { blocks ?? [] }
+
+    public func rect(of block: Block) -> CGRect {
+        CGRect(x: CGFloat(page.margin) / 1000, y: CGFloat(block.y) / 1000,
+               width: CGFloat(page.w - 2 * page.margin) / 1000, height: CGFloat(block.h) / 1000)
+    }
 
     init(json: Data) throws {
         self = try JSONDecoder().decode(Self.self, from: json)

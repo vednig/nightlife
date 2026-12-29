@@ -26,8 +26,8 @@ final class MobileDocument: ObservableObject {
     struct AlertText: Identifiable { let id = UUID(); let title: String; let message: String }
 
     private var acceptedLoss = false
-    /// Making a draft clears the core's dirty state although the user's file was not written.
-    private var draftTaken = false
+    /// Opened from the draft: unsaved, although the core sees no change since it was opened.
+    private var recovered = false
     /// What to do once a save the user asked for has finished.
     private var afterSave: Next?
 
@@ -43,7 +43,7 @@ final class MobileDocument: ObservableObject {
             if let data = try? Data(contentsOf: Self.draft), let editor = try? EditorController(document: Engine.core.get().openDocx(data)) {
                 show(editor, url: nil)
                 isEdited = true
-                draftTaken = true
+                recovered = true
             } else {
                 show(try EditorController(document: Engine.core.get().newDocument()), url: nil)
             }
@@ -55,14 +55,14 @@ final class MobileDocument: ObservableObject {
         next.onChange = { [weak self] _ in
             guard let self else { return }
             // The core compares content, so undoing back to the saved text is clean again.
-            let edited = self.draftTaken || (try? next.document.isDirty()) ?? true
+            let edited = self.recovered || (try? next.document.isDirty()) ?? true
             if edited != self.isEdited { self.isEdited = edited }
         }
         next.onError = { [weak self] in self?.report($0) }
         editor = next
         self.url = url
         isEdited = false
-        draftTaken = false
+        recovered = false
         acceptedLoss = false
         bannerDismissed = false
     }
@@ -158,9 +158,10 @@ final class MobileDocument: ObservableObject {
     func cancelLoss() { pendingLoss = nil; afterSave = nil }
 
     private func saved(to url: URL) {
+        do { try editor?.document.markSaved() } catch { report(error) }
         self.url = url
         isEdited = false
-        draftTaken = false
+        recovered = false
         try? FileManager.default.removeItem(at: Self.draft)
         if let next = afterSave {
             afterSave = nil
@@ -211,7 +212,6 @@ final class MobileDocument: ObservableObject {
             editor.commitMarked()
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try editor.document.saveDocx().write(to: Self.draft, options: .atomic)
-            draftTaken = true
         } catch { report(error) }
     }
 
