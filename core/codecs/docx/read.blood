@@ -16,7 +16,12 @@ priv struct Items {
     roles: Vec<Role>
 }
 
+/// Equal neighbouring runs become one here: files can hold hundreds of thousands of them.
 priv fn Items.add(mut s: Items, move it: nightlife.model.Inline, role: Role) {
+    if it is .Text { text, props, attrs, fmt } && s.list.len() > 0 {
+        let same = if s.list[s.list.len() - 1] is .Text { props: p, attrs: a, fmt: f, .. } { f == fmt && p == props && a == attrs } else { false }
+        if same { nightlife.model.extend_last(mut s.list, text); return }
+    }
     s.list.push(move it)
     s.roles.push(role)
 }
@@ -27,22 +32,53 @@ pub struct Body {
     /// Everything before the first block and after the last one, verbatim.
     pub head: str
     pub tail: str
+    /// Raw final section properties, or empty.
+    pub section: str
+    pub facts: Facts
 }
 
-pub fn read_body(t: Tree, location: str, mut facts: Vec<Fact>) -> Body fails { DocxError } {
+/// What reading carries along.
+priv struct Reader {
+    n: Names
+    location: str
+    facts: Facts
+    /// Bytes that may still be spent on repeating a run's properties for each of its anchors.
+    spare: u64
+    text: u64
+}
+
+priv fn Reader.note(mut r: Reader, construct: str, handling: Handling) { r.facts.note(construct, handling, r.location) }
+
+/// Count an anchor or block under what the user sees of it.
+priv fn Reader.note_seen(mut r: Reader, t: Tree, i: u64, look: nightlife.model.Look) {
+    let how: Handling = match look {
+        .Shown { .. } => .Placeholder,
+        .Hidden => .Preserved,
+        // Drawn as what it is.
+        .LineEnd | .PageEnd => return,
+    }
+    r.facts.note_opaque(r.n, t, i, how, r.location)
+}
+
+/// Files may be twice as large as the editor lets a document grow.
+const MAX_TEXT: u64 = 16_777_216
+const MAX_PARAGRAPHS: u64 = 500_000
+
+pub fn read_body(t: Tree, location: str) -> Body fails { DocxError } {
     let root = t.root()
     let .Some(n) = Names.of_root(t, root) else {
         fail .Refused { why: "the main part is not WordprocessingML" }
     }
     if !n.is(t, root, "document") { fail .Refused { why: "the main part is not a w:document" } }
+    let r = Reader { n: move n, location: location.clone(), facts: Facts.new(), spare: 2 * t.src.len() + 16_777_216, text: 0 }
     let body: u64 = 0
     let c = t.first(root)
     while c < t.end(root) {
-        if n.is(t, c, "body") {
+        if r.n.is(t, c, "body") {
             if body != 0 { fail .Bad { why: "more than one w:body" } }
             body = c
         } else if t.is_element(c) {
-            note_opaque(mut facts, n, t, c, location)
+            r.facts.note_opaque(r.n, t, c, .Preserved, location)
         }
         c = t.next(c)
     }
@@ -51,20 +87,31 @@ pub fn read_body(t: Tree, location: str, mut facts: Vec<Fact>) -> Body fails { D
     let paras: u64 = 0
     // Where a paragraph goes if the body has none: before the final section properties.
     let last_section: Option<u64> = .None
+    let section = ""
+    let sections: u64 = 0
     c = t.first(body)
     while c < t.end(body) {
         let span = t.span(c)
-        if n.is(t, c, "p") && !rebinds(t, n, c) {
-            blocks.push(.Para { p: read_paragraph(t, n, c, location, mut facts) })
+        if r.n.is(t, c, "p") && !rebinds(t, r.n, c) && !too_many_names(t, c) {
+            let p = read_paragraph(t, mut r, c)
+            if p.section != "" { sections += 1 }
+            blocks.push(.Para { p: move p })
             paras += 1
+            if paras > MAX_PARAGRAPHS { fail .Refused { why: "over the limit of $MAX_PARAGRAPHS paragraphs" } }
+            if r.text > MAX_TEXT { fail .Refused { why: "over the limit of $MAX_TEXT bytes of text" } }
+        } else if r.n.is(t, c, "sectPr") {
+            last_section = .Some(blocks.len())
+            section = t.raw(c)
+            // The first section sets the page; headers, columns and the like are not drawn.
+            if sections > 0 || !is_plain_section(t, r.n, c) { r.note("w:sectPr", .NotRendered) }
+            blocks.push(.Opaque { span, kind: "", label: "" })
         } else {
-            if n.is(t, c, "sectPr") {
-                last_section = .Some(blocks.len())
-                if t.raw(c) != default_section() { note(mut facts, "w:sectPr", .NotRendered, location) }
-            } else {
-                note_opaque(mut facts, n, t, c, location)
+            let look = look_of(r.n, t, c)
+            r.note_seen(t, c, look)
+            match look {
+                .Shown { kind } => blocks.push(.Opaque { span, kind: kind.clone(), label: block_label(r.n, t, c) }),
+                _ => blocks.push(.Opaque { span, kind: "", label: "" }),
             }
-            blocks.push(.Opaque { span })
         }
         c = t.next(c)
     }
@@ -77,71 +124,105 @@ pub fn read_body(t: Tree, location: str, mut facts: Vec<Fact>) -> Body fails { D
     }
     let node = t.nodes[body]
     let total = t.src.len()
+    let Reader { n: names, facts, .. } = move r
     if node.kind is .EmptyTag {
         let head = t.slice(0, node.start.to_u64())
-        head.push("<${n.w}body${t.attrs_raw(body)}>")
-        let tail = "</${n.w}body>"
+        head.push("<${names.w}body${t.attrs_raw(body)}>")
+        let tail = "</${names.w}body>"
         tail.push(t.slice(node.end.to_u64(), total))
-        return Body { blocks: move blocks, names: move n, head: move head, tail: move tail }
+        return Body { blocks: move blocks, names: move names, head: move head, tail: move tail, section: move section, facts: move facts }
     }
     Body {
-        blocks: move blocks, names: move n, head: t.slice(0, node.end.to_u64()),
-        tail: t.slice(t.nodes[node.close.to_u64()].start.to_u64(), total),
+        blocks: move blocks, names: move names, head: t.slice(0, node.end.to_u64()),
+        tail: t.slice(t.nodes[node.close.to_u64()].start.to_u64(), total), section: move section, facts: move facts,
     }
 }
 
-/// Does anything in element `i` bind the WordprocessingML namespace or its prefix differently from
-/// the root? Then names cannot be compared by prefix, and the block stays opaque.
+/// Does anything in element `i` bind a prefix differently from what `n` says it means? Then names
+/// cannot be compared by prefix, and the block stays opaque.
 priv fn rebinds(t: Tree, n: Names, i: u64) -> bool {
     let s = t.span(i)
     if std.bytes.find(t.src, s.start, s.end, "xmlns") == s.end { return false }
-    let own = if n.w == "" { "xmlns" } else { "xmlns:${n.w[..n.w.len() - 1]}" }
     for c in i..t.nodes[i].close.to_u64() + 1 {
         if !t.is_element(c) { continue }
+        let tag = t.nodes[c]
+        if std.bytes.find(t.src, tag.name_end.to_u64(), tag.end.to_u64(), "xmlns") == tag.end.to_u64() { continue }
         for a in t.attributes(c) {
-            if !a.0.starts_with("xmlns") { continue }
-            if (a.0 == own) != (a.1 == n.uri) { return true }
+            let prefix = if a.0 == "xmlns" { "" } else if a.0.starts_with("xmlns:") { "${a.0[6..]}:" } else { continue }
+            if n.means(prefix) != (a.1 == n.uri) { return true }
         }
     }
     false
 }
 
-priv fn read_paragraph(t: Tree, n: Names, i: u64, location: str, mut facts: Vec<Fact>) -> nightlife.model.Paragraph {
+/// Attributes of a paragraph that its content may rely on: namespace declarations, and the
+/// compatibility attributes that name prefixes.
+priv fn is_binding(name: str) -> bool {
+    name.starts_with("xmlns") || name.ends_with(":Ignorable") || name.ends_with(":ProcessContent") || name.ends_with(":MustUnderstand")
+}
+
+/// More declarations on one paragraph than any real writer makes. Splitting it could repeat them, so it
+/// stays opaque.
+priv fn too_many_names(t: Tree, i: u64) -> bool {
+    let raw = t.attrs_raw(i)
+    if raw.len() < 1024 { return false }
+    let count: u64 = 0
+    for a in t.attributes(i) { if is_binding(a.0) { count += 1 } }
+    count > 32 || (count > 0 && raw.len() > 4096)
+}
+
+priv fn attr_text(list: Vec<(str, str)>, bindings: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    for a in list {
+        if is_binding(a.0) != bindings { continue }
+        out.push_byte(' ')
+        out.push_str(a.0)
+        out.push_str("=\"")
+        xml.escape_attr(mut out, a.1)
+        out.push_byte('"')
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragraph {
     let items = Items { list: [], roles: [] }
     let props = ""
     let section = ""
     let mark = ""
     let mark_fmt: u32 = 0
+    let page_before = false
     let c = t.first(i)
     let from = c
     while c < t.end(i) {
-        if n.is(t, c, "pPr") && props == "" {
+        if r.n.is(t, c, "pPr") && props == "" {
             // Leading only: anything before it (whitespace) is not content.
             let k = t.first(c)
-            let kept = "<${n.w}pPr${t.attrs_raw(c)}>"
+            let kept = "<${r.n.w}pPr${t.attrs_raw(c)}>"
             while k < t.end(c) {
-                if n.is(t, k, "sectPr") {
+                if r.n.is(t, k, "sectPr") {
                     section = t.raw(k)
-                    note(mut facts, "w:sectPr", .NotRendered, location)
+                    r.note("w:sectPr", .NotRendered)
                 } else {
                     kept.push(t.raw(k))
-                    if n.is(t, k, "rPr") {
-                        mark = mark_props(t, n, k, location, mut facts)
-                        mark_fmt = read_format(n, t, k)
+                    if r.n.is(t, k, "rPr") {
+                        mark = mark_props(t, mut r, k)
+                        mark_fmt = read_format(r.n, t, k)
+                    } else if r.n.is(t, k, "pageBreakBefore") {
+                        page_before = is_on(r.n, t, k)
                     } else if t.is_element(k) {
-                        note(mut facts, n.display(t, k), .NotRendered, location)
+                        r.note(r.n.display(t, k), .NotRendered)
                     }
                 }
                 k = t.next(k)
             }
-            kept.push("</${n.w}pPr>")
+            kept.push("</${r.n.w}pPr>")
             props = move kept
-            read_inlines(t, n, from, c, 0, location, mut facts, mut items)
+            read_inlines(t, mut r, from, c, 0, mut items)
             from = t.next(c)
         }
         c = t.next(c)
     }
-    read_inlines(t, n, from, t.end(i), 0, location, mut facts, mut items)
+    read_inlines(t, mut r, from, t.end(i), 0, mut items)
     let Items { list, roles } = move items
     let inlines = pair_fields(move list, roles)
     if !inlines.any({ it => it is .Text { .. } }) {
@@ -149,52 +230,54 @@ priv fn read_paragraph(t: Tree, n: Names, i: u64, location: str, mut facts: Vec<
         inlines.push(.Text { text: "", props: move mark, attrs: "", fmt: mark_fmt })
     }
     let attrs = t.attrs_raw(i)
-    let decls = ns_decls(t, i)
-    if decls.len() > 0 {
-        // Anchors may move to another paragraph, so each must carry the prefixes it relies on.
-        let bound: Vec<nightlife.model.Inline> = []
-        for it in move inlines { bound.push(with_ns(move it, decls)) }
-        inlines = move bound
-        props = inject(props, decls)
-        section = inject(section, decls)
+    let binds = ""
+    let all = scan_attributes(attrs)
+    if all.any({ a => is_binding(a.0) }) {
+        binds = attr_text(all, true)
+        attrs = attr_text(all, false)
+        // These two may end up on another paragraph.
+        props = inject(props, binds)
+        section = inject(section, binds)
     }
     nightlife.model.Paragraph {
-        inlines: move inlines, props: move props, attrs: move attrs, section: move section, origin: .Some(t.span(i)),
+        inlines: move inlines, props: move props, attrs: move attrs, binds: move binds, page_before,
+        section: move section, origin: .Some(t.span(i)),
     }
 }
 
 /// The paragraph mark's `w:rPr` without its revision marks, as run properties for new text.
-priv fn mark_props(t: Tree, n: Names, i: u64, location: str, mut facts: Vec<Fact>) -> str {
+priv fn mark_props(t: Tree, mut r: Reader, i: u64) -> str {
     let out = ""
     let c = t.first(i)
     while c < t.end(i) {
-        let local = n.local(t, c) ?? ""
+        let local = r.n.local(t, c) ?? ""
         match local {
-            "ins" | "del" | "moveFrom" | "moveTo" | "rPrChange" => note(mut facts, "w:$local", .Preserved, location),
+            "ins" | "del" | "moveFrom" | "moveTo" | "rPrChange" => r.note("w:$local", .Preserved),
             _ => out.push(t.raw(c)),
         }
         c = t.next(c)
     }
-    if out == "" { "" } else { "<${n.w}rPr>$out</${n.w}rPr>" }
+    if out == "" { "" } else { "<${r.n.w}rPr>$out</${r.n.w}rPr>" }
 }
 
-priv fn read_inlines(t: Tree, n: Names, from: u64, to: u64, depth: u64, location: str, mut facts: Vec<Fact>, mut out: Items) {
+priv fn read_inlines(t: Tree, mut r: Reader, from: u64, to: u64, depth: u64, mut out: Items) {
     let c = from
     while c < to {
-        if n.is(t, c, "r") {
-            read_run(t, n, c, location, mut facts, mut out)
-        } else if container_content(t, n, c) is .Some(inner) && depth < MAX_NESTING {
-            note(mut facts, n.display(t, c), .Preserved, location)
+        if r.n.is(t, c, "r") {
+            read_run(t, mut r, c, mut out)
+        } else if container_content(t, r.n, c) is .Some(inner) && depth < MAX_NESTING {
+            r.note(r.n.display(t, c), .Preserved)
             let s = t.span(c)
             let start = t.nodes[inner]
             let stop = t.nodes[start.close.to_u64()]
             let close = t.slice(stop.start.to_u64(), s.end)
             out.add(.Open { raw: t.slice(s.start, start.end.to_u64()), close: close.clone(), splits: true }, .Plain)
-            read_inlines(t, n, t.first(inner), t.end(inner), depth + 1, location, mut facts, mut out)
+            read_inlines(t, mut r, t.first(inner), t.end(inner), depth + 1, mut out)
             out.add(.Close { raw: move close }, .Plain)
         } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
-            note_opaque(mut facts, n, t, c, location)
-            out.add(.Opaque { raw: t.raw(c) }, .Plain)
+            let look = look_of(r.n, t, c)
+            r.note_seen(t, c, look)
+            out.add(.Opaque { raw: t.raw(c), look: move look }, .Plain)
         }
         c = t.next(c)
     }
@@ -218,31 +301,51 @@ priv fn container_content(t: Tree, n: Names, i: u64) -> Option<u64> {
 
 /// One `w:r`. Text, tabs and soft breaks become text; any other child becomes an anchor wrapped in a
 /// run with the same properties.
-priv fn read_run(t: Tree, n: Names, i: u64, location: str, mut facts: Vec<Fact>, mut out: Items) {
+priv fn read_run(t: Tree, mut r: Reader, i: u64, mut out: Items) {
     let attrs = t.attrs_raw(i)
     let props = ""
     let fmt: u32 = 0
+    let c = t.first(i)
+    let children: u64 = 0
+    while c < t.end(i) {
+        if r.n.is(t, c, "rPr") && props == "" && children == 0 {
+            props = t.raw(c)
+            fmt = read_format(r.n, t, c)
+            note_run_props(t, mut r, c)
+        } else if t.is_element(c) || !blank(t.content(c)) { children += 1 }
+        c = t.next(c)
+    }
+    // Every child may repeat the properties. A run where that adds up stays in one piece.
+    let cost = children * (attrs.len() + props.len())
+    if cost > r.spare {
+        let look = look_of(r.n, t, i)
+        r.note_seen(t, i, look)
+        out.add(.Opaque { raw: t.raw(i), look: move look }, .Plain)
+        return
+    }
+    r.spare -= cost
     let text = ""
     let made = false
-    let c = t.first(i)
+    let before = true
+    c = t.first(i)
     while c < t.end(i) {
         let next = t.next(c)
-        if n.is(t, c, "rPr") && props == "" && !made {
-            props = t.raw(c)
-            fmt = read_format(n, t, c)
-            note_run_props(t, n, c, location, mut facts)
-        } else if plain_text(t, n, c) is .Some(s) {
+        if before && props != "" && r.n.is(t, c, "rPr") {
+            before = false
+        } else if plain_text(t, r.n, c) is .Some(s) {
             text.push(s)
+            r.text += s.len()
         } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
             if text.len() > 0 {
                 out.add(.Text { text: std.mem.take(mut text), props: props.clone(), attrs: attrs.clone(), fmt }, .Plain)
             }
             made = true
-            note_opaque(mut facts, n, t, c, location)
-            let role: Role = if n.is(t, c, "fldChar") {
-                match t.attr(c, "${n.attr}fldCharType") ?? "" { "begin" => .FieldBegin, "end" => .FieldEnd, _ => .Plain }
+            let look = look_of(r.n, t, c)
+            r.note_seen(t, c, look)
+            let role: Role = if r.n.is(t, c, "fldChar") {
+                match r.n.attr_of(t, c, "fldCharType") ?? "" { "begin" => .FieldBegin, "end" => .FieldEnd, _ => .Plain }
             } else { .Plain }
-            out.add(.Opaque { raw: "<${n.w}r$attrs>$props${t.raw(c)}</${n.w}r>" }, role)
+            out.add(.Opaque { raw: "<${r.n.w}r$attrs>$props${t.raw(c)}</${r.n.w}r>", look: move look }, role)
         }
         c = next
     }
@@ -250,20 +353,20 @@ priv fn read_run(t: Tree, n: Names, i: u64, location: str, mut facts: Vec<Fact>,
         out.add(.Text { text: move text, props: move props, attrs: move attrs, fmt }, .Plain)
     } else if !made {
         // A run without content still carries properties; keep it as it is.
-        out.add(.Opaque { raw: t.raw(i) }, .Plain)
+        out.add(.Opaque { raw: t.raw(i), look: .Hidden }, .Plain)
     }
 }
 
-priv fn note_run_props(t: Tree, n: Names, i: u64, location: str, mut facts: Vec<Fact>) {
+priv fn note_run_props(t: Tree, mut r: Reader, i: u64) {
     let c = t.first(i)
     while c < t.end(i) {
         if t.is_element(c) {
-            let name = n.display(t, c)
+            let name = r.n.display(t, c)
             match name {
                 // Modelled, or with no effect on what is drawn.
                 "w:b" | "w:bCs" | "w:i" | "w:iCs" | "w:u" | "w:lang" | "w:noProof" => (),
-                "w:rPrChange" => note(mut facts, name, .Preserved, location),
-                _ => note(mut facts, name, .NotRendered, location),
+                "w:rPrChange" => r.note(name, .Preserved),
+                _ => r.note(name, .NotRendered),
             }
         }
         c = t.next(c)
@@ -275,7 +378,7 @@ priv fn plain_text(t: Tree, n: Names, i: u64) -> Option<str> {
     if n.is(t, i, "tab") { return if t.attrs_raw(i) == "" { .Some("\t") } else { .None } }
     if n.is(t, i, "br") {
         for a in t.attributes(i) {
-            if !(a.0 == "${n.attr}type" && a.1 == "textWrapping") { return .None }
+            if !a.0.ends_with("type") || a.1 != "textWrapping" { return .None }
         }
         let s = ""
         s.push_byte(nightlife.model.LINE_BREAK)
@@ -327,14 +430,14 @@ priv fn pair_fields(move list: Vec<nightlife.model.Inline>, roles: Vec<Role>) ->
                 },
                 .Plain => (),
             },
-            .Text { .. } => (),
+            .Text { .. } | .Scope { .. } => (),
         }
     }
     let out: Vec<nightlife.model.Inline> = []
     let i: u64 = 0
     for it in move list {
         let mate = pair[i]
-        if it is .Opaque { raw } && mate != i {
+        if it is .Opaque { raw, .. } && mate != i {
             out.push(if mate > i { .Open { raw: raw.clone(), close: "", splits: false } } else { .Close { raw: raw.clone() } })
         } else {
             out.push(move it)
@@ -344,38 +447,39 @@ priv fn pair_fields(move list: Vec<nightlife.model.Inline>, roles: Vec<Role>) ->
     out
 }
 
-/// Namespace declarations on the tag of `i`, as raw attributes.
-priv fn ns_decls(t: Tree, i: u64) -> Vec<(str, str)> {
-    [(a.0.clone(), a.1.clone()) for a in t.attributes(i) if a.0.starts_with("xmlns")]
-}
-
-priv fn with_ns(move it: nightlife.model.Inline, decls: Vec<(str, str)>) -> nightlife.model.Inline {
-    match move it {
-        .Text { text, props, attrs, fmt } => .Text { text, props: inject(props, decls), attrs, fmt },
-        .Open { raw, close, splits } => .Open { raw: inject(raw, decls), close, splits },
-        .Opaque { raw } => .Opaque { raw: inject(raw, decls) },
-        .Close { raw } => .Close { raw },
-    }
-}
-
-/// Add `decls` to the first tag of `raw`, except those it already declares.
-priv fn inject(raw: str, decls: Vec<(str, str)>) -> str {
+/// Is prefix `p` (without colon) used in `raw`? May say yes for look-alike text, which is harmless.
+priv fn uses(raw: str, p: str) -> bool {
     let b: [u8] = raw
-    if b.len() < 2 || b[0] != '<' || b[1] == '!' || b[1] == '?' { return raw.clone() }
-    let at: u64 = 1
-    while at < b.len() && !is_space(b[at]) && b[at] != '>' && b[at] != '/' { at += 1 }
-    let stop = std.bytes.find_byte(b, at, b.len(), '>')
-    let extra = std.bytes.Bytes.new()
-    for d in decls {
-        let key = " ${d.0}="
-        if std.bytes.find(b, at, stop, key) < stop { continue }
-        extra.push_str(key)
-        extra.push_byte('"')
-        xml.escape_attr(mut extra, d.1)
-        extra.push_byte('"')
+    std.bytes.find(b, 0, b.len(), "$p:") < b.len()
+}
+
+/// Add to the first tag of `raw` those of `binds` that `raw` relies on and does not declare itself.
+pub fn inject(raw: str, binds: str) -> str {
+    let b: [u8] = raw
+    if binds == "" || b.len() < 2 || b[0] != '<' || b[1] == '!' || b[1] == '?' { return raw.clone() }
+    let (name_end, stop) = first_tag(b)
+    let have = [std.text.from_utf8_lossy(b[s.name..s.name_end]) for s in attr_spans(b, name_end, stop)]
+    let list = scan_attributes(binds)
+    let used = [d.0 == "xmlns" || (d.0.starts_with("xmlns:") && uses(raw, d.0[6..])) for d in list]
+    // `mc:Ignorable="z"` matters when z is used, and then needs the declarations of mc and of all it names.
+    for i in 0..list.len() {
+        if list[i].0.starts_with("xmlns") { continue }
+        let names = list[i].1.split(" ")
+        let matters = false
+        for k in 0..list.len() { if used[k] && names.any({ x => list[k].0 == "xmlns:$x" }) { matters = true } }
+        if !matters { continue }
+        used[i] = true
+        for k in 0..list.len() {
+            if names.any({ x => list[k].0 == "xmlns:$x" }) || (list[k].0.starts_with("xmlns:") && list[i].0.starts_with("${list[k].0[6..]}:")) { used[k] = true }
+        }
     }
-    let out = raw[..at].clone()
-    out.push(std.text.from_utf8_lossy(extra))
-    out.push(raw[at..])
+    let extra: Vec<(str, str)> = []
+    for i in 0..list.len() {
+        if used[i] && !have.any({ x => x == list[i].0 }) { extra.push((list[i].0.clone(), list[i].1.clone())) }
+    }
+    if extra.len() == 0 { return raw.clone() }
+    let out = raw[..name_end].clone()
+    out.push(attr_text(extra, true))
+    out.push(raw[name_end..])
     out
 }

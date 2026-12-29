@@ -7,6 +7,8 @@ pub enum DocxError {
     Bad { why: str }
     /// Recognised, but deliberately not handled.
     Refused { why: str }
+    /// The core was about to write a file it could not read back.
+    Internal { why: str }
 }
 
 @derive(Copy)
@@ -27,7 +29,9 @@ pub struct Tree {
     pub nodes: Vec<Node>
 }
 
-const MAX_XML_BYTES: u64 = 1_073_741_824
+const MAX_XML_BYTES: u64 = 67_108_864
+/// Most tags, texts and comments in one part. Bounds memory: a node takes 36 bytes.
+const MAX_NODES: u64 = 4_000_000
 
 pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
     if src.len() > MAX_XML_BYTES { fail .Refused { why: "XML part is too large" } }
@@ -73,6 +77,7 @@ pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
             .Pi => if at <= 1 && std.bytes.eq(t.qualified(src), "xml") { check_encoding(t.content(src))? },
             .Comment => (),
         }
+        if at >= MAX_NODES { fail .Refused { why: "over the limit of $MAX_NODES XML nodes in one part" } }
         nodes.push(node)
     }
     if open.len() > 0 { fail .Bad { why: "unclosed XML element" } }
@@ -151,24 +156,93 @@ pub fn Tree.attr(t: Tree, i: u64, qualified: str) -> Option<str> {
 }
 
 /// Attributes as (qualified name, decoded value).
-pub fn Tree.attributes(t: Tree, i: u64) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = []
-    let raw = t.attrs_raw(i)
-    let b: [u8] = raw
-    let at: u64 = 0
-    while at < b.len() {
-        while at < b.len() && is_space(b[at]) { at += 1 }
-        let from = at
-        while at < b.len() && b[at] != '=' && !is_space(b[at]) { at += 1 }
-        let name = std.text.from_utf8_lossy(b[from..at])
-        while at < b.len() && b[at] != '"' && b[at] != '\'' { at += 1 }
-        if at >= b.len() { break }
+pub fn Tree.attributes(t: Tree, i: u64) -> Vec<(str, str)> { scan_attributes(t.attrs_raw(i)) }
+
+/// Byte ranges of one attribute: its name and its raw value without the quotes.
+@derive(Copy)
+priv struct AttrSpan { name: u64, name_end: u64, value: u64, value_end: u64 }
+
+/// The attributes in `b[from..to]`, which holds only attributes and white space.
+priv fn attr_spans(b: [u8], from: u64, to: u64) -> Vec<AttrSpan> {
+    let out: Vec<AttrSpan> = []
+    let at = from
+    loop {
+        while at < to && is_space(b[at]) { at += 1 }
+        let name = at
+        while at < to && b[at] != '=' && !is_space(b[at]) { at += 1 }
+        let name_end = at
+        while at < to && b[at] != '"' && b[at] != '\'' { at += 1 }
+        if at >= to { return out }
         let q = b[at]
-        let v = at + 1
-        at = v
-        while at < b.len() && b[at] != q { at += 1 }
-        out.push((move name, xml.decode(b[v..std.num.min(at, b.len())])))
+        let value = at + 1
+        at = value
+        while at < to && b[at] != q { at += 1 }
+        out.push(AttrSpan { name, name_end, value, value_end: at })
         at += 1
     }
+}
+
+/// Raw attribute text as (qualified name, decoded value).
+priv fn scan_attributes(raw: str) -> Vec<(str, str)> {
+    let b: [u8] = raw
+    let out: Vec<(str, str)> = []
+    for s in attr_spans(b, 0, b.len()) { out.push((std.text.from_utf8_lossy(b[s.name..s.name_end]), xml.decode(b[s.value..s.value_end]))) }
     out
+}
+
+/// The first tag of `b`: end of its name, and the index of its closing `>`. Quoted values may hold `>`.
+priv fn first_tag(b: [u8]) -> (u64, u64) {
+    let at: u64 = 1
+    while at < b.len() && !is_space(b[at]) && b[at] != '>' && b[at] != '/' { at += 1 }
+    let name_end = at
+    let quote: u8 = 0
+    while at < b.len() {
+        let c = b[at]
+        if quote != 0 { if c == quote { quote = 0 } } else if c == '"' || c == '\'' { quote = c } else if c == '>' { break }
+        at += 1
+    }
+    (name_end, at)
+}
+
+/// Namespace well-formedness, which the token scanner does not check: every prefix must be declared.
+pub fn Tree.check_names(t: Tree) fails { DocxError } {
+    let b = t.src.view_of()
+    let bound: Map<str, u64> = Map.new()
+    bound.insert("xml", 1)
+    bound.insert("xmlns", 1)
+    // Declarations to take back: (index of the end tag, prefix).
+    let undo: Vec<(u64, str)> = []
+    // The prefix found declared last, as a range of the source; most names share one.
+    let hit_from: u64 = 0
+    let hit_to: u64 = 0
+    for i in 0..t.nodes.len() {
+        while undo.len() > 0 && undo[undo.len() - 1].0 <= i {
+            if undo.try_pop() is .Some(u) { bound.insert(u.1.clone(), (bound.lookup_str(u.1) ?? 1) - 1) }
+            hit_to = 0
+            hit_from = 0
+        }
+        if !t.is_element(i) { continue }
+        let n = t.nodes[i]
+        let stop = n.end.to_u64() - (if n.kind is .EmptyTag { 2 } else { 1 })
+        let attrs = if stop > n.name_end.to_u64() { attr_spans(b, n.name_end.to_u64(), stop) } else { [] }
+        for a in attrs {
+            if !std.bytes.starts_with(b[a.name..a.name_end], "xmlns:") { continue }
+            if a.value == a.value_end { fail .Bad { why: "an XML namespace prefix is bound to nothing" } }
+            let prefix = std.text.from_utf8_lossy(b[a.name + 6..a.name_end])
+            if n.kind is .StartTag { undo.push((n.close.to_u64(), prefix.clone())) } else { undo.push((i + 1, prefix.clone())) }
+            bound.insert(move prefix, (bound.lookup_str(std.text.from_utf8_lossy(b[a.name + 6..a.name_end])) ?? 0) + 1)
+        }
+        for k in 0..attrs.len() + 1 {
+            let from = if k == 0 { n.name_start.to_u64() } else { attrs[k - 1].name }
+            let to = if k == 0 { n.name_end.to_u64() } else { attrs[k - 1].name_end }
+            let colon = std.bytes.find_byte(b, from, to, ':')
+            if colon == to { continue }
+            if hit_to > hit_from && std.bytes.eq(b[hit_from..hit_to], b[from..colon]) { continue }
+            if (bound.lookup_bytes(b[from..colon]) ?? 0) == 0 {
+                fail .Bad { why: "undeclared XML namespace prefix '${std.text.from_utf8_lossy(b[from..colon])}'" }
+            }
+            hit_from = from
+            hit_to = colon
+        }
+    }
 }

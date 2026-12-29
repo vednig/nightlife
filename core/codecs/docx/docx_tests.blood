@@ -82,9 +82,9 @@ test "corpus: editing any paragraph keeps the other parts, every anchor and ever
                 let xml_now = xml_of(d)?
                 for it in before.inlines {
                     match it {
-                        .Opaque { raw } => assert xml_now.contains(raw),
+                        .Opaque { raw, .. } => assert xml_now.contains(raw),
                         .Open { raw, .. } => assert xml_now.contains(raw),
-                        .Close { .. } | .Text { .. } => (),
+                        .Close { .. } | .Text { .. } | .Scope { .. } => (),
                     }
                 }
                 let saved = d.save()?
@@ -276,7 +276,7 @@ test "signed packages report the broken signature only after an edit" {
 priv fn verdict(bytes: [u8]) -> str {
     match try Docx.open(bytes) {
         .Ok(_) => "ok",
-        .Err(e) => match e { .Bad { .. } => "bad", .Refused { .. } => "refused" },
+        .Err(e) => match e { .Bad { .. } => "bad", .Refused { .. } => "refused", .Internal { .. } => "internal" },
     }
 }
 

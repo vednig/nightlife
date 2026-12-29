@@ -1,0 +1,81 @@
+/// Splitting a tracked insertion or content control repeats its start tag, and with it an id that must
+/// be unique. The model keeps the copies equal, so that joining restores the original; the writer
+/// numbers the later ones anew.
+namespace nightlife.docx
+
+pub struct Ids {
+    /// Start markup already written that carries an id.
+    priv seen: Set<str>
+    priv used: Option<Set<u64>>
+    priv next: u64
+}
+
+pub fn Ids.new() -> Ids { Ids { seen: Set.new(), used: .None, next: 1 } }
+
+/// Every number in an attribute whose name ends in `id`, `val` included since `w:id` elements use it.
+priv fn used_ids(src: [u8]) -> Set<u64> {
+    let out: Set<u64> = Set.new()
+    let at: u64 = 0
+    while at < src.len() {
+        let hit = std.bytes.find(src, at, src.len(), "id")
+        if hit == src.len() { break }
+        at = hit + 2
+        let i = at
+        // `w:id="7"` or `<w:id w:val="7"`.
+        while i < src.len() && i < at + 24 && src[i] != '"' && src[i] != '\'' && src[i] != '>' { i += 1 }
+        let v: u64 = 0
+        let digits: u64 = 0
+        i += 1
+        while i < src.len() && digits < 12 && src[i] >= '0' && src[i] <= '9' { v = v * 10 + (src[i] - '0').to_u64(); i += 1; digits += 1 }
+        if digits > 0 { out.insert(v) }
+    }
+    out
+}
+
+/// The element whose id identifies the container opened by `raw`, and the attribute holding it.
+priv fn id_holder(n: Names, t: Tree) -> Option<(u64, str)> {
+    let root = t.root()
+    match n.local(t, root) ?? "" {
+        "ins" | "moveTo" => .Some((root, "id")),
+        "sdt" => {
+            let c = t.first(root)
+            while c < t.end(root) {
+                if n.is(t, c, "sdtPr") {
+                    let k = t.first(c)
+                    while k < t.end(c) {
+                        if n.is(t, k, "id") { return .Some((k, "val")) }
+                        k = t.next(k)
+                    }
+                }
+                c = t.next(c)
+            }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+/// `raw`, the start of a container, as it should be written: with a fresh id if it was seen before.
+pub fn Ids.unique(mut ids: Ids, src: [u8], n: Names, raw: str, close: str) -> str fails { DocxError } {
+    if !ids.seen.contains(raw) { ids.seen.insert(raw.clone()); return raw.clone() }
+    let whole = raw.clone()
+    whole.push(close)
+    let t = Tree.parse(std.bytes.of_str(whole))?
+    let .Some(at) = id_holder(n, t) else { return raw.clone() }
+    let b: [u8] = raw
+    let tag = t.nodes[at.0]
+    for s in attr_spans(b, tag.name_end.to_u64(), tag.end.to_u64() - (if tag.kind is .EmptyTag { 2 } else { 1 })) {
+        let name = b[s.name..s.name_end]
+        if !std.bytes.ends_with(name, ":${at.1}") && !std.bytes.eq(name, at.1) { continue }
+        if ids.used.is_none() { ids.used = .Some(used_ids(src)) }
+        if ids.used is .Some(used) { while used.contains(ids.next) { ids.next += 1 } }
+        let out = raw[..s.value].clone()
+        out.push("${ids.next}")
+        out.push(raw[s.value_end..])
+        ids.next += 1
+        return out
+    }
+    raw.clone()
+}
+
+pub fn Ids.remember(mut ids: Ids, raw: str) { let _ = ids.seen.insert(raw.clone()) }

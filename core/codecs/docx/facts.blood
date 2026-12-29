@@ -1,13 +1,14 @@
-/// What the file contains that this core does not model, counted while reading.
+/// What the file contains that this core does not fully model, counted while reading.
 namespace nightlife.docx
 
 @derive(Copy, Eq)
-pub enum Handling { Preserved, NotRendered, Dropped }
+pub enum Handling { Preserved, NotRendered, Placeholder, Dropped }
 
 pub fn Handling.label(h: Handling) -> str {
     match h {
         .Preserved => "preserved-verbatim",
         .NotRendered => "not-rendered",
+        .Placeholder => "placeholder-rendered",
         .Dropped => "dropped-on-edit",
     }
 }
@@ -19,15 +20,29 @@ pub struct Fact {
     pub count: u64
 }
 
-pub fn note(mut facts: Vec<Fact>, construct: str, handling: Handling, location: str) {
-    for i in 0..facts.len() {
-        if facts[i].construct == construct && facts[i].handling == handling && facts[i].location == location {
-            facts[i].count += 1
-            return
-        }
-    }
-    facts.push(Fact { construct: construct.clone(), handling, location: location.clone(), count: 1 })
+/// Most distinct entries; a file with more gets one entry for all the others.
+const MAX_FACTS: u64 = 256
+const OTHERS: str = "other-constructs"
+
+pub struct Facts {
+    pub list: Vec<Fact>
+    priv index: Map<str, u64>
 }
+
+pub fn Facts.new() -> Facts { Facts { list: [], index: Map.new() } }
+
+pub fn Facts.note(mut f: Facts, construct: str, handling: Handling, location: str) {
+    let name = if f.list.len() >= MAX_FACTS && f.index.lookup_str(key(construct, handling, location)).is_none() { OTHERS } else { construct }
+    let k = key(name, handling, location)
+    if f.index.lookup_str(k) is .Some(at) {
+        f.list[at].count += 1
+    } else {
+        f.index.insert(move k, f.list.len())
+        f.list.push(Fact { construct: name.clone(), handling, location: location.clone(), count: 1 })
+    }
+}
+
+priv fn key(construct: str, handling: Handling, location: str) -> str { "$construct ${handling.label()} $location" }
 
 /// Constructs worth naming even when they sit inside something that is already opaque.
 const NESTED: [str; 20] = [
@@ -40,18 +55,18 @@ priv fn is_nested_notable(local: str) -> bool {
     false
 }
 
-/// Count element `i` and the notable constructs nested in it.
-pub fn note_opaque(mut facts: Vec<Fact>, n: Names, t: Tree, i: u64, location: str) {
+/// Count node `i` and the notable constructs nested in it.
+pub fn Facts.note_opaque(mut f: Facts, n: Names, t: Tree, i: u64, handling: Handling, location: str) {
     match t.nodes[i].kind {
-        .Comment => note(mut facts, "xml-comment", .Preserved, location),
-        .Pi => note(mut facts, "processing-instruction", .Preserved, location),
+        .Comment => f.note("xml-comment", handling, location),
+        .Pi => f.note("processing-instruction", handling, location),
         .StartTag | .EmptyTag => {
-            note(mut facts, n.display(t, i), .Preserved, location)
+            f.note(n.display(t, i), handling, location)
             for c in i + 1..t.end(i) {
-                if n.local(t, c) is .Some(l) && is_nested_notable(l) { note(mut facts, "w:$l", .Preserved, location) }
+                if n.local(t, c) is .Some(l) && is_nested_notable(l) { f.note("w:$l", handling, location) }
             }
         },
-        .Text | .Cdata => if !blank(t.content(i)) { note(mut facts, "stray-text", .Preserved, location) },
+        .Text | .Cdata => if !blank(t.content(i)) { f.note("stray-text", handling, location) },
         .EndTag | .Declaration => (),
     }
 }

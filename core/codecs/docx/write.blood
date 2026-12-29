@@ -4,13 +4,15 @@ namespace nightlife.docx
 pub fn write_body(src: [u8], n: Names, head: str, tail: str, blocks: [nightlife.model.Block]) -> Vec<u8> fails { DocxError } {
     let out = std.bytes.Bytes.with_capacity(src.len() + 1024)
     out.push_str(head)
+    let ids = Ids.new()
     for b in blocks {
         match b {
-            .Opaque { span } => out.push_bytes(src[span.start..span.end]),
+            .Opaque { span, .. } => out.push_bytes(src[span.start..span.end]),
             .Para { p } => if p.origin is .Some(span) {
                 out.push_bytes(src[span.start..span.end])
+                for it in p.inlines { if it is .Open { raw, splits, .. } && splits { ids.remember(raw) } }
             } else {
-                write_paragraph(mut out, n, p)?
+                write_paragraph(mut out, src, n, p, mut ids)?
             },
         }
     }
@@ -18,20 +20,28 @@ pub fn write_body(src: [u8], n: Names, head: str, tail: str, blocks: [nightlife.
     out.into_vec()
 }
 
-priv fn write_paragraph(mut out: std.bytes.Bytes, n: Names, p: nightlife.model.Paragraph) fails { DocxError } {
-    out.push_str("<${n.w}p${p.attrs}>")
+priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, p: nightlife.model.Paragraph, mut ids: Ids) fails { DocxError } {
+    out.push_str("<${n.w}p${p.attrs}${p.binds}>")
     out.push_str(with_section(n, p.props, p.section)?)
+    // Bindings that the paragraph's own tag does not provide.
+    let foreign = ""
     for it in p.inlines {
         match it {
             .Text { text, props, attrs, fmt } => if text.len() > 0 {
-                out.push_str("<${n.w}r$attrs>")
-                out.push_str(write_format(n, props, fmt)?)
+                let format = write_format(n, props, fmt)?
+                // Only the start of the run: the text itself uses no prefixes.
+                let start = "<${n.w}r$attrs>$format"
+                out.push_str(if foreign == "" { start } else { inject(start, foreign) })
                 write_text(mut out, n, text)
                 out.push_str("</${n.w}r>")
             },
-            .Open { raw, .. } => out.push_str(raw),
+            .Open { raw, close, splits } => {
+                let start = if splits { ids.unique(src, n, raw, close)? } else { raw.clone() }
+                out.push_str(inject(start, foreign))
+            },
             .Close { raw } => out.push_str(raw),
-            .Opaque { raw } => out.push_str(raw),
+            .Opaque { raw, .. } => out.push_str(if foreign == "" { raw } else { inject(raw, foreign) }),
+            .Scope { binds } => { foreign = if binds == p.binds { "" } else { binds.clone() } },
         }
     }
     out.push_str("</${n.w}p>")

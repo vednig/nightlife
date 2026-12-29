@@ -1,0 +1,70 @@
+/// Page geometry from `w:sectPr`.
+namespace nightlife.docx
+
+/// Nothing in the section but what layout honours or what has no effect with one column.
+priv fn is_plain_section(t: Tree, n: Names, i: u64) -> bool {
+    let c = t.first(i)
+    while c < t.end(i) {
+        if t.is_element(c) {
+            let plain = match n.local(t, c) ?? "" {
+                "pgSz" | "pgMar" | "docGrid" => true,
+                "cols" => { let k = n.attr_of(t, c, "num") ?? "1"; k == "1" },
+                "type" => { let k = n.val(t, c) ?? ""; k == "nextPage" },
+                _ => false,
+            }
+            if !plain { return false }
+        }
+        c = t.next(c)
+    }
+    true
+}
+
+/// A length in twentieths of a point, or with a unit in strict files, as milli-points.
+priv fn length(v: Option<str>) -> Option<u32> {
+    let .Some(s) = v else { return .None }
+    let b: [u8] = s
+    // Negative vertical margins mean "exactly this much".
+    let at: u64 = if b.len() > 0 && b[0] == '-' { 1 } else { 0 }
+    // Thousandths, so that "8.27in" works.
+    let n: u64 = 0
+    let digits: u64 = 0
+    while at < b.len() && b[at] >= '0' && b[at] <= '9' && digits < 9 { n = n * 10 + (b[at] - '0').to_u64(); at += 1; digits += 1 }
+    if digits == 0 { return .None }
+    n = n * 1000
+    if at < b.len() && b[at] == '.' {
+        let place: u64 = 100
+        at += 1
+        while at < b.len() && b[at] >= '0' && b[at] <= '9' { n += (b[at] - '0').to_u64() * place; place = place / 10; at += 1 }
+    }
+    let milli = match s[at..] {
+        "" => n / 20,
+        "pt" => n,
+        "in" => n * 72,
+        "pc" | "pi" => n * 12,
+        "cm" => n * 7200 / 254,
+        "mm" => n * 720 / 254,
+        _ => return .None,
+    }
+    if milli > 10_000_000 { .None } else { .Some(milli.to_u32()) }
+}
+
+priv fn read_page_setup(n: Names, raw: str) -> nightlife.layout.PageSetup {
+    let out = nightlife.layout.PageSetup.letter()
+    if raw == "" { return out }
+    let parsed = try Tree.parse(std.bytes.of_str(raw))
+    let .Ok(t) = move parsed else { return out }
+    let c = t.first(t.root())
+    while c < t.end(t.root()) {
+        if n.is(t, c, "pgSz") {
+            out.w = length(n.attr_of(t, c, "w")) ?? out.w
+            out.h = length(n.attr_of(t, c, "h")) ?? out.h
+        } else if n.is(t, c, "pgMar") {
+            out.top = length(n.attr_of(t, c, "top")) ?? out.top
+            out.bottom = length(n.attr_of(t, c, "bottom")) ?? out.bottom
+            out.left = (length(n.attr_of(t, c, "left")) ?? length(n.attr_of(t, c, "start")) ?? out.left) + (length(n.attr_of(t, c, "gutter")) ?? 0)
+            out.right = length(n.attr_of(t, c, "right")) ?? length(n.attr_of(t, c, "end")) ?? out.right
+        }
+        c = t.next(c)
+    }
+    out.sane()
+}

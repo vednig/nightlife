@@ -1,0 +1,90 @@
+/// What the user sees of markup the model does not hold. Nothing that shows on a page may vanish: it
+/// either breaks a line or page, or gets a labelled placeholder.
+namespace nightlife.docx
+
+/// WordprocessingML that draws nothing by itself.
+const INVISIBLE: [str; 38] = [
+    "bookmarkStart", "bookmarkEnd", "commentRangeStart", "commentRangeEnd", "permStart", "permEnd", "proofErr",
+    "lastRenderedPageBreak", "fldChar", "instrText", "delInstrText", "delText", "softHyphen", "annotationRef", "footnoteRef", "endnoteRef",
+    "separator", "continuationSeparator", "moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd",
+    "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd",
+    "customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd", "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd",
+    "pPr", "rPr", "sectPr", "tblPr", "sdtPr", "sdtEndPr", "smartTagPr", "customXmlPr",
+]
+
+/// Kind of placeholder for the inline or block node `i`.
+priv fn look_of(n: Names, t: Tree, i: u64) -> nightlife.model.Look {
+    if !t.is_element(i) {
+        return if t.nodes[i].kind is .Comment | .Pi { .Hidden } else { .Shown { kind: "text" } }
+    }
+    let .Some(local) = n.local(t, i) else {
+        let q = std.text.from_utf8_lossy(t.name(i))
+        return .Shown { kind: if q.ends_with(":oMath") || q.ends_with(":oMathPara") { "equation" } else { "object" } }
+    }
+    for x in INVISIBLE { if x == local { return .Hidden } }
+    match local {
+        "br" => match n.attr_of(t, i, "type") ?? "" { "page" | "column" => .PageEnd, _ => .LineEnd },
+        "cr" => .LineEnd,
+        "drawing" | "pict" => .Shown { kind: "image" },
+        "footnoteReference" => .Shown { kind: "footnote" },
+        "endnoteReference" => .Shown { kind: "endnote" },
+        "commentReference" => .Shown { kind: "comment" },
+        "sym" => .Shown { kind: "symbol" },
+        "noBreakHyphen" => .Shown { kind: "hyphen" },
+        "tab" | "ptab" => .Shown { kind: "tab" },
+        "del" | "moveFrom" => if has_content(n, t, i) { .Shown { kind: "deletion" } } else { .Hidden },
+        "r" | "t" | "p" | "sdt" | "hyperlink" | "ins" | "moveTo" | "smartTag" | "customXml" | "fldSimple" | "dir" | "bdo" =>
+            if has_content(n, t, i) { .Shown { kind: "text" } } else { .Hidden },
+        "tbl" => .Shown { kind: "table" },
+        _ => .Shown { kind: "object" },
+    }
+}
+
+/// Anything in `i` besides properties and white space?
+priv fn has_content(n: Names, t: Tree, i: u64) -> bool {
+    let c = t.first(i)
+    while c < t.end(i) {
+        if t.is_element(c) {
+            let local = n.local(t, c) ?? "?"
+            // Enter runs and other wrappers; take the first thing that is not a property list.
+            if !local.ends_with("Pr") {
+                if t.nodes[c].kind is .EmptyTag && (local == "r" || local == "t" || local == "p") { c = t.next(c); continue }
+                return true
+            }
+            c = t.next(c)
+        } else {
+            if t.nodes[c].kind is .Text | .Cdata && !blank(t.content(c)) { return true }
+            c = t.next(c)
+        }
+    }
+    false
+}
+
+/// What the placeholder of block `i` is called.
+priv fn block_label(n: Names, t: Tree, i: u64) -> str {
+    match n.local(t, i) ?? "" {
+        "tbl" => {
+            let rows: u64 = 0
+            let cols: u64 = 0
+            let r = t.first(i)
+            while r < t.end(i) {
+                if n.is(t, r, "tr") {
+                    rows += 1
+                    let k: u64 = 0
+                    let c = t.first(r)
+                    while c < t.end(r) { if n.is(t, c, "tc") { k += 1 }; c = t.next(c) }
+                    cols = std.num.max(cols, k)
+                }
+                r = t.next(r)
+            }
+            "Table ($rows×$cols)"
+        },
+        "sdt" => "Content control",
+        "customXml" => "Custom XML block",
+        "altChunk" => "Imported content",
+        "p" => "Paragraph",
+        "ins" | "moveTo" => "Tracked insertion",
+        "del" | "moveFrom" => "Tracked deletion",
+        _ => if std.bytes.ends_with(t.name(i), ":oMathPara") { "Equation" } else { "Unsupported content" },
+    }
+}

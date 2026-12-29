@@ -36,7 +36,7 @@ priv fn tidy(move items: Vec<Inline>) -> Vec<Inline> {
     out
 }
 
-priv fn extend_last(mut out: Vec<Inline>, more: str) {
+pub fn extend_last(mut out: Vec<Inline>, more: str) {
     let top = out.try_pop()
     if move top is .Some(it) {
         match move it {

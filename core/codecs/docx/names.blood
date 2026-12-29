@@ -7,19 +7,25 @@ const NS_STRICT: str = "http://purl.oclc.org/ooxml/wordprocessingml/main"
 pub struct Names {
     /// Element prefix with its colon ("w:"), or empty when it is the default namespace.
     pub w: str
-    /// Attribute prefix with its colon; empty when no prefix is bound to the namespace.
+    /// Attribute prefix with its colon; empty when the root binds no prefix to the namespace.
     pub attr: str
     pub uri: str
+    /// Further prefixes, with colon, that mean the namespace wherever the file declares them.
+    pub aliases: Vec<str>
 }
 
-pub fn Names.standard() -> Names { Names { w: "w:", attr: "w:", uri: NS_TRANSITIONAL } }
+/// Most aliases; blocks that use more stay opaque.
+const MAX_ALIASES: u64 = 16
 
-/// Read the bindings off the root element.
+pub fn Names.standard() -> Names { Names { w: "w:", attr: "w:", uri: NS_TRANSITIONAL, aliases: [] } }
+
+/// Read the bindings off the root element, and the aliases off every declaration in the part.
 pub fn Names.of_root(t: Tree, root: u64) -> Option<Names> {
     let q = std.text.from_utf8_lossy(t.name(root))
-    let w = try { q[..q.find(":")? + 1].clone() } catch { NotFound { .. } => "" }
+    let colon = std.bytes.find_byte(t.name(root), 0, q.len(), ':')
+    let w = if colon < q.len() { q[..colon + 1].clone() } else { "" }
     let attrs = t.attributes(root)
-    let decl = if w == "" { "xmlns" } else { "xmlns:${w[..w.len() - 1]}" }
+    let decl = declaration_of(w)
     let uri = ""
     for a in attrs { if a.0 == decl { uri = a.1.clone() } }
     if uri != NS_TRANSITIONAL && uri != NS_STRICT { return .None }
@@ -29,23 +35,63 @@ pub fn Names.of_root(t: Tree, root: u64) -> Option<Names> {
             if a.1 == uri && a.0.starts_with("xmlns:") { attr = "${a.0[6..]}:" }
         }
     }
-    .Some(Names { w, attr, uri })
+    let n = Names { w: move w, attr: move attr, uri: move uri, aliases: [] }
+    n.aliases = find_aliases(t, root, n)
+    .Some(n)
+}
+
+priv fn declaration_of(prefix: str) -> str { if prefix == "" { "xmlns" } else { "xmlns:${prefix[..prefix.len() - 1]}" } }
+
+/// Prefixes bound to the namespace and never to another one.
+priv fn find_aliases(t: Tree, root: u64, n: Names) -> Vec<str> {
+    let good: Vec<str> = []
+    let clash: Vec<str> = []
+    // Most files declare everything on the root.
+    let rest = t.nodes[root].end.to_u64()
+    let more = std.bytes.find(t.src, rest, t.src.len(), "xmlns") < t.src.len()
+    for i in root..(if more { t.nodes.len() } else { root + 1 }) {
+        if !t.is_element(i) { continue }
+        let tag = t.nodes[i]
+        if std.bytes.find(t.src, tag.name_end.to_u64(), tag.end.to_u64(), "xmlns:") == tag.end.to_u64() { continue }
+        for a in t.attributes(i) {
+            if !a.0.starts_with("xmlns:") { continue }
+            let p = "${a.0[6..]}:"
+            if p == n.w || (p == n.attr && a.1 == n.uri && n.w != "") { continue }
+            let list = if a.1 == n.uri { good } else { clash }
+            if list.len() <= MAX_ALIASES * 4 && !list.any({ x => x == p }) {
+                if a.1 == n.uri { good.push(move p) } else { clash.push(move p) }
+            }
+        }
+    }
+    // With that many foreign prefixes some were not recorded, so no alias can be trusted.
+    if clash.len() > MAX_ALIASES * 4 { return [] }
+    [p.clone() for p in good if !clash.any({ x => x == p })][..].to_vec()
+}
+
+/// Is `prefix` (with colon) one this document uses for the namespace?
+pub fn Names.means(n: Names, prefix: str) -> bool { prefix == n.w || n.aliases.any({ a => a == prefix }) }
+
+/// The part of `q` after a prefix that means WordprocessingML.
+priv fn Names.strip(n: Names, q: [u8]) -> Option<[u8]> {
+    let colon = std.bytes.find_byte(q, 0, q.len(), ':')
+    let cut = if colon == q.len() { 0 } else { colon + 1 }
+    if std.bytes.eq(q[..cut], n.w) { return .Some(q[cut..]) }
+    if cut > 0 { for a in n.aliases { if std.bytes.eq(q[..cut], a) { return .Some(q[cut..]) } } }
+    .None
 }
 
 /// Is node `i` the WordprocessingML element `local`?
 pub fn Names.is(n: Names, t: Tree, i: u64, local: str) -> bool {
     if !t.is_element(i) { return false }
     let q = t.name(i)
-    q.len() == n.w.len() + local.len() && std.bytes.starts_with(q, n.w) && std.bytes.ends_with(q, local)
+    if !std.bytes.ends_with(q, local) { return false }
+    match n.strip(q) { .Some(l) => std.bytes.eq(l, local), .None => false }
 }
 
 /// Local name when node `i` is in the WordprocessingML namespace.
 pub fn Names.local(n: Names, t: Tree, i: u64) -> Option<str> {
-    let q = t.name(i)
-    if !t.is_element(i) || !std.bytes.starts_with(q, n.w) { return .None }
-    let rest = q[n.w.len()..]
-    if std.bytes.find_byte(rest, 0, rest.len(), ':') < rest.len() { return .None }
-    .Some(std.text.from_utf8_lossy(rest))
+    if !t.is_element(i) { return .None }
+    match n.strip(t.name(i)) { .Some(l) => .Some(std.text.from_utf8_lossy(l)), .None => .None }
 }
 
 /// Name for the fidelity report: always `w:` for WordprocessingML, whatever the file's prefix.
@@ -54,7 +100,17 @@ pub fn Names.display(n: Names, t: Tree, i: u64) -> str {
     std.text.from_utf8_lossy(t.name(i))
 }
 
-pub fn Names.val(n: Names, t: Tree, i: u64) -> Option<str> { t.attr(i, "${n.attr}val") }
+/// Value of the WordprocessingML attribute `local` of node `i`.
+pub fn Names.attr_of(n: Names, t: Tree, i: u64, local: str) -> Option<str> {
+    for a in t.attributes(i) {
+        if !a.0.ends_with(local) { continue }
+        let p = a.0[..a.0.len() - local.len()]
+        if p == n.attr || (p != "" && n.means(p)) { return .Some(a.1.clone()) }
+    }
+    .None
+}
+
+pub fn Names.val(n: Names, t: Tree, i: u64) -> Option<str> { n.attr_of(t, i, "val") }
 
 /// ` w:val="v"`, declaring a prefix on the spot when the file has none for attributes.
 pub fn Names.val_attr(n: Names, v: str) -> str {
