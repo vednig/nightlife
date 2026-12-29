@@ -1,5 +1,5 @@
 // Stands in for the code the XAML compiler generates on Windows: InitializeComponent and one field per x:Name.
-// Only for NightWord.TypeCheck; never part of the app. Checked against the XAML by ../check_xaml.py.
+// Only for NightWord.TypeCheck; never part of the app. Checked against the XAML by ../NightWord.XamlLint.
 #pragma warning disable CS0414 // not every named element is used in code
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

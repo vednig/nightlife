@@ -3,7 +3,7 @@
     Compiles the WinUI shell's C# (code-behind included) against the real Windows reference assemblies on any host,
     macOS and Linux included. It proves types, members and signatures. It proves nothing about XAML or behaviour:
     XAML compilation needs Windows, so XamlStubs.cs stands in for what the XAML compiler would generate.
-    ../check_xaml.py keeps XamlStubs.cs in step with the XAML, and NightWord.XamlLint checks the XAML's names and types.
+    ../NightWord.XamlLint keeps XamlStubs.cs in step with the XAML and checks the XAML itself as far as metadata allows.
   -->
   <PropertyGroup>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
@@ -37,4 +37,8 @@
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.3.2" />
     <ProjectReference Include="../NightWord.Editing/NightWord.Editing.csproj" />
   </ItemGroup>
+  <!-- What NightWord.XamlLint looks types up in. -->
+  <Target Name="ListReferences" AfterTargets="Build">
+    <WriteLinesToFile File="$(OutDir)references.txt" Lines="@(ReferencePath);$(TargetPath)" Overwrite="true" />
+  </Target>
 </Project>

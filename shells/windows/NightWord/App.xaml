@@ -11,7 +11,7 @@
                 <ResourceDictionary>
                     <!--
                         The page follows the theme: a white sheet in light, a dark sheet in dark, system colours in high contrast.
-                        ../check_xaml.py checks the contrast of these pairs: text 4.5:1, caret, focus ring and outlines 3:1.
+                        ../NightWord.XamlLint checks the contrast of these pairs: text 4.5:1, caret, focus ring and outlines 3:1.
                     -->
                     <ResourceDictionary.ThemeDictionaries>
                         <ResourceDictionary x:Key="Light">
