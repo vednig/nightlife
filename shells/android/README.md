@@ -13,7 +13,7 @@ JDK 21, the Android SDK with platform 37.2, NDK 29.0.13846066, CMake 3.22.1. Set
 2. `./gradlew assembleDebug`
 
 The header is read from `bridge/include/nightlife.h`. **This branch has no `bridge/`**, so until it is merged pass
-`-PnlHeaderDir=<directory containing the header that matches the .so>`. The shell needs ABI 1.1 or later.
+`-PnlHeaderDir=<directory containing the header that matches the .so>`. The shell needs ABI 1.3 or later.
 
 Without the core `.so`, a debug build links the test double and sets `BuildConfig.USING_FAKE_CORE`. A release build
 refuses to configure without the real library and header. `assembleRelease` produces an unsigned APK. Where Java
@@ -59,6 +59,15 @@ required. Ctrl + mouse wheel zooms.
 Builds up to `0a72fbb`, including every screenshot below, have neither view: they **cropped the side margins** to fit
 the document's text column to the window. That is why the text in them starts near the left edge of a phone.
 
+## Editing
+
+- **By word.** Ctrl+Right goes to the end of the next word and Ctrl+Left to the start of the previous one, skipping
+  spaces and punctuation, as Android text fields do. Ctrl+Delete and Ctrl+Backspace remove the same span. A double tap
+  selects the word, space or punctuation run under it.
+- **Refused edits.** The core refuses an edit that would take a document over its limits. Its sentence is shown in a
+  dialog and the document is as it was.
+- **Range layout only.** The shell never asks for a whole layout.
+
 ## Test double: test-only
 
 `testsupport/nightlife_FAKE_core.c` (with `nightlife_FAKE_advances.h` and `testsupport/contract/nightlife.h`)
@@ -67,7 +76,7 @@ a release build.
 
 ## Evidence
 
-**The device results and screenshots here are from before Reflow view and pinch zoom** (see "Since the last
+**The device results and screenshots here are from before Reflow view, pinch zoom and core `652d4a5`** (see "Since the last
 device run"). No physical device. Both runs use the **real core** `0513a15` (ABI 1.2, `libnightlife_core.so` SHA-256
 `5c7889fa01230d4f38ae79fee4984a40340eb0e5a69eda0898e0016c4e9d00cc`) on headless arm64 emulators, shell code `0a72fbb`.
 
@@ -119,21 +128,31 @@ core. The phone run used the test APK from before the failure message gained car
 
 ### Since the last device run
 
-**Not run on a device or emulator:** Reflow view and the view switch, Page view's zoom, panning and caret following,
+**Not run on a device or emulator:** core `652d4a5` (ABI 1.3, `libnightlife_core.so` SHA-256
+`373038c0671c7b185bec384aaa06d7ec8174c9d489b8c0f9635b464f4196433c`), moving by word, refused edits, Reflow view and the view switch, Page view's zoom, panning and caret following,
 the zoom commands, the hand-over of a new document, and these instrumented tests:
 `aPhoneReflowsToTheScreenAndPageViewIsOneTapAway`, `theCaretStaysInViewAlongALineWiderThanTheWindow`,
-`pinchingZoomsAndSoDoTheZoomCommands`, the three new checks in `CoreContractChecks` (passed on the host) and the new
+`pinchingZoomsAndSoDoTheZoomCommands`, the eight new checks in `CoreContractChecks` (passed on the host) and the new
 waiting condition in the others. The 25 tests above now run with a phone in Reflow view, which none of them has done
 on a device. `assembleDebug assembleDebugAndroidTest assembleRelease` succeeds.
 
 ### Host tests (macOS JVM, not Android evidence)
 
-`testsupport/host_tests.sh`, core `0513a15`:
+`testsupport/host_tests.sh`, core `652d4a5`:
 
 | Core | Tests | Failures | Skipped by assumption |
 |---|---|---|---|
-| Real, built for macOS, with its DOCX corpus | 57 | 0 | trap |
-| Test double | 57 | 0 | loss by editing; corpus walk |
+| Real, built for macOS, with its DOCX corpus | 62 | 0 | trap |
+| Test double | 62 | 0 | loss by editing; an edit over the core's limits; corpus walk |
+
+For contract 1.3:
+
+| Test | Shows |
+|---|---|
+| `wordStartsAndEndsSkipSpacesAndPunctuation`, `movingByWordCrossesParagraphsAndDeletesWholeWords` | Where Ctrl+arrows stop and what Ctrl+Backspace and Ctrl+Delete remove |
+| `aRefusedEditChangesNothingAndTheDocumentStaysUsable` | With `NL_E_UNSUPPORTED` injected: insert, delete and format leave text, selection and saved XML as they were; a refused composition update keeps the word composed so far |
+| `anEditTooBigForTheCoreIsRefusedInASentenceAndChangesNothing` | The real core refuses a 4 MiB insert with "The document would become too large. Nothing was changed." |
+| `aToggleOverManyPagesLooksAtAllOfThem` | Bold over a long selection is judged from ranges of two pages at most |
 
 For DR-0006, on both cores:
 
@@ -169,6 +188,7 @@ zoom command, view switch) is read from the code, not tested on the host. Gestur
 | Shortcuts from `nl_command_list` | Verified |
 | IME composition and surrounding text | Verified through `InputConnection` |
 | Fidelity banner, Info, placeholder box, loss warning | Verified |
+| Ctrl+arrows by word, refused edits | **Not run on a device**; tested on the host |
 | Long document with range layout | Verified in the old view, apart from the intermittent failure above |
 | Page stays above an open on-screen keyboard | Verified on both AVDs |
 | Reflow view, view switch | **Not run on a device**; width and column rules tested on the host |
@@ -200,6 +220,8 @@ zoom command, view switch) is read from the code, not tested on the host. Gestur
 - After a core trap the app makes no further core calls, so unsaved changes cannot be saved.
 - Every edit still reads all paragraph texts from the core, so keystroke cost grows with document length even with
   range layout.
-- With range layout, placeholders are in the accessibility tree only while near the viewport.
+- Placeholders are in the accessibility tree only while near the viewport.
+- Copying a very large selection is likely to exceed Android's clipboard limit and crash the app. Not handled, not
+  tested.
 - Opening and saving run on the main thread. No CI workflow.
 - `design/icons/PROVENANCE.md` was created on this branch; other shell branches may create it too.
