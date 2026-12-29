@@ -40,7 +40,8 @@ priv fn is_binding(name: str) -> bool {
 priv fn is_declaration(name: str) -> bool { name == "xmlns" || name.starts_with("xmlns:") }
 
 priv fn bindings_in(move list: Vec<(str, str)>) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = []
+    // No spare room: a file may have a hundred thousand of these lists.
+    let out: Vec<(str, str)> = Vec.with_capacity(list.count({ a => is_binding(a.0) }))
     for a in move list { if is_binding(a.0) { out.push(move a) } }
     out
 }
@@ -91,10 +92,11 @@ pub fn Scopes.crowded(s: Scopes, parent: u32, attrs: Vec<(str, str)>) -> bool {
 pub fn Scopes.below(mut s: Scopes, parent: u32, move attrs: Vec<(str, str)>) -> u32 {
     let names = bindings_in(move attrs)
     if names.len() == 0 { return parent }
-    let key = "$parent${attr_text(names)}"
+    let text = attr_text(names)
+    let key = "$parent$text"
     if s.known.lookup_str(key) is .Some(id) { return id }
     let id = s.list.len().to_u32()
-    s.held += 4 * key.len() + nightlife.model.SCOPE
+    s.held += nightlife.model.scope_held(.{ names: names.len(), text: text.len() })
     s.list.push(Scope { parent, names: move names })
     s.known.insert(move key, id)
     id

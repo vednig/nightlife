@@ -20,8 +20,8 @@ pub fn Weight.minus(a: Weight, b: Weight) -> Weight { Weight { held: a.held - b.
 pub struct Limits {
     /// Most `Weight.total` of all blocks together.
     pub document: u64 = 335_544_320
-    /// Largest paragraph that an edit makes, by `Paragraph.held`. Every keystroke copies the paragraph.
-    /// Larger ones open and can be split.
+    /// Longest paragraph to type in or to format, by `Plan.length`: every keystroke goes over all of it. Longer
+    /// ones open, and can be split and deleted from.
     pub paragraph: u64 = 3_145_728
     /// Longest file the blocks may be written to.
     pub out: u64 = 67_108_864
@@ -71,7 +71,12 @@ pub struct Costs {
 }
 
 /// Memory of a scope besides its texts.
-pub const SCOPE: u64 = 256
+const SCOPE: u64 = 256
+/// Memory of each name in a scope besides its texts.
+const SCOPE_NAME: u64 = 64
+
+/// Memory of a scope. It holds its texts a few times.
+pub fn scope_held(c: ScopeCost) -> u64 { 4 * c.text + SCOPE_NAME * c.names + SCOPE }
 
 priv fn Costs.of(c: Costs, scope: u32) -> ScopeCost {
     let i = scope.to_u64()
@@ -98,7 +103,7 @@ pub fn weigh(p: Paragraph, c: Costs) -> Weight {
     // Properties and section break may each have to undo the paragraph's declarations.
     let extra = if p.scope == 0 { 0 } else { 4 * own.text + 2 * SCOPE }
     let w = Weight {
-        held: p.held() + p.props.len() + extra,
+        held: p.held() + p.props.len() + (if p.scope == 0 { 0 } else { 2 * scope_held(own) }),
         out: 4 * c.prefix + 32 + p.attrs.len() + p.props.len() + p.section.len() + extra,
         nodes: 4 + nodes_in(p.props) + nodes_in(p.section),
     }
@@ -144,7 +149,7 @@ pub fn weigh(p: Paragraph, c: Costs) -> Weight {
             let within = others.plus(c.of(inner))
             if within.names > c.crowd.names || within.text > c.crowd.text { w.out += NEVER }
             // It may make a scope of its own.
-            w.held += 4 * within.text + SCOPE
+            w.held += scope_held(within)
             around.push((inner, others))
         }
     }

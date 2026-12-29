@@ -135,6 +135,18 @@ const BLOCK: u64 = 384
 
 priv fn Reader.charge(mut r: Reader, n: u64) { if n > r.room { r.full = true } else { r.room -= n } }
 
+/// The scope below a tag in `parent`, paid for by the document and by the paragraph being read. Once there is no
+/// memory left it makes none: the file is refused.
+priv fn Reader.below(mut r: Reader, parent: u32, move attrs: Vec<(str, str)>, mut items: Items) -> u32 {
+    if r.full || items.full { return parent }
+    let before = r.scopes.held()
+    let id = r.scopes.below(parent, move attrs)
+    let more = r.scopes.held() - before
+    r.charge(more)
+    if more > items.room { items.full = true } else { items.room -= more }
+    id
+}
+
 /// Number of blocks.
 pub fn BodyReader.len(b: BodyReader, t: Tree) -> u64 {
     let n: u64 = 0
@@ -203,8 +215,9 @@ pub fn BodyReader.finish(move b: BodyReader, t: Tree) -> Body fails { DocxError 
         base.out += r.n.w.len() + 8
         base.nodes += 1
     }
-    let more = head.len() + tail.len() + section.len() + r.scopes.held()
-    base.held += more
+    let more = head.len() + tail.len() + section.len()
+    // The scopes were paid for one by one.
+    base.held += more + r.scopes.held()
     r.charge(more)
     if r.full { fail .Refused { why: TOO_LARGE } }
     let Reader { n: names, scopes, facts, .. } = move r
@@ -261,7 +274,7 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
     let items = Items { list: [], roles: [], room: r.room, full: false }
     let attrs = t.attrs_raw(i)
     let all = scan_attributes(attrs)
-    let scope = r.scopes.below(0, scan_attributes(attrs))
+    let scope = r.below(0, scan_attributes(attrs), mut items)
     if scope != 0 { attrs = attr_text([(a.0.clone(), a.1.clone()) for a in all if !is_binding(a.0)]) }
     let props_scope = scope
     let props = ""
@@ -276,7 +289,7 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
             // Leading only: anything before it (whitespace) is not content.
             let k = t.first(c)
             let kept = "<${r.n.w}pPr${t.attrs_raw(c)}>"
-            props_scope = r.scopes.below(scope, t.attributes(c))
+            props_scope = r.below(scope, t.attributes(c), mut items)
             while k < t.end(c) {
                 if r.n.is(t, k, "sectPr") {
                     section = t.raw(k)
@@ -350,8 +363,8 @@ priv fn read_inlines(t: Tree, mut r: Reader, from: u64, to: u64, depth: u64, sco
             let start = t.nodes[inner]
             let stop = t.nodes[start.close.to_u64()]
             let close = t.slice(stop.start.to_u64(), s.end)
-            let below = r.scopes.below(scope, t.attributes(c))
-            if inner != c { below = r.scopes.below(below, t.attributes(inner)) }
+            let below = r.below(scope, t.attributes(c), mut out)
+            if inner != c { below = r.below(below, t.attributes(inner), mut out) }
             out.add(.Open { raw: t.slice(s.start, start.end.to_u64()), close: close.clone(), splits: true, scope, inner: below }, .Plain)
             read_inlines(t, mut r, t.first(inner), t.end(inner), depth + 1, below, mut out)
             out.add(.Close { raw: move close, scope }, .Plain)
