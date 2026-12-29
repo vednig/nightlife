@@ -1,7 +1,16 @@
 #include "nl_window.h"
 #include "nl_canvas.h"
+#include "nl_file_io.h"
 
 #include <string.h>
+
+typedef enum {
+  PENDING_NONE = 0,
+  PENDING_CLOSE,
+  PENDING_NEW,
+  PENDING_OPEN_PICKER,
+  PENDING_OPEN_PATH
+} PendingAction;
 
 struct _NightWordWindow {
   AdwApplicationWindow parent_instance;
@@ -14,12 +23,18 @@ struct _NightWordWindow {
   bool content_loss_confirmed;
   bool updating_toggles;
   bool force_close;
+  bool doc_dirty;
   bool write_failed_dirty;
+
+  PendingAction pending_action;
+  char *pending_open_path;
+  bool prompt_open;
 
   AdwWindowTitle *window_title;
   AdwViewStack *view_stack;
   AdwBanner *fidelity_banner;
   NightWordCanvas *canvas;
+  GtkScrolledWindow *scroll;
 
   GtkToggleButton *bold_btn;
   GtkToggleButton *italic_btn;
@@ -30,13 +45,12 @@ struct _NightWordWindow {
   GtkLabel *status_left;
   GtkLabel *status_right;
 
-  /* Backstage-lite summary label */
   GtkLabel *backstage_info_label;
 };
 
 G_DEFINE_FINAL_TYPE(NightWordWindow, night_word_window, ADW_TYPE_APPLICATION_WINDOW)
 
-static void show_error_dialog(NightWordWindow *self, const char *title, const char *detail) {
+void night_word_window_show_error(NightWordWindow *self, const char *title, const char *detail) {
   AdwAlertDialog *dlg = ADW_ALERT_DIALOG(adw_alert_dialog_new(
       title ? title : "Error", detail ? detail : "Unknown error"));
   adw_alert_dialog_add_response(dlg, "ok", "OK");
@@ -46,22 +60,25 @@ static void show_error_dialog(NightWordWindow *self, const char *title, const ch
 
 static void show_error_from_gerror(NightWordWindow *self, const char *title, GError *err) {
   if (!err) return;
-  show_error_dialog(self, title, err->message);
+  night_word_window_show_error(self, title, err->message);
 }
 
-static bool is_effectively_dirty(NightWordWindow *self) {
+bool night_word_window_is_dirty(NightWordWindow *self) {
   bool core_dirty = false;
-  if (self->bridge && self->doc != 0) {
+  if (self->bridge && self->bridge->initialized && !self->bridge->trapped && self->doc != 0) {
     GError *err = NULL;
-    if (!nl_bridge_doc_is_dirty(self->bridge, self->doc, &core_dirty, &err)) {
-      g_clear_error(&err);
+    if (nl_bridge_doc_is_dirty(self->bridge, self->doc, &core_dirty, &err)) {
+      return core_dirty || self->write_failed_dirty;
     }
+    g_clear_error(&err);
+    /* PL-019: On dirty-check failure / trapped context, fall back to shell-tracked dirty state */
+    return self->doc_dirty || self->write_failed_dirty;
   }
-  return core_dirty || self->write_failed_dirty;
+  return self->doc_dirty || self->write_failed_dirty;
 }
 
 static void update_title_and_status(NightWordWindow *self) {
-  bool dirty = is_effectively_dirty(self);
+  bool dirty = night_word_window_is_dirty(self);
 
   char *base = self->current_file ? g_file_get_basename(self->current_file) : g_strdup("Untitled.docx");
   char *title_str = g_strdup_printf("%s%s", dirty ? "• " : "", base);
@@ -75,19 +92,20 @@ static void update_title_and_status(NightWordWindow *self) {
   g_free(base);
 
   uint64_t pcount = 0;
-  if (self->bridge && self->doc != 0) {
+  if (self->bridge && self->bridge->initialized && !self->bridge->trapped && self->doc != 0) {
     GError *err = NULL;
     if (!nl_bridge_doc_paragraph_count(self->bridge, self->doc, &pcount, &err)) {
       g_clear_error(&err);
     }
   }
-  uint64_t cp = 0, cb = 0;
-  night_word_canvas_get_caret(self->canvas, &cp, &cb);
+  uint64_t ln = 1, col = 1;
+  night_word_canvas_get_caret_line_col(self->canvas, &ln, &col);
 
-  char *left = g_strdup_printf("Paragraphs: %llu  ·  Caret: P%llu:%llu",
-                               (unsigned long long)pcount,
-                               (unsigned long long)(cp + 1),
-                               (unsigned long long)cb);
+  /* PL-020: Show human Line/Col rather than internal paragraph/byte offsets */
+  char *left = g_strdup_printf("Ln %llu, Col %llu  ·  Paragraphs: %llu",
+                               (unsigned long long)ln,
+                               (unsigned long long)col,
+                               (unsigned long long)pcount);
   gtk_label_set_text(self->status_left, left);
   g_free(left);
 
@@ -109,7 +127,7 @@ static void update_title_and_status(NightWordWindow *self) {
 static void refresh_fidelity(NightWordWindow *self) {
   nl_fidelity_report_free(&self->fidelity);
   self->has_fidelity = false;
-  if (!self->bridge || self->doc == 0) {
+  if (!self->bridge || !self->bridge->initialized || self->bridge->trapped || self->doc == 0) {
     adw_banner_set_revealed(self->fidelity_banner, FALSE);
     return;
   }
@@ -124,13 +142,28 @@ static void refresh_fidelity(NightWordWindow *self) {
   self->has_fidelity = true;
 
   if (self->fidelity.n_unsupported > 0) {
+    bool has_placeholder = false;
+    bool has_not_rendered = false;
+    for (size_t i = 0; i < self->fidelity.n_unsupported; i++) {
+      const char *h = self->fidelity.unsupported[i].handling;
+      if (h && strcmp(h, "placeholder-rendered") == 0) has_placeholder = true;
+      if (h && strcmp(h, "not-rendered") == 0) has_not_rendered = true;
+    }
+
+    /* PL-008: Banner clearly indicates non-editable/not-shown items vs placeholder */
+    const char *visibility_msg =
+        has_placeholder
+            ? "visible as a placeholder and preserved on save"
+            : (has_not_rendered
+                   ? "not shown for editing, preserved on save"
+                   : "preserved verbatim on save");
+
     char *msg = g_strdup_printf(
-        "%zu unsupported construct type(s) found (%s). %s",
+        "%zu unsupported construct type(s) (%s): %s.%s",
         self->fidelity.n_unsupported,
         self->fidelity.level ? self->fidelity.level : "F1",
-        self->fidelity.content_loss
-            ? "Saving may lose unsupported content."
-            : "Preserved verbatim on save.");
+        visibility_msg,
+        self->fidelity.content_loss ? " Saving may lose unsupported content." : "");
     adw_banner_set_title(self->fidelity_banner, msg);
     adw_banner_set_revealed(self->fidelity_banner, TRUE);
     g_free(msg);
@@ -163,6 +196,7 @@ static void sync_format_toggles(NightWordWindow *self) {
 }
 
 static void show_fidelity_dialog(NightWordWindow *self) {
+  refresh_fidelity(self);
   AdwDialog *dlg = adw_dialog_new();
   adw_dialog_set_title(dlg, "Document Info and Fidelity Report");
   adw_dialog_set_content_width(dlg, 460);
@@ -185,7 +219,7 @@ static void show_fidelity_dialog(NightWordWindow *self) {
   adw_preferences_group_set_title(meta_grp, "Package Summary");
 
   AdwActionRow *fmt_row = ADW_ACTION_ROW(adw_action_row_new());
-  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(fmt_row), "Format & Fidelity Level");
+  adw_preferences_row_set_title(ADW_PREFERENCES_ROW(fmt_row), "Format &amp; Fidelity Level");
   char *fmt_sub = g_strdup_printf("%s · %s",
                                   (self->has_fidelity && self->fidelity.format) ? self->fidelity.format : "docx",
                                   (self->has_fidelity && self->fidelity.level) ? self->fidelity.level : "F1");
@@ -213,8 +247,13 @@ static void show_fidelity_dialog(NightWordWindow *self) {
       const NlUnsupportedConstruct *u = &self->fidelity.unsupported[i];
       AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
       adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), u->construct);
-      char *sub = g_strdup_printf("Count: %llu · Handling: %s · Location: %s",
-                                  (unsigned long long)u->count, u->handling, u->location);
+      const char *note = (u->handling && strcmp(u->handling, "not-rendered") == 0)
+                             ? "not shown for editing, kept on save"
+                             : (u->handling && strcmp(u->handling, "placeholder-rendered") == 0)
+                                   ? "visible as a placeholder, preserved on save"
+                                   : (u->handling ? u->handling : "preserved-verbatim");
+      char *sub = g_strdup_printf("Count: %llu · %s · Location: %s",
+                                  (unsigned long long)u->count, note, u->location);
       adw_action_row_set_subtitle(row, sub);
       g_free(sub);
       adw_preferences_group_add(unsup_grp, GTK_WIDGET(row));
@@ -243,25 +282,78 @@ static void show_fidelity_dialog(NightWordWindow *self) {
   adw_dialog_present(dlg, GTK_WIDGET(self));
 }
 
+/* ---------------- Atomic Save & Pending Action Flow (PL-001, PL-005, PL-015, PL-019) ---------------- */
+
+static void perform_open_picker(NightWordWindow *self);
+
+static void clear_pending_action(NightWordWindow *self) {
+  self->pending_action = PENDING_NONE;
+  g_clear_pointer(&self->pending_open_path, g_free);
+}
+
+static void complete_pending_action(NightWordWindow *self) {
+  PendingAction act = self->pending_action;
+  char *path = g_strdup(self->pending_open_path);
+  clear_pending_action(self);
+
+  switch (act) {
+    case PENDING_CLOSE:
+      self->force_close = true;
+      gtk_window_close(GTK_WINDOW(self));
+      break;
+    case PENDING_NEW:
+      night_word_window_new_document(self);
+      break;
+    case PENDING_OPEN_PICKER:
+      perform_open_picker(self);
+      break;
+    case PENDING_OPEN_PATH:
+      if (path) {
+        GError *err = NULL;
+        if (!night_word_window_open_path(self, path, &err)) {
+          show_error_from_gerror(self, "Open Failed", err);
+          g_clear_error(&err);
+        }
+      }
+      break;
+    case PENDING_NONE:
+    default:
+      break;
+  }
+  g_free(path);
+}
+
 static bool write_doc_atomic(NightWordWindow *self, GFile *file, GError **error) {
-  bool was_dirty = is_effectively_dirty(self);
+  bool was_dirty = night_word_window_is_dirty(self);
+  char *path = g_file_get_path(file);
+  if (!path) {
+    g_set_error(error, G_FILE_ERROR, G_FILE_ERROR_INVAL, "Destination file has no local path");
+    return false;
+  }
+
   GBytes *bytes = NULL;
   if (!nl_bridge_doc_save_docx(self->bridge, self->doc, &bytes, error)) {
+    g_free(path);
     return false;
   }
   gsize len = 0;
-  const void *raw = g_bytes_get_data(bytes, &len);
-  /* g_file_replace_contents writes to a temporary file and atomically renames it */
-  gboolean ok = g_file_replace_contents(
-      file, (const char *)raw, len, NULL, FALSE,
-      G_FILE_CREATE_REPLACE_DESTINATION, NULL, NULL, error);
+  const uint8_t *raw = g_bytes_get_data(bytes, &len);
+  /* PL-005: POSIX atomic save resolving symlinks & preserving permissions */
+  bool ok = nl_atomic_write_file(path, raw, len, error);
   g_bytes_unref(bytes);
+  g_free(path);
+
   if (!ok) {
-    /* Core cleared dirty before disk write; keep shell dirty state if write failed */
     self->write_failed_dirty = was_dirty || true;
     update_title_and_status(self);
     return false;
   }
+
+  GError *mark_err = NULL;
+  if (!nl_bridge_doc_mark_saved(self->bridge, self->doc, &mark_err)) {
+    g_clear_error(&mark_err);
+  }
+  self->doc_dirty = false;
   self->write_failed_dirty = false;
   return true;
 }
@@ -277,23 +369,31 @@ static void on_save_file_chosen(GObject *src, GAsyncResult *res, gpointer user_d
       show_error_from_gerror(self, "Save As Failed", err);
     }
     g_clear_error(&err);
+    clear_pending_action(self);
     return;
   }
   if (!write_doc_atomic(self, file, &err)) {
     show_error_from_gerror(self, "Save Failed", err);
     g_clear_error(&err);
     g_object_unref(file);
+    clear_pending_action(self);
     return;
   }
   g_set_object(&self->current_file, file);
   g_object_unref(file);
   update_title_and_status(self);
+  complete_pending_action(self);
 }
 
 static void perform_save_as(NightWordWindow *self) {
   GtkFileDialog *dlg = gtk_file_dialog_new();
   gtk_file_dialog_set_title(dlg, "Save Document As");
-  gtk_file_dialog_set_initial_name(dlg, "Untitled.docx");
+  /* PL-015: Seed current file/folder when available, else Untitled.docx */
+  if (self->current_file) {
+    gtk_file_dialog_set_initial_file(dlg, self->current_file);
+  } else {
+    gtk_file_dialog_set_initial_name(dlg, "Untitled.docx");
+  }
   GtkFileFilter *filter = gtk_file_filter_new();
   gtk_file_filter_set_name(filter, "DOCX Documents (*.docx)");
   gtk_file_filter_add_suffix(filter, "docx");
@@ -316,9 +416,11 @@ static void do_save_now(NightWordWindow *self) {
   if (!write_doc_atomic(self, self->current_file, &err)) {
     show_error_from_gerror(self, "Save Failed", err);
     g_clear_error(&err);
+    clear_pending_action(self);
     return;
   }
   update_title_and_status(self);
+  complete_pending_action(self);
 }
 
 static void on_content_loss_response(AdwAlertDialog *dlg, const char *response, gpointer user_data) {
@@ -327,14 +429,18 @@ static void on_content_loss_response(AdwAlertDialog *dlg, const char *response, 
   if (g_strcmp0(response, "save") == 0) {
     self->content_loss_confirmed = true;
     do_save_now(self);
+  } else {
+    clear_pending_action(self);
   }
 }
 
 static void trigger_save(NightWordWindow *self, bool save_as) {
+  /* PL-019: Re-read fidelity report right before saving so content_loss is current */
+  refresh_fidelity(self);
   if (self->has_fidelity && self->fidelity.content_loss && !self->content_loss_confirmed) {
     AdwAlertDialog *dlg = ADW_ALERT_DIALOG(adw_alert_dialog_new(
         "Potential Content Loss",
-        "This document contains constructs that are not supported for editing in G1. Saving may drop unsupported content."));
+        "This document contains constructs that are not supported for editing in G1. Saving may lose unsupported content."));
     adw_alert_dialog_add_responses(dlg, "cancel", "Cancel", "save", "Save Anyway", NULL);
     adw_alert_dialog_set_response_appearance(dlg, "save", ADW_RESPONSE_DESTRUCTIVE);
     adw_alert_dialog_set_default_response(dlg, "cancel");
@@ -345,6 +451,48 @@ static void trigger_save(NightWordWindow *self, bool save_as) {
   }
   if (save_as) perform_save_as(self);
   else do_save_now(self);
+}
+
+static void on_dirty_guard_response(AdwAlertDialog *dlg, const char *response, gpointer user_data) {
+  (void)dlg;
+  NightWordWindow *self = NIGHT_WORD_WINDOW(user_data);
+  self->prompt_open = false;
+  if (g_strcmp0(response, "discard") == 0) {
+    self->doc_dirty = false;
+    self->write_failed_dirty = false;
+    complete_pending_action(self);
+  } else if (g_strcmp0(response, "save") == 0) {
+    trigger_save(self, false);
+  } else {
+    clear_pending_action(self);
+  }
+}
+
+static void run_with_dirty_guard(NightWordWindow *self, PendingAction action, const char *path) {
+  clear_pending_action(self);
+  self->pending_action = action;
+  if (path) self->pending_open_path = g_strdup(path);
+
+  if (!night_word_window_is_dirty(self)) {
+    complete_pending_action(self);
+    return;
+  }
+
+  self->prompt_open = true;
+  AdwAlertDialog *dlg = ADW_ALERT_DIALOG(adw_alert_dialog_new(
+      "Save Changes?",
+      "Your document has unsaved edits that will be lost if you continue without saving."));
+  adw_alert_dialog_add_responses(dlg,
+                                 "discard", "Discard",
+                                 "cancel", "Cancel",
+                                 "save", "Save",
+                                 NULL);
+  adw_alert_dialog_set_response_appearance(dlg, "discard", ADW_RESPONSE_DESTRUCTIVE);
+  adw_alert_dialog_set_response_appearance(dlg, "save", ADW_RESPONSE_SUGGESTED);
+  adw_alert_dialog_set_default_response(dlg, "save");
+  adw_alert_dialog_set_close_response(dlg, "cancel");
+  g_signal_connect(dlg, "response", G_CALLBACK(on_dirty_guard_response), self);
+  adw_dialog_present(ADW_DIALOG(dlg), GTK_WIDGET(self));
 }
 
 bool night_word_window_open_path(NightWordWindow *self, const char *path, GError **error) {
@@ -369,6 +517,7 @@ bool night_word_window_open_path(NightWordWindow *self, const char *path, GError
   }
   self->doc = new_doc;
   self->content_loss_confirmed = false;
+  self->doc_dirty = false;
   self->write_failed_dirty = false;
   g_set_object(&self->current_file, file);
   g_object_unref(file);
@@ -378,6 +527,14 @@ bool night_word_window_open_path(NightWordWindow *self, const char *path, GError
   sync_format_toggles(self);
   adw_view_stack_set_visible_child_name(self->view_stack, "home");
   return true;
+}
+
+void night_word_window_request_open_path(NightWordWindow *self, const char *path) {
+  run_with_dirty_guard(self, PENDING_OPEN_PATH, path);
+}
+
+void night_word_window_request_new(NightWordWindow *self) {
+  run_with_dirty_guard(self, PENDING_NEW, NULL);
 }
 
 bool night_word_window_save_to_path(NightWordWindow *self, const char *path, GError **error) {
@@ -404,6 +561,7 @@ void night_word_window_new_document(NightWordWindow *self) {
   }
   self->doc = new_doc;
   self->content_loss_confirmed = false;
+  self->doc_dirty = false;
   self->write_failed_dirty = false;
   g_clear_object(&self->current_file);
   night_word_canvas_set_document(self->canvas, self->doc);
@@ -434,7 +592,7 @@ static void on_open_file_chosen(GObject *src, GAsyncResult *res, gpointer user_d
   g_object_unref(file);
 }
 
-static void perform_open(NightWordWindow *self) {
+static void perform_open_picker(NightWordWindow *self) {
   GtkFileDialog *dlg = gtk_file_dialog_new();
   gtk_file_dialog_set_title(dlg, "Open DOCX Document");
   GtkFileFilter *filter = gtk_file_filter_new();
@@ -454,22 +612,31 @@ static void perform_open(NightWordWindow *self) {
 
 static void act_new(GSimpleAction *a, GVariant *p, gpointer ud) {
   (void)a; (void)p;
-  night_word_window_new_document(NIGHT_WORD_WINDOW(ud));
+  night_word_window_request_new(NIGHT_WORD_WINDOW(ud));
 }
 
 static void act_open(GSimpleAction *a, GVariant *p, gpointer ud) {
   (void)a; (void)p;
-  perform_open(NIGHT_WORD_WINDOW(ud));
+  run_with_dirty_guard(NIGHT_WORD_WINDOW(ud), PENDING_OPEN_PICKER, NULL);
 }
 
 static void act_save(GSimpleAction *a, GVariant *p, gpointer ud) {
   (void)a; (void)p;
-  trigger_save(NIGHT_WORD_WINDOW(ud), false);
+  NightWordWindow *self = NIGHT_WORD_WINDOW(ud);
+  clear_pending_action(self);
+  trigger_save(self, false);
 }
 
 static void act_save_as(GSimpleAction *a, GVariant *p, gpointer ud) {
   (void)a; (void)p;
-  trigger_save(NIGHT_WORD_WINDOW(ud), true);
+  NightWordWindow *self = NIGHT_WORD_WINDOW(ud);
+  clear_pending_action(self);
+  trigger_save(self, true);
+}
+
+static void act_close_doc(GSimpleAction *a, GVariant *p, gpointer ud) {
+  (void)a; (void)p;
+  gtk_window_close(GTK_WINDOW(ud));
 }
 
 static void act_info(GSimpleAction *a, GVariant *p, gpointer ud) {
@@ -495,6 +662,36 @@ static void act_redo(GSimpleAction *a, GVariant *p, gpointer ud) {
     show_error_from_gerror(self, "Redo Failed", err);
     g_clear_error(&err);
   }
+}
+
+static void act_cut(GSimpleAction *a, GVariant *p, gpointer ud) {
+  (void)a; (void)p;
+  NightWordWindow *self = NIGHT_WORD_WINDOW(ud);
+  GdkClipboard *cb = gtk_widget_get_clipboard(GTK_WIDGET(self->canvas));
+  GError *err = NULL;
+  if (!night_word_canvas_cut(self->canvas, cb, &err)) {
+    show_error_from_gerror(self, "Cut Failed", err);
+    g_clear_error(&err);
+  }
+}
+
+static void act_copy(GSimpleAction *a, GVariant *p, gpointer ud) {
+  (void)a; (void)p;
+  NightWordWindow *self = NIGHT_WORD_WINDOW(ud);
+  GdkClipboard *cb = gtk_widget_get_clipboard(GTK_WIDGET(self->canvas));
+  night_word_canvas_copy(self->canvas, cb);
+}
+
+static void act_paste(GSimpleAction *a, GVariant *p, gpointer ud) {
+  (void)a; (void)p;
+  NightWordWindow *self = NIGHT_WORD_WINDOW(ud);
+  GdkClipboard *cb = gtk_widget_get_clipboard(GTK_WIDGET(self->canvas));
+  night_word_canvas_paste(self->canvas, cb);
+}
+
+static void act_select_all(GSimpleAction *a, GVariant *p, gpointer ud) {
+  (void)a; (void)p;
+  night_word_canvas_select_all(NIGHT_WORD_WINDOW(ud)->canvas);
 }
 
 static void handle_format_bit(NightWordWindow *self, uint32_t bit) {
@@ -557,6 +754,13 @@ static void on_banner_button_clicked(AdwBanner *banner, gpointer user_data) {
 
 static void on_canvas_doc_changed(NightWordCanvas *c, gpointer user_data) {
   (void)c;
+  NightWordWindow *self = NIGHT_WORD_WINDOW(user_data);
+  self->doc_dirty = true;
+  update_title_and_status(self);
+}
+
+static void on_canvas_caret_moved(NightWordCanvas *c, gpointer user_data) {
+  (void)c;
   update_title_and_status(NIGHT_WORD_WINDOW(user_data));
 }
 
@@ -567,40 +771,15 @@ static void on_canvas_fmt_changed(NightWordCanvas *c, gpointer user_data) {
 
 static void on_canvas_bridge_error(NightWordCanvas *c, const char *msg, gpointer user_data) {
   (void)c;
-  show_error_dialog(NIGHT_WORD_WINDOW(user_data), "Core Bridge Error", msg);
-}
-
-static void on_close_dirty_response(AdwAlertDialog *dlg, const char *response, gpointer user_data) {
-  (void)dlg;
-  NightWordWindow *self = NIGHT_WORD_WINDOW(user_data);
-  if (g_strcmp0(response, "discard") == 0) {
-    self->force_close = true;
-    gtk_window_close(GTK_WINDOW(self));
-  } else if (g_strcmp0(response, "save") == 0) {
-    trigger_save(self, false);
-  }
+  night_word_window_show_error(NIGHT_WORD_WINDOW(user_data), "Core Bridge Error", msg);
 }
 
 static gboolean on_close_request(GtkWindow *win, gpointer user_data) {
   (void)win;
   NightWordWindow *self = NIGHT_WORD_WINDOW(user_data);
   if (self->force_close) return FALSE;
-  if (!is_effectively_dirty(self)) return FALSE;
-
-  AdwAlertDialog *dlg = ADW_ALERT_DIALOG(adw_alert_dialog_new(
-      "Save Changes Before Closing?",
-      "Your document has unsaved edits."));
-  adw_alert_dialog_add_responses(dlg,
-                                 "discard", "Discard",
-                                 "cancel", "Cancel",
-                                 "save", "Save",
-                                 NULL);
-  adw_alert_dialog_set_response_appearance(dlg, "discard", ADW_RESPONSE_DESTRUCTIVE);
-  adw_alert_dialog_set_response_appearance(dlg, "save", ADW_RESPONSE_SUGGESTED);
-  adw_alert_dialog_set_default_response(dlg, "save");
-  adw_alert_dialog_set_close_response(dlg, "cancel");
-  g_signal_connect(dlg, "response", G_CALLBACK(on_close_dirty_response), self);
-  adw_dialog_present(ADW_DIALOG(dlg), GTK_WIDGET(self));
+  if (!night_word_window_is_dirty(self)) return FALSE;
+  run_with_dirty_guard(self, PENDING_CLOSE, NULL);
   return TRUE;
 }
 
@@ -643,9 +822,14 @@ static void register_shortcuts_from_bridge(NightWordWindow *self) {
       {"file.open", "win.open"},
       {"file.save", "win.save"},
       {"file.save_as", "win.save-as"},
+      {"file.close", "win.close-doc"},
       {"file.info", "win.info"},
       {"edit.undo", "win.undo"},
       {"edit.redo", "win.redo"},
+      {"edit.cut", "win.cut"},
+      {"edit.copy", "win.copy"},
+      {"edit.paste", "win.paste"},
+      {"edit.select_all", "win.select-all"},
       {"format.bold", "win.toggle-bold"},
       {"format.italic", "win.toggle-italic"},
       {"format.underline", "win.toggle-underline"},
@@ -723,7 +907,7 @@ static GtkWidget *build_backstage_page(NightWordWindow *self) {
 
   self->backstage_info_label = GTK_LABEL(gtk_label_new("Format: docx · Level: F1"));
   gtk_label_set_wrap(self->backstage_info_label, TRUE);
-  gtk_widget_add_css_class(GTK_WIDGET(self->backstage_info_label), "dim-label");
+  gtk_widget_add_css_class(GTK_WIDGET(self->backstage_info_label), "nl-group-caption");
   gtk_box_append(box, GTK_WIDGET(self->backstage_info_label));
 
   GtkButton *back_btn = GTK_BUTTON(gtk_button_new_with_label("Return to Document"));
@@ -739,11 +923,9 @@ static GtkWidget *build_backstage_page(NightWordWindow *self) {
 static GtkWidget *build_home_page(NightWordWindow *self) {
   GtkBox *root = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
 
-  /* Ribbon Home tab toolbar */
   GtkBox *ribbon = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12));
   gtk_widget_add_css_class(GTK_WIDGET(ribbon), "nl-ribbon-bar");
 
-  /* Font group */
   GtkBox *font_group = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 2));
   GtkBox *fmt_btns = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4));
   gtk_widget_add_css_class(GTK_WIDGET(fmt_btns), "linked");
@@ -770,16 +952,15 @@ static GtkWidget *build_home_page(NightWordWindow *self) {
   gtk_box_append(fmt_btns, GTK_WIDGET(self->italic_btn));
   gtk_box_append(fmt_btns, GTK_WIDGET(self->underline_btn));
 
+  /* PL-020: Full-contrast caption (no dim-label) so contrast >= 4.5:1 in light and dark themes */
   GtkLabel *font_lbl = GTK_LABEL(gtk_label_new("Font"));
-  gtk_widget_add_css_class(GTK_WIDGET(font_lbl), "caption");
-  gtk_widget_add_css_class(GTK_WIDGET(font_lbl), "dim-label");
+  gtk_widget_add_css_class(GTK_WIDGET(font_lbl), "nl-group-caption");
   gtk_box_append(font_group, GTK_WIDGET(fmt_btns));
   gtk_box_append(font_group, GTK_WIDGET(font_lbl));
   gtk_box_append(ribbon, GTK_WIDGET(font_group));
 
   gtk_box_append(ribbon, gtk_separator_new(GTK_ORIENTATION_VERTICAL));
 
-  /* View / Zoom group */
   GtkBox *zoom_group = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 2));
   GtkBox *zoom_row = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4));
   GtkButton *z_out = GTK_BUTTON(gtk_button_new_with_label("−"));
@@ -798,8 +979,7 @@ static GtkWidget *build_home_page(NightWordWindow *self) {
   gtk_box_append(zoom_row, GTK_WIDGET(z_in));
 
   GtkLabel *view_lbl = GTK_LABEL(gtk_label_new("Zoom"));
-  gtk_widget_add_css_class(GTK_WIDGET(view_lbl), "caption");
-  gtk_widget_add_css_class(GTK_WIDGET(view_lbl), "dim-label");
+  gtk_widget_add_css_class(GTK_WIDGET(view_lbl), "nl-group-caption");
   gtk_box_append(zoom_group, GTK_WIDGET(zoom_row));
   gtk_box_append(zoom_group, GTK_WIDGET(view_lbl));
   gtk_box_append(ribbon, GTK_WIDGET(zoom_group));
@@ -807,30 +987,31 @@ static GtkWidget *build_home_page(NightWordWindow *self) {
   gtk_box_append(root, GTK_WIDGET(ribbon));
   gtk_box_append(root, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
 
-  /* Fidelity Warning Banner */
   self->fidelity_banner = ADW_BANNER(adw_banner_new(""));
   adw_banner_set_button_label(self->fidelity_banner, "Details");
   adw_banner_set_revealed(self->fidelity_banner, FALSE);
   g_signal_connect(self->fidelity_banner, "button-clicked", G_CALLBACK(on_banner_button_clicked), self);
   gtk_box_append(root, GTK_WIDGET(self->fidelity_banner));
 
-  /* Scrolled document canvas */
-  GtkScrolledWindow *scroll = GTK_SCROLLED_WINDOW(gtk_scrolled_window_new());
-  gtk_widget_set_hexpand(GTK_WIDGET(scroll), TRUE);
-  gtk_widget_set_vexpand(GTK_WIDGET(scroll), TRUE);
+  self->scroll = GTK_SCROLLED_WINDOW(gtk_scrolled_window_new());
+  gtk_scrolled_window_set_policy(self->scroll, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+  gtk_scrolled_window_set_min_content_width(self->scroll, 320);
+  gtk_scrolled_window_set_min_content_height(self->scroll, 240);
+  gtk_widget_set_hexpand(GTK_WIDGET(self->scroll), TRUE);
+  gtk_widget_set_vexpand(GTK_WIDGET(self->scroll), TRUE);
 
   self->canvas = NIGHT_WORD_CANVAS(night_word_canvas_new(self->bridge));
   g_signal_connect(self->canvas, "document-changed", G_CALLBACK(on_canvas_doc_changed), self);
+  g_signal_connect(self->canvas, "caret-moved", G_CALLBACK(on_canvas_caret_moved), self);
   g_signal_connect(self->canvas, "format-state-changed", G_CALLBACK(on_canvas_fmt_changed), self);
   g_signal_connect(self->canvas, "bridge-error", G_CALLBACK(on_canvas_bridge_error), self);
-  gtk_scrolled_window_set_child(scroll, GTK_WIDGET(self->canvas));
-  gtk_box_append(root, GTK_WIDGET(scroll));
+  gtk_scrolled_window_set_child(self->scroll, GTK_WIDGET(self->canvas));
+  gtk_box_append(root, GTK_WIDGET(self->scroll));
 
-  /* Status bar */
   gtk_box_append(root, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
   GtkBox *status = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12));
   gtk_widget_add_css_class(GTK_WIDGET(status), "nl-status-bar");
-  self->status_left = GTK_LABEL(gtk_label_new("Paragraphs: 1"));
+  self->status_left = GTK_LABEL(gtk_label_new("Ln 1, Col 1  ·  Paragraphs: 1"));
   gtk_widget_set_hexpand(GTK_WIDGET(self->status_left), TRUE);
   gtk_widget_set_halign(GTK_WIDGET(self->status_left), GTK_ALIGN_START);
   self->status_right = GTK_LABEL(gtk_label_new("Format: docx (F1)"));
@@ -851,9 +1032,14 @@ static void night_word_window_init(NightWordWindow *self) {
       {"open", act_open, NULL, NULL, NULL, {0}},
       {"save", act_save, NULL, NULL, NULL, {0}},
       {"save-as", act_save_as, NULL, NULL, NULL, {0}},
+      {"close-doc", act_close_doc, NULL, NULL, NULL, {0}},
       {"info", act_info, NULL, NULL, NULL, {0}},
       {"undo", act_undo, NULL, NULL, NULL, {0}},
       {"redo", act_redo, NULL, NULL, NULL, {0}},
+      {"cut", act_cut, NULL, NULL, NULL, {0}},
+      {"copy", act_copy, NULL, NULL, NULL, {0}},
+      {"paste", act_paste, NULL, NULL, NULL, {0}},
+      {"select-all", act_select_all, NULL, NULL, NULL, {0}},
       {"toggle-bold", act_bold, NULL, NULL, NULL, {0}},
       {"toggle-italic", act_italic, NULL, NULL, NULL, {0}},
       {"toggle-underline", act_underline, NULL, NULL, NULL, {0}},
@@ -866,7 +1052,6 @@ static void night_word_window_init(NightWordWindow *self) {
   AdwToolbarView *toolbar_view = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
   AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
 
-  /* Quick Access Toolbar: Undo / Redo */
   GtkBox *qat = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4));
   self->undo_btn = GTK_BUTTON(gtk_button_new_from_icon_name("edit-undo-symbolic"));
   gtk_accessible_update_property(GTK_ACCESSIBLE(self->undo_btn), GTK_ACCESSIBLE_PROPERTY_LABEL, "Undo", -1);
@@ -883,14 +1068,21 @@ static void night_word_window_init(NightWordWindow *self) {
   self->window_title = ADW_WINDOW_TITLE(adw_window_title_new("Untitled.docx", "NightWord"));
   adw_header_bar_set_title_widget(hb, GTK_WIDGET(self->window_title));
 
-  /* Primary menu (Backstage-lite) */
   GMenu *menu = g_menu_new();
   GMenu *sec_file = g_menu_new();
   g_menu_append(sec_file, "New", "win.new");
   g_menu_append(sec_file, "Open…", "win.open");
   g_menu_append(sec_file, "Save", "win.save");
   g_menu_append(sec_file, "Save As…", "win.save-as");
+  g_menu_append(sec_file, "Close", "win.close-doc");
   g_menu_append_section(menu, NULL, G_MENU_MODEL(sec_file));
+
+  GMenu *sec_edit = g_menu_new();
+  g_menu_append(sec_edit, "Cut", "win.cut");
+  g_menu_append(sec_edit, "Copy", "win.copy");
+  g_menu_append(sec_edit, "Paste", "win.paste");
+  g_menu_append(sec_edit, "Select All", "win.select-all");
+  g_menu_append_section(menu, NULL, G_MENU_MODEL(sec_edit));
 
   GMenu *sec_info = g_menu_new();
   g_menu_append(sec_info, "Document Info…", "win.info");
@@ -905,12 +1097,12 @@ static void night_word_window_init(NightWordWindow *self) {
                                  GTK_ACCESSIBLE_PROPERTY_LABEL, "Main Menu", -1);
   adw_header_bar_pack_end(hb, GTK_WIDGET(menu_btn));
   g_object_unref(sec_file);
+  g_object_unref(sec_edit);
   g_object_unref(sec_info);
   g_object_unref(menu);
 
   adw_toolbar_view_add_top_bar(toolbar_view, GTK_WIDGET(hb));
 
-  /* Ribbon tab strip: File / Home (AdwViewSwitcher + AdwViewStack) */
   self->view_stack = ADW_VIEW_STACK(adw_view_stack_new());
   gtk_widget_set_hexpand(GTK_WIDGET(self->view_stack), TRUE);
   gtk_widget_set_vexpand(GTK_WIDGET(self->view_stack), TRUE);
@@ -930,6 +1122,7 @@ static void night_word_window_init(NightWordWindow *self) {
 
 static void night_word_window_dispose(GObject *obj) {
   NightWordWindow *self = NIGHT_WORD_WINDOW(obj);
+  clear_pending_action(self);
   if (self->bridge && self->doc != 0) {
     nl_bridge_doc_close(self->bridge, self->doc, NULL);
     self->doc = 0;
@@ -951,8 +1144,9 @@ GtkWidget *night_word_window_new(AdwApplication *app, NlBridge *bridge) {
   AdwViewStackPage *file_page = adw_view_stack_add_titled_with_icon(
       self->view_stack, build_backstage_page(self), "file", "File", "document-open-symbolic");
   (void)file_page;
+  /* PL-020: Neutral icon for Home tab (not Bold glyph) */
   AdwViewStackPage *home_page = adw_view_stack_add_titled_with_icon(
-      self->view_stack, build_home_page(self), "home", "Home", "format-text-bold-symbolic");
+      self->view_stack, build_home_page(self), "home", "Home", "document-edit-symbolic");
   (void)home_page;
   adw_view_stack_set_visible_child_name(self->view_stack, "home");
 
@@ -962,6 +1156,23 @@ GtkWidget *night_word_window_new(AdwApplication *app, NlBridge *bridge) {
   return GTK_WIDGET(self);
 }
 
+bool night_word_window_has_pending_prompt(NightWordWindow *self) {
+  return self->prompt_open;
+}
+
+GtkWidget *night_word_window_get_canvas(NightWordWindow *self) {
+  return GTK_WIDGET(self->canvas);
+}
+
+uint64_t night_word_window_get_doc(NightWordWindow *self) {
+  return self->doc;
+}
+
+const char *night_word_window_get_banner_title(NightWordWindow *self) {
+  return adw_banner_get_title(self->fidelity_banner);
+}
+
+#ifdef NIGHTLIFE_ENABLE_TEST_HOOKS
 bool night_word_window_test_insert_and_save(NightWordWindow *self,
                                             const char *insert_text,
                                             bool apply_bold,
@@ -978,3 +1189,4 @@ bool night_word_window_test_insert_and_save(NightWordWindow *self,
   }
   return true;
 }
+#endif
