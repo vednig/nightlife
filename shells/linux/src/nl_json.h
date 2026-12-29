@@ -31,9 +31,18 @@ typedef struct {
   int32_t y;
   int32_t baseline;
   int32_t h;
+  bool soft_break_after;
   NlLayoutRun *runs;
   size_t n_runs;
 } NlLayoutLine;
+
+typedef struct {
+  char *kind;
+  uint64_t para_after;
+  int32_t y;
+  int32_t h;
+  char *label;
+} NlLayoutBlock;
 
 typedef struct {
   int32_t version;
@@ -43,6 +52,8 @@ typedef struct {
   uint64_t pages;
   NlLayoutLine *lines;
   size_t n_lines;
+  NlLayoutBlock *blocks;
+  size_t n_blocks;
 } NlDisplayList;
 
 typedef struct {

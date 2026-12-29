@@ -48,6 +48,17 @@ bool nl_bridge_txn_set_format(NlBridge *b, uint64_t txn, uint64_t para, uint64_t
 bool nl_bridge_txn_commit(NlBridge *b, uint64_t txn, GError **error);
 bool nl_bridge_txn_abort(NlBridge *b, uint64_t txn, GError **error);
 
+#ifndef NL_BOUNDARY_GRAPHEME
+#define NL_BOUNDARY_GRAPHEME 1
+#define NL_BOUNDARY_WORD 2
+#define NL_DIR_PREV 0
+#define NL_DIR_NEXT 1
+#endif
+
+bool nl_bridge_doc_mark_saved(NlBridge *b, uint64_t doc, GError **error);
+bool nl_bridge_doc_boundary(NlBridge *b, uint64_t doc, uint64_t para, uint64_t byte_offset,
+                            uint32_t kind, uint32_t dir, uint64_t *out_byte_offset, GError **error);
+
 bool nl_bridge_doc_undo(NlBridge *b, uint64_t doc, bool *out_did, GError **error);
 bool nl_bridge_doc_redo(NlBridge *b, uint64_t doc, bool *out_did, GError **error);
 

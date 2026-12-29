@@ -48,6 +48,12 @@ static char *read_buf_utf8_raw(uint64_t ctx, uint64_t buf, size_t *out_len) {
 }
 
 int32_t nl_bridge_check(NlBridge *b, int32_t status, const char *op, GError **error) {
+  if (b && b->trapped && strcmp(op ? op : "", "nl_ctx_free") != 0) {
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL,
+                "%s aborted: core context was lost due to an earlier trap",
+                op ? op : "bridge call");
+    return NL_E_INTERNAL;
+  }
   int32_t checked = nl_check(status);
   if (checked == NL_E_TRAP) {
     int32_t trap = blood_last_trap_code();
@@ -284,6 +290,92 @@ bool nl_bridge_txn_commit(NlBridge *b, uint64_t txn, GError **error) {
 
 bool nl_bridge_txn_abort(NlBridge *b, uint64_t txn, GError **error) {
   return nl_bridge_check(b, nl_txn_abort(b->ctx, txn), "nl_txn_abort", error) == NL_OK;
+}
+
+bool nl_bridge_doc_mark_saved(NlBridge *b, uint64_t doc, GError **error) {
+  if (!b || !b->initialized || doc == 0) return false;
+  if (b->trapped) {
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "Core context trapped");
+    return false;
+  }
+#if defined(NL_ABI_MINOR) && NL_ABI_MINOR >= 1
+  return nl_bridge_check(b, nl_doc_mark_saved(b->ctx, doc), "nl_doc_mark_saved", error) == NL_OK;
+#else
+  /* v1.0 core clears dirty in nl_doc_save_docx; v1.1 core requires nl_doc_mark_saved. */
+  (void)doc;
+  (void)error;
+  return true;
+#endif
+}
+
+bool nl_bridge_doc_boundary(NlBridge *b, uint64_t doc, uint64_t para, uint64_t byte_offset,
+                            uint32_t kind, uint32_t dir, uint64_t *out_byte_offset, GError **error) {
+  if (!b || !b->initialized || doc == 0 || !out_byte_offset) return false;
+  if (b->trapped) {
+    g_set_error(error, NL_BRIDGE_ERROR, NL_E_INTERNAL, "Core context trapped");
+    return false;
+  }
+#if defined(NL_ABI_MINOR) && NL_ABI_MINOR >= 1
+  return nl_bridge_check(
+             b, nl_doc_boundary(b->ctx, doc, para, byte_offset, kind, dir, out_byte_offset),
+             "nl_doc_boundary", error) == NL_OK;
+#else
+  /*
+   * TODO(BRIDGE v1.1): Remove this fallback once core exports nl_doc_boundary()
+   * (UAX #29 grapheme/word boundaries). Until then, ALL boundary stepping stays
+   * isolated behind this single function with zero segmentation logic in nl_canvas.c.
+   */
+  char *text = NULL;
+  if (!nl_bridge_doc_paragraph_text(b, doc, para, &text, error)) return false;
+  size_t len = strlen(text);
+  size_t off = (size_t)MIN(byte_offset, (uint64_t)len);
+  while (off > 0 && off < len && (((uint8_t)text[off]) & 0xC0u) == 0x80u) off--;
+
+  if (kind == NL_BOUNDARY_WORD) {
+    if (dir == NL_DIR_PREV) {
+      while (off > 0) {
+        const char *prev = g_utf8_find_prev_char(text, text + off);
+        gunichar ch = prev ? g_utf8_get_char(prev) : 0;
+        if (prev && !g_unichar_isspace(ch)) break;
+        off = prev ? (size_t)(prev - text) : 0;
+      }
+      while (off > 0) {
+        const char *prev = g_utf8_find_prev_char(text, text + off);
+        gunichar ch = prev ? g_utf8_get_char(prev) : 0;
+        if (!prev || g_unichar_isspace(ch)) break;
+        off = (size_t)(prev - text);
+      }
+    } else {
+      while (off < len) {
+        const char *next = g_utf8_find_next_char(text + off, text + len);
+        gunichar ch = g_utf8_get_char(text + off);
+        off = next ? (size_t)(next - text) : len;
+        if (g_unichar_isspace(ch)) break;
+      }
+      while (off < len) {
+        gunichar ch = g_utf8_get_char(text + off);
+        if (!g_unichar_isspace(ch)) break;
+        const char *next = g_utf8_find_next_char(text + off, text + len);
+        off = next ? (size_t)(next - text) : len;
+      }
+    }
+  } else {
+    if (dir == NL_DIR_PREV) {
+      if (off > 0) {
+        const char *prev = g_utf8_find_prev_char(text, text + off);
+        off = prev ? (size_t)(prev - text) : 0;
+      }
+    } else {
+      if (off < len) {
+        const char *next = g_utf8_find_next_char(text + off, text + len);
+        off = next ? (size_t)(next - text) : len;
+      }
+    }
+  }
+  *out_byte_offset = (uint64_t)off;
+  g_free(text);
+  return true;
+#endif
 }
 
 bool nl_bridge_doc_undo(NlBridge *b, uint64_t doc, bool *out_did, GError **error) {

@@ -513,6 +513,7 @@ bool nl_parse_display_list(const char *json, size_t len, NlDisplayList *out, cha
       line->y = jv_int32(obj_get(jl, "y"), 0);
       line->baseline = jv_int32(obj_get(jl, "baseline"), 0);
       line->h = jv_int32(obj_get(jl, "h"), 16000);
+      line->soft_break_after = jv_bool(obj_get(jl, "soft_break_after"), false);
 
       const Jv *runs = obj_get(jl, "runs");
       if (runs && runs->type == JV_ARRAY && runs->u.arr.len > 0) {
@@ -554,6 +555,21 @@ bool nl_parse_display_list(const char *json, size_t len, NlDisplayList *out, cha
     }
   }
 
+  const Jv *blocks = obj_get(root, "blocks");
+  if (blocks && blocks->type == JV_ARRAY && blocks->u.arr.len > 0) {
+    out->n_blocks = blocks->u.arr.len;
+    out->blocks = calloc(out->n_blocks, sizeof(NlLayoutBlock));
+    if (!out->blocks) goto fail;
+    for (size_t bi = 0; bi < out->n_blocks; bi++) {
+      const Jv *jb = blocks->u.arr.items[bi];
+      out->blocks[bi].kind = jv_strdup(obj_get(jb, "kind"), "block");
+      out->blocks[bi].para_after = jv_u64(obj_get(jb, "para_after"), 0);
+      out->blocks[bi].y = jv_int32(obj_get(jb, "y"), 0);
+      out->blocks[bi].h = jv_int32(obj_get(jb, "h"), 24000);
+      out->blocks[bi].label = jv_strdup(obj_get(jb, "label"), "Non-editable block (preserved on save)");
+    }
+  }
+
   jv_free(root);
   return true;
 fail:
@@ -575,6 +591,11 @@ void nl_display_list_free(NlDisplayList *dl) {
     free(line->runs);
   }
   free(dl->lines);
+  for (size_t bi = 0; bi < dl->n_blocks; bi++) {
+    free(dl->blocks[bi].kind);
+    free(dl->blocks[bi].label);
+  }
+  free(dl->blocks);
   memset(dl, 0, sizeof(*dl));
 }
 
