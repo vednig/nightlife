@@ -10,7 +10,7 @@ against the real core.
 | `NightWord.Editing` | caret, selection, editing, page geometry, saving, recovery, UI Automation text; no WinUI | yes |
 | `NightWord` | the WinUI app: window, page drawing, input, automation peer | compiled only |
 | `NightWord.TypeCheck` | compiles `NightWord`'s C# on any host; `XamlStubs.cs` stands in for the XAML compiler | |
-| `NightWord.XamlLint` | checks the XAML against WinUI's metadata, the stubs, and the colour contrast | |
+| `NightWord.XamlLint` | checks the XAML against WinUI's metadata, the stubs, and the colour contrast; reports what it does not know. `--self-test` plants 65 mistakes and 8 valid cases | |
 | `testsupport` | a test double of the core, never packaged | |
 
 ## Checks on any host
@@ -18,7 +18,7 @@ against the real core.
 ```sh
 cd shells/windows
 dotnet test Nightlife.Interop.Tests                       # managed code against the test double; needs cc
-dotnet build NightWord.TypeCheck && dotnet run --project NightWord.XamlLint
+dotnet build NightWord.TypeCheck && dotnet run --project NightWord.XamlLint -- --self-test
 dotnet test Nightlife.Interop.RealCore.Tests -p:NightlifeCore=<core library> [-p:CorpusDir=<folder>]
 ```
 

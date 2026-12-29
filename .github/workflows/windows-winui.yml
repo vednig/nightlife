@@ -32,7 +32,7 @@ jobs:
           dotnet-version: "8.0.x"
       - run: dotnet test shells/windows/Nightlife.Interop.Tests
       - run: dotnet build shells/windows/NightWord.TypeCheck
-      - run: dotnet run --project shells/windows/NightWord.XamlLint
+      - run: dotnet run --project shells/windows/NightWord.XamlLint -- --self-test
 
   windows:
     name: Core, real-core tests and MSIX
