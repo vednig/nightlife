@@ -1,4 +1,49 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries><EnableSourceLink>false</EnableSourceLink><OutputType>WinExe</OutputType><TargetFramework>net8.0-windows10.0.19041.0</TargetFramework><TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion><UseWinUI>true</UseWinUI><WindowsPackageType>MSIX</WindowsPackageType><RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><ApplicationManifest>app.manifest</ApplicationManifest></PropertyGroup>
-  <ItemGroup><PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002"/><PackageReference Include="Microsoft.Graphics.Win2D" Version="1.3.2"/><ProjectReference Include="../Nightlife.Interop/Nightlife.Interop.csproj"/></ItemGroup>
+  <!--
+    The packaged app. Builds on Windows only, once per platform:
+      dotnet build NightWord.csproj -c Release -p:Platform=x64      (or ARM64)
+    NightlifeCore is the real core's DLL for that platform. The build stops when it is missing.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>NightWord</RootNamespace>
+    <Platforms>x64;ARM64</Platforms>
+    <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <CoreArch Condition="'$(Platform)' == 'x64'">x64</CoreArch>
+    <CoreArch Condition="'$(Platform)' == 'ARM64'">arm64</CoreArch>
+    <RuntimeIdentifier>win-$(CoreArch)</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>MSIX</WindowsPackageType>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
+    <AppxBundle>Never</AppxBundle>
+    <!-- Signing needs a certificate, which is not in the repository. -->
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+    <RepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', '..'))</RepoRoot>
+    <NightlifeCore Condition="'$(NightlifeCore)' == ''">bridge/out/windows-$(CoreArch)/nightlife_core.dll</NightlifeCore>
+    <CorePath>$([System.IO.Path]::GetFullPath('$(NightlifeCore)', '$(RepoRoot)'))</CorePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.3.2" />
+    <ProjectReference Include="../NightWord.Editing/NightWord.Editing.csproj" GlobalPropertiesToRemove="Platform" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="$(CorePath)" Link="nightlife_core.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets/*.png;Assets/Fonts/*.ttf;Assets/Fonts/OFL.txt;Licenses/*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_WindowsAppSDK)/license.txt" Link="Licenses/WindowsAppSDK-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_WindowsAppSDK)/NOTICE.txt" Link="Licenses/WindowsAppSDK-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="RequireCore" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(CoreArch)' == ''" Text="Platform must be x64 or ARM64, not $(Platform)." />
+    <Error Condition="!Exists('$(CorePath)')" Text="The document core for $(Platform) is missing: $(CorePath). Build it with 'blood build . --release --target windows-$(CoreArch) --emit cdylib' in core/, or set -p:NightlifeCore." />
+  </Target>
 </Project>
