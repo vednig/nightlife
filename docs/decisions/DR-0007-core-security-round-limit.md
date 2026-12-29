@@ -23,3 +23,15 @@ Status: decided by orchestrator (2026-12-30). Rule: max 3 critic rounds per phas
    63-file suite as regression), at the new commit. platform or other critics cannot waive these.
 3. SEC-25/26/27 remain open minors (tracked in the G1 report); they do not block merge.
 4. If the targeted re-check still leaves a major open, it goes to the user as an explicit decision (no silent waiver).
+
+## Addendum 1 — targeted cycle delivered (core f50ea86 libs / a66d754 tip)
+Builder reports SEC-22/23/24 fixed and SEC-21's memory fixed (365 MB peak, was 701–1,133 MB). On the critic's
+adversarial fat1.docx (34 KB) every edit is still **refused**, because the saved result would be ~245 MB (> 64 MiB part
+limit) and could not be reopened; message: "The document would become too large to be saved and opened again. Nothing
+was changed." Ordinary documents (SEC-23 repros) now accept select-all delete.
+
+Orchestrator ruling (provisional, for the critic to judge, not a waiver): refusing an edit whose *saved result could not
+be reopened*, with a true message and no change, satisfies the "never lose data / never lie" rules; the rule "deleting and
+splitting are never refused for size" is amended to "...unless the result could not be saved and reopened". A writer that
+merges runs with equal properties (which would let such files be edited) is tracked as a G2 follow-up (NL-FU-001).
+If security-ip still holds SEC-21 as major, it goes to the user as an explicit decision.
