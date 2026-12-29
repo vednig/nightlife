@@ -262,33 +262,20 @@ Java_org_nightlife_nightword_bridge_JniNative_lastTrapMessage(JNIEnv *env, jobje
     return out;
 }
 
-/*
- * Contract v1.1. NL_BOUNDARY_GRAPHEME comes with the 1.1 header; until then these report "unsupported",
- * and Kotlin does not call them because the core's version says 1.0.
- * TODO(v1.1): drop the guards once bridge/include/nightlife.h is 1.1.
- */
 JNIEXPORT jint JNICALL
 Java_org_nightlife_nightword_bridge_JniNative_docMarkSaved(JNIEnv *env, jobject self, jlong ctx, jlong doc)
 {
-#ifdef NL_BOUNDARY_GRAPHEME
     return nl_doc_mark_saved((uint64_t)ctx, (uint64_t)doc);
-#else
-    return NL_E_UNSUPPORTED;
-#endif
 }
 
 JNIEXPORT jint JNICALL
 Java_org_nightlife_nightword_bridge_JniNative_docBoundary(JNIEnv *env, jobject self, jlong ctx, jlong doc, jlong para,
                                                           jlong offset, jint kind, jint dir, jlongArray out)
 {
-#ifdef NL_BOUNDARY_GRAPHEME
     uint64_t out_v = 0;
     int32_t status = nl_doc_boundary((uint64_t)ctx, (uint64_t)doc, (uint64_t)para, (uint64_t)offset,
                                      (uint32_t)kind, (uint32_t)dir, &out_v);
     jlong out_j = (jlong)out_v;
     (*env)->SetLongArrayRegion(env, out, 0, 1, &out_j);
     return status;
-#else
-    return NL_E_UNSUPPORTED;
-#endif
 }

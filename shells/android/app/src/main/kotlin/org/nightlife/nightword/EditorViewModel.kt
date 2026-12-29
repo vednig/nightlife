@@ -185,10 +185,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             writeLock.withLock {
                 if (session !== s) return@withLock
                 val bytes: ByteArray
-                val revision: Int
                 try {
                     s.finishComposing()
-                    revision = s.revision
                     bytes = engine.saveDocx(s.doc)
                 } catch (e: NightlifeError) {
                     showError(e)
@@ -204,15 +202,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     if (session !== s) return@withLock
                     unwritten = false
-                    // Edits made while writing are not in the file, so the document stays dirty then.
-                    if (s.revision == revision) guard { engine.markSaved(s.doc) }
+                    // The saved state becomes the clean one; edits made while writing stay dirty.
+                    guard { engine.markSaved(s.doc) }
                     refreshDirty()
                     fileUri = uri
                     fileName = name
                     notice = R.string.saved_notice
                     tick++
                     // Ask again if something changed meanwhile, rather than discard it.
-                    if (s.revision == revision) then() else unlessDirty(then)
+                    unlessDirty(then)
                 } catch (e: IOException) {
                     dialog = Dialog.Error(string(R.string.save_failed, e.message ?: ""))
                 } catch (e: SecurityException) {

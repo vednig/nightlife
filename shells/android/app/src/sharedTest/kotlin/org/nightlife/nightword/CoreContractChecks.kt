@@ -42,6 +42,8 @@ abstract class CoreContractChecks {
         assertTrue(core.isDirty(doc))
         assertEquals(listOf("Hello there", "new bridge", "Second é€ line"), core.paragraphs(doc))
         val bytes = core.saveDocx(doc)
+        assertTrue("Saving alone must not mark the document clean", core.isDirty(doc))
+        core.markSaved(doc)
         assertTrue(!core.isDirty(doc))
         assertTrue(Fixtures.documentXml(bytes).contains(Regex("<w:b\\s*/>")))
         assertEquals(core.paragraphs(doc), core.paragraphs(core.openDocx(bytes)))
@@ -81,6 +83,25 @@ abstract class CoreContractChecks {
         assertTrue(!core.fidelityReport(doc).contentLoss)
         core.transaction(doc) { insert(0, 0, "x") }
         assertTrue(core.fidelityReport(doc).contentLoss)
+    }
+
+    @Test fun boundariesMoveByCharacterAndWordInsideAParagraph() {
+        val doc = core.openDocx(Fixtures.docx(Fixtures.paragraph("né  two")))
+        assertEquals(3, core.boundary(doc, 0, 1, word = false, forward = true)) // é is two bytes
+        assertEquals(1, core.boundary(doc, 0, 3, word = false, forward = false))
+        assertEquals(3, core.boundary(doc, 0, 0, word = true, forward = true))
+        assertEquals(5, core.boundary(doc, 0, 8, word = true, forward = false))
+        assertEquals(0, core.boundary(doc, 0, 0, word = false, forward = false))
+        assertEquals(8, core.boundary(doc, 0, 8, word = true, forward = true))
+    }
+
+    @Test fun anEditAfterSavingStaysDirtyWhenTheSaveIsMarked() {
+        val doc = core.openDocx(sample)
+        core.transaction(doc) { insert(0, 0, "a") }
+        core.saveDocx(doc)
+        core.transaction(doc) { insert(0, 0, "b") }
+        core.markSaved(doc)
+        assertTrue(core.isDirty(doc))
     }
 
     @Test fun everyG1ShortcutComesFromTheCore() {

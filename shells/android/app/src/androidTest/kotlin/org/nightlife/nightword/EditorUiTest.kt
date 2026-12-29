@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.compose.ui.test.assertIsDisplayed
@@ -133,6 +134,22 @@ class EditorUiTest {
         }
     }
 
+    /**
+     * Semantics say "displayed" even when a sibling paints over a node, so look at the pixels: a control
+     * with a label or an icon is never one flat colour.
+     */
+    private fun assertPainted(tag: String) {
+        compose.waitForIdle()
+        SystemClock.sleep(400)
+        val bounds = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
+        val shot = instrumentation.uiAutomation.takeScreenshot()
+        val colors = HashSet<Int>()
+        for (x in bounds.left.toInt() until bounds.right.toInt() step 2) {
+            for (y in bounds.top.toInt() until bounds.bottom.toInt() step 2) colors += shot.getPixel(x, y)
+        }
+        assertTrue("<$tag> is painted over: ${colors.size} colour(s) in $bounds", colors.size > 1)
+    }
+
     @Test fun openTypeBoldSaveReopen() {
         val source = file("open-type-bold.docx", Fixtures.docx(Fixtures.paragraph("Quarterly notes")))
         open(source)
@@ -142,6 +159,8 @@ class EditorUiTest {
         // Type through the IME connection (composing, then commit) and through hardware keys.
         key(KeyEvent.KEYCODE_MOVE_END, ctrl)
         key(KeyEvent.KEYCODE_ENTER)
+        // The key passes through the soft keyboard; wait, or the text below can overtake it.
+        awaitText("Quarterly notes\n")
         ime { c ->
             c.setComposingText("Revi", 1)
             c.setComposingText("Revenue", 1)
@@ -248,6 +267,16 @@ class EditorUiTest {
         val source = file("table.docx", Fixtures.docx(Fixtures.paragraph("Above") + table + Fixtures.paragraph("Below")))
         open(source)
         compose.onNodeWithTag("banner").assertIsDisplayed()
+        assertPainted("banner")
+        // The table is not laid out, so it must appear as a labelled box that accessibility can reach.
+        onView { view ->
+            val block = view.session!!.geometry.list.blocks.single()
+            assertTrue(block.label, block.label.contains("Table"))
+            val provider = view.accessibilityNodeProvider!!
+            val host = provider.createAccessibilityNodeInfo(AccessibilityNodeProvider.HOST_VIEW_ID)!!
+            assertEquals(1, host.childCount)
+            assertEquals(block.label, provider.createAccessibilityNodeInfo(0)!!.contentDescription.toString())
+        }
         screenshot("05-fidelity-banner")
         compose.onNodeWithTag("details").performClick()
         compose.onNodeWithTag("info_panel").assertExists()

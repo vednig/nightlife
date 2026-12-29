@@ -20,7 +20,7 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         abiMajor = version ushr 16
         abiMinor = version and 0xffff
         val out = LongArray(1)
-        call { native.ctxNew(CLIENT_MAJOR, minOf(abiMinor, CLIENT_MINOR), out) }
+        call { native.ctxNew(CLIENT_MAJOR, CLIENT_MINOR, out) }
         ctx = out[0]
     }
 
@@ -107,16 +107,10 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
 
     fun commandList(): String = buffer { native.commandList(ctx, it) }.decodeToString()
 
-    /** Contract v1.1: save no longer clears dirty, and the core owns text boundaries. */
-    val hasV11: Boolean get() = abiMajor == 1 && abiMinor >= 1
+    /** Call once the bytes of the latest [saveDocx] are durably written; only this clears dirty. */
+    fun markSaved(doc: Long) = call { native.docMarkSaved(ctx, doc) }
 
-    /** Call once the bytes of the latest [saveDocx] are durably written. A 1.0 core already did this at save. */
-    fun markSaved(doc: Long) {
-        // TODO(v1.1): unconditional once the core ships 1.1.
-        if (hasV11) call { native.docMarkSaved(ctx, doc) }
-    }
-
-    /** The next or previous grapheme or word boundary inside [para]. Needs [hasV11]. */
+    /** The next or previous grapheme or word boundary inside [para]. */
     fun boundary(doc: Long, para: Int, byteOffset: Int, word: Boolean, forward: Boolean): Int {
         val kind = if (word) BOUNDARY_WORD else BOUNDARY_GRAPHEME
         val dir = if (forward) DIR_NEXT else DIR_PREV

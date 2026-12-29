@@ -129,9 +129,14 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         guard {
             // Margins are the core's choice and may shrink with the page, so ask, read them, and
             // correct once if the text column would still be wider than the window.
-            s.setLayoutWidth(minOf(FULL_PAGE, visible + 2 * s.geometry.list.margin))
+            // Width 0 is the document's own page.
+            s.setLayoutWidth(0)
+            val own = s.geometry.list
+            if (own.pageWidth - own.margin - own.marginRight > visible) {
+                s.setLayoutWidth(visible + own.margin + own.marginRight)
+            }
             val list = s.geometry.list
-            val column = list.pageWidth - 2 * list.margin
+            val column = list.pageWidth - list.margin - list.marginRight
             if (column > visible) s.setLayoutWidth((visible.toLong() * list.pageWidth / column).toInt())
         }
         originX = (width - s.geometry.list.pageWidth * scale) / 2f
@@ -154,6 +159,9 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     }
 
     override fun onDraw(canvas: Canvas) {
+        // Hosted in Compose, the canvas is not clipped to this view; without this the fill below
+        // paints over the ribbon and banners above it.
+        canvas.clipRect(0, 0, width, height)
         canvas.drawColor(colors.canvas)
         val s = session ?: return
         val list = s.geometry.list
@@ -247,7 +255,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     }
 
     private fun blockBox(list: DisplayList, block: DisplayList.Block) = RectF(
-        px(list.margin), py(block.y), px(list.pageWidth - list.margin), py(block.y + block.height),
+        px(list.margin), py(block.y), px(list.pageWidth - list.marginRight), py(block.y + block.height),
     )
 
     private fun drawComposingUnderline(canvas: Canvas, s: EditorSession) {
@@ -695,7 +703,6 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE,
             AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH,
         )
-        const val FULL_PAGE = 612_000
         const val MIN_COLUMN = 72_000
 
         /** One typographic point drawn as 4/3 dp, the usual 100% document zoom. */

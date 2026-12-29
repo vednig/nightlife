@@ -17,7 +17,6 @@ class NightlifeCoreTest {
     private var status = HashMap<String, Int>()
     private var trapOn: String? = null
     private var trap = 0
-    private var version = 0x00010000
     private var lastArgs: List<Any?> = emptyList()
     private val message = "offset is inside a UTF-8 character"
 
@@ -28,7 +27,7 @@ class NightlifeCoreTest {
         when (name) {
             "lastTrapCode" -> trap
             "lastTrapMessage" -> "index out of bounds".toByteArray()
-            "abiVersion" -> { trap = 0; version }
+            "abiVersion" -> { trap = 0; 0x00010001 }
             else -> {
                 calls += name
                 lastArgs = args.orEmpty().toList()
@@ -76,13 +75,12 @@ class NightlifeCoreTest {
         assertTrue("docNew" !in calls)
     }
 
-    @Test fun aVersion10CoreIsNeverAskedToMarkSaved() {
-        NightlifeCore(native).markSaved(1)
-        assertTrue("docMarkSaved" !in calls)
+    @Test fun theShellAsksForContract11() {
+        NightlifeCore(native)
+        assertEquals("[1, 1]", lastArgs.take(2).toString())
     }
 
-    @Test fun aVersion11CoreMarksSavedAndAnswersBoundaries() {
-        version = 0x00010001
+    @Test fun boundariesAreAskedOfTheCore() {
         val core = NightlifeCore(native)
         core.markSaved(1)
         assertTrue("docMarkSaved" in calls)

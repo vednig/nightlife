@@ -32,24 +32,9 @@ class TextIndexTest {
         assertEquals(index.end, index.clamp(Pos(9, 9)))
     }
 
-    @Test fun movementRespectsClustersAndParagraphs() {
-        assertEquals(Pos(0, 10), index.next(Pos(0, 6)))
-        assertEquals(Pos(0, 6), index.previous(Pos(0, 10)))
-        assertEquals(Pos(1, 0), index.next(Pos(0, 10)))
-        assertEquals(Pos(0, 10), index.previous(Pos(1, 0)))
-        val combining = TextIndex(listOf("e\u0301x"))
-        assertEquals(Pos(0, 3), combining.next(Pos.START))
-    }
-
     @Test fun byteDistanceCountsOneForEachParagraphBreak() {
         assertEquals(1, index.byteDistance(Pos(0, 10), Pos(1, 0)))
         assertEquals(10 + 1 + 0 + 1 + 3, index.byteDistance(Pos.START, Pos(2, 3)))
-    }
-
-    @Test fun words() {
-        assertEquals(Pos(2, 4) to Pos(2, 9), index.wordAt(Pos(2, 6)))
-        assertEquals(Pos(2, 3), index.nextWord(Pos(2, 0)))
-        assertEquals(Pos(2, 4), index.previousWord(Pos(2, 9)))
     }
 }
 

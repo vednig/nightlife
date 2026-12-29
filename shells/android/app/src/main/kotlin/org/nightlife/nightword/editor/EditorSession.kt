@@ -21,9 +21,6 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         private set
     var caret = Pos.START
         private set
-    /** Counts document changes, so a save can tell whether it is still current when the write ends. */
-    var revision = 0
-        private set
 
     private var layoutWidth = 612_000
     private var pendingMask = 0
@@ -101,22 +98,16 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     fun selectAll() = select(Pos.START, index.end)
 
     fun selectWordAt(pos: Pos) {
-        if (!core.hasV11) {
-            val (from, to) = index.wordAt(pos)
-            return select(from, to)
-        }
         val at = index.clamp(pos)
         val to = if (at.byte < index.byteLength(at.para)) nextStop(at, word = true) else at
         select(if (to.byte > 0) previousStop(to, word = true) else to, to)
     }
 
     // ---- boundaries ----
-    // Contract v1.1: the core says where graphemes and words end; the shell only decides to cross into
-    // the neighbouring paragraph.
-    // TODO(v1.1): delete the TextIndex (BreakIterator) fallbacks once the core ships nl_doc_boundary.
+    // The core says where graphemes and words end (UAX #29); the shell only decides to cross into the
+    // neighbouring paragraph.
 
     private fun nextStop(pos: Pos, word: Boolean): Pos = when {
-        !core.hasV11 -> if (word) index.nextWord(pos) else index.next(pos)
         pos.byte < index.byteLength(pos.para) ->
             Pos(pos.para, core.boundary(doc, pos.para, pos.byte, word, forward = true))
         pos.para < index.paragraphs.lastIndex -> Pos(pos.para + 1, 0)
@@ -124,7 +115,6 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     }
 
     private fun previousStop(pos: Pos, word: Boolean): Pos = when {
-        !core.hasV11 -> if (word) index.previousWord(pos) else index.previous(pos)
         pos.byte > 0 -> Pos(pos.para, core.boundary(doc, pos.para, pos.byte, word, forward = false))
         pos.para > 0 -> Pos(pos.para - 1, index.byteLength(pos.para - 1))
         else -> pos
@@ -377,10 +367,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         }
     }
 
-    private fun mutated() {
-        revision++
-        reload()
-    }
+    private fun mutated() = reload()
 
     private fun reload() {
         index = TextIndex(core.paragraphs(doc))

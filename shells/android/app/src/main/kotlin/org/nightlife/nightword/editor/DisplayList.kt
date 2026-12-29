@@ -2,7 +2,7 @@ package org.nightlife.nightword.editor
 
 import org.json.JSONObject
 
-/** Display list v1 (docs/BRIDGE.md). All coordinates are integer milli-points. */
+/** Display list (docs/BRIDGE.md, v1.1). All coordinates are integer milli-points. */
 data class DisplayList(
     val pageWidth: Int,
     val pageHeight: Int,
@@ -12,6 +12,8 @@ data class DisplayList(
     val pages: Int = 1,
     /** Content the core does not lay out yet (v1.1), drawn as labelled boxes. */
     val blocks: List<Block> = emptyList(),
+    /** [margin] is the left one. */
+    val marginRight: Int = margin,
 ) {
     data class Block(val kind: String, val y: Int, val height: Int, val label: String)
 
@@ -78,7 +80,7 @@ data class DisplayList(
                 val end = runs.lastOrNull()?.byteEnd ?: start
                 lines += Line(para, line.getInt("y"), line.getInt("baseline"), line.getInt("h"), runs, start, end)
             }
-            // TODO(v1.1): the contract says "per page"; confirm it is this flat list once the core ships it.
+            // v1.1: one flat array, with y on the same stacked canvas as the lines.
             val blockArray = root.optJSONArray("blocks")
             val blocks = List(blockArray?.length() ?: 0) { i ->
                 val block = blockArray!!.getJSONObject(i)
@@ -86,7 +88,7 @@ data class DisplayList(
             }
             return DisplayList(
                 page.getInt("w"), page.getInt("h"), page.getInt("margin"), lines, root.optInt("pages", 1).coerceAtLeast(1),
-                blocks,
+                blocks, page.optJSONObject("margins")?.optInt("right", page.getInt("margin")) ?: page.getInt("margin"),
             )
         }
     }

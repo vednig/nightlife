@@ -126,6 +126,8 @@ typedef struct {
     Model undo[UNDO_DEPTH], redo[UNDO_DEPTH];
     int nundo, nredo;
     uint32_t dirty, tables;
+    uint64_t edits, saved_edits;
+    int saved;
     int touched;
     uint64_t open_txn;
 } Doc;
@@ -183,11 +185,11 @@ static uint64_t buf_new(uint64_t ctx, Str s) {
 
 /* ---------- context and buffers ---------- */
 
-uint32_t nl_abi_version(void) { trap_code = 0; return 0x00010000; }
+uint32_t nl_abi_version(void) { trap_code = 0; return 0x00010001; }
 
 int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) {
     trap_code = 0;
-    if (major != 1 || minor > 0) return NL_E_VERSION;
+    if (major != 1 || minor > 1) return NL_E_VERSION;
     Ctx *c = calloc(1, sizeof *c);
     c->thread = pthread_self();
     *out = handle_new(H_CTX, 0, c);
@@ -480,7 +482,8 @@ int32_t nl_doc_save_docx(uint64_t ctx, uint64_t doc, uint64_t *out) {
     DOC(d);
     Str s = {0};
     docx_write(d, &s);
-    d->dirty = 0;
+    d->saved = 1;
+    d->saved_edits = d->edits;
     *out = buf_new(ctx, s);
     return NL_OK;
 }
@@ -524,6 +527,36 @@ int32_t nl_doc_is_dirty(uint64_t ctx, uint64_t doc, uint32_t *out) {
     CTX(c);
     DOC(d);
     *out = d->dirty;
+    return NL_OK;
+}
+
+int32_t nl_doc_mark_saved(uint64_t ctx, uint64_t doc) {
+    CTX(c);
+    DOC(d);
+    if (!d->saved) return fail(c, NL_E_INVALID_ARG, "The document was never saved");
+    if (d->edits == d->saved_edits) d->dirty = 0;
+    return NL_OK;
+}
+
+/* Crude on purpose: a "grapheme" is one code point and a "word" is a run of spaces or of non-spaces. */
+int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t off, uint32_t kind, uint32_t dir, uint64_t *out) {
+    CTX(c);
+    DOC(d);
+    *out = 0;
+    if (para >= d->model.n || off > d->model.p[para].n) return fail(c, NL_E_RANGE, "Position out of range");
+    const Para *p = &d->model.p[para];
+    size_t at = off;
+    for (;;) {
+        if (dir == NL_DIR_NEXT) {
+            if (at >= p->n) break;
+            do at++; while (at < p->n && (p->text[at] & 0xc0) == 0x80);
+        } else {
+            if (at == 0) break;
+            do at--; while (at > 0 && (p->text[at] & 0xc0) == 0x80);
+        }
+        if (kind != NL_BOUNDARY_WORD || at == 0 || at >= p->n || (p->text[at] == ' ') != (p->text[at - 1] == ' ')) break;
+    }
+    *out = at;
     return NL_OK;
 }
 
@@ -643,6 +676,7 @@ static int32_t txn_end(uint64_t ctx, uint64_t txn, int commit) {
         for (int i = 0; i < d->nredo; i++) model_free(&d->redo[i]);
         d->nredo = 0;
         d->dirty = 1;
+        d->edits++;
         memset(&d->pre, 0, sizeof d->pre);
     } else {
         model_free(&d->model);
@@ -666,6 +700,7 @@ int32_t nl_doc_undo(uint64_t ctx, uint64_t doc, uint32_t *did) {
     push(d->redo, &d->nredo, d->model);
     d->model = d->undo[--d->nundo];
     d->dirty = 1;
+    d->edits++;
     *did = 1;
     return NL_OK;
 }
@@ -678,6 +713,7 @@ int32_t nl_doc_redo(uint64_t ctx, uint64_t doc, uint32_t *did) {
     push(d->undo, &d->nundo, d->model);
     d->model = d->redo[--d->nredo];
     d->dirty = 1;
+    d->edits++;
     *did = 1;
     return NL_OK;
 }

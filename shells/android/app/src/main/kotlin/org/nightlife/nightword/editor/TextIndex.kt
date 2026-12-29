@@ -1,7 +1,5 @@
 package org.nightlife.nightword.editor
 
-import java.text.BreakIterator
-
 /** A position as the bridge names it: paragraph and UTF-8 byte offset. */
 data class Pos(val para: Int, val byte: Int) : Comparable<Pos> {
     override fun compareTo(other: Pos): Int = compareValuesBy(this, other, Pos::para, Pos::byte)
@@ -60,54 +58,5 @@ class TextIndex(paragraphs: List<String>) {
         var n = to.byte - from.byte
         for (i in from.para until to.para) n += bytes[i] + 1
         return n
-    }
-
-    fun next(pos: Pos): Pos = toPos(boundary(toFlat(pos), BreakIterator.getCharacterInstance(), forward = true))
-
-    fun previous(pos: Pos): Pos = toPos(boundary(toFlat(pos), BreakIterator.getCharacterInstance(), forward = false))
-
-    fun nextWord(pos: Pos): Pos {
-        val words = BreakIterator.getWordInstance().also { it.setText(text) }
-        var at = toFlat(pos)
-        do {
-            val b = words.following(at)
-            if (b == BreakIterator.DONE) return end
-            at = b
-        } while (at < text.length && !text[at - 1].isLetterOrDigit())
-        return toPos(at)
-    }
-
-    fun previousWord(pos: Pos): Pos {
-        val words = BreakIterator.getWordInstance().also { it.setText(text) }
-        var at = toFlat(pos)
-        while (at > 0) {
-            val b = words.preceding(at)
-            if (b == BreakIterator.DONE) return Pos.START
-            at = b
-            if (text[at].isLetterOrDigit()) break
-        }
-        return toPos(at)
-    }
-
-    /** The word (or single separator) under [pos]. */
-    fun wordAt(pos: Pos): Pair<Pos, Pos> {
-        if (text.isEmpty()) return Pos.START to Pos.START
-        val at = toFlat(pos).coerceAtMost(text.length - 1)
-        val words = BreakIterator.getWordInstance().also { it.setText(text) }
-        val end = words.following(at).let { if (it == BreakIterator.DONE) text.length else it }
-        val start = words.previous().let { if (it == BreakIterator.DONE) 0 else it }
-        return toPos(start) to toPos(end)
-    }
-
-    private fun boundary(at: Int, iterator: BreakIterator, forward: Boolean): Int {
-        iterator.setText(text)
-        val b = if (forward) {
-            if (at >= text.length) return text.length
-            iterator.following(at)
-        } else {
-            if (at <= 0) return 0
-            iterator.preceding(at)
-        }
-        return if (b == BreakIterator.DONE) at else b
     }
 }
