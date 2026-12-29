@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Everything in the shell that is not WinUI: caret and selection, geometry, file handling, shortcuts, the text model
+       behind UI Automation. No Windows dependency, so the tests run on any host. No document rules: those are the core's. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Nightlife.Interop/Nightlife.Interop.csproj" /></ItemGroup>
+</Project>
