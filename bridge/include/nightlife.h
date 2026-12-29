@@ -1,10 +1,10 @@
 /*
- * Nightlife core — C ABI v1.0. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
+ * Nightlife core — C ABI v1.1. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
  * bridge/tests/header_diff.sh checks these prototypes against the ones the Blood compiler emits.
  *
  * Rules that hold for every function
  *  - Returns an NL_* status, except nl_abi_version. Results come back through out-parameters.
- *  - On failure every out-parameter is set to 0. A NULL out-parameter is NL_E_INVALID_ARG.
+ *  - Every out-parameter is set to 0 first and stays 0 on failure, a trap included. A NULL out-parameter is NL_E_INVALID_ARG.
  *  - Handles are opaque and never 0. Freed, foreign or made-up handles give NL_E_INVALID_HANDLE.
  *  - The caller owns every handle it receives. Freeing a context frees all its children.
  *  - A context belongs to the thread that created it; other threads get NL_E_THREAD.
@@ -14,6 +14,9 @@
  *
  * Text
  *  - UTF-8 in and out. Offsets are bytes in a paragraph's text.
+ *  - Limits: a file of 256 MiB, 256 MiB unpacked, 64 MiB per part, 4000000 XML nodes, 16 MiB of text
+ *    and 500000 paragraphs open; more is NL_E_UNSUPPORTED. Insertions may grow a document to 8 MiB of
+ *    text and 250000 paragraphs.
  *  - A soft line break inside a paragraph is U+000B (one byte). '\n' never occurs in paragraph text.
  */
 #ifndef NIGHTLIFE_H
@@ -27,7 +30,7 @@ extern "C" {
 #endif
 
 #define NL_ABI_MAJOR 1
-#define NL_ABI_MINOR 0
+#define NL_ABI_MINOR 1
 
 #define NL_OK 0
 #define NL_E_INVALID_HANDLE 1
@@ -46,9 +49,14 @@ extern "C" {
 #define NL_FORMAT_ITALIC 2u
 #define NL_FORMAT_UNDERLINE 4u
 
+#define NL_BOUNDARY_GRAPHEME 1u /* extended grapheme cluster (UAX #29) */
+#define NL_BOUNDARY_WORD 2u     /* word start or end (UAX #29) */
+#define NL_DIR_PREV 0u
+#define NL_DIR_NEXT 1u
+
 /* ---- Version and context ---- */
 
-/* (major << 16) | minor; v1.0 is 0x00010000. */
+/* (major << 16) | minor; v1.1 is 0x00010001. */
 uint32_t nl_abi_version(void);
 /* NL_E_VERSION if the major version differs or client_minor is newer than the core's. */
 int32_t nl_ctx_new(uint32_t client_major, uint32_t client_minor, uint64_t *out_ctx);
@@ -71,8 +79,13 @@ int32_t nl_doc_new(uint64_t ctx, uint64_t *out_doc);
 /* NL_E_FORMAT for damaged files, NL_E_UNSUPPORTED for encrypted, legacy or non-document files.
  * The bytes are copied; they need not outlive the call. */
 int32_t nl_doc_open_docx(uint64_t ctx, const uint8_t *bytes, size_t len, uint64_t *out_doc);
-/* Deterministic. Clears the dirty state. NL_E_TXN_STATE while a transaction is open. */
+/* Deterministic. Produces bytes only: the document stays dirty until nl_doc_mark_saved.
+ * NL_E_TXN_STATE while a transaction is open. */
 int32_t nl_doc_save_docx(uint64_t ctx, uint64_t doc, uint64_t *out_buf);
+/* Call once the bytes of the most recent nl_doc_save_docx are safely stored. What was saved becomes the
+ * clean state; edits made after that save keep the document dirty. NL_E_INVALID_ARG if the document
+ * was never saved. */
+int32_t nl_doc_mark_saved(uint64_t ctx, uint64_t doc);
 /* Also discards the document's open transaction, if any. */
 int32_t nl_doc_close(uint64_t ctx, uint64_t doc);
 
@@ -81,8 +94,13 @@ int32_t nl_doc_paragraph_count(uint64_t ctx, uint64_t doc, uint64_t *out_n);
 int32_t nl_doc_paragraph_text(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t *out_buf);
 /* JSON; schema in docs/BRIDGE.md. Reflects the edits made so far. */
 int32_t nl_doc_fidelity_report(uint64_t ctx, uint64_t doc, uint64_t *out_buf);
-/* 1 if the content differs from what was last opened or saved. Undoing back to it gives 0. */
+/* 0 in the state last opened or marked as saved, also when undo or redo leads back to it; else 1.
+ * States are compared, not text: typing a character and deleting it again leaves 1. */
 int32_t nl_doc_is_dirty(uint64_t ctx, uint64_t doc, uint32_t *out_dirty);
+/* The NL_BOUNDARY_* boundary before or after byte_offset in the paragraph; the offset itself at the
+ * paragraph's start (NL_DIR_PREV) or end (NL_DIR_NEXT). An offset inside a cluster is fine, one inside
+ * a UTF-8 character is NL_E_RANGE. Word boundaries are both starts and ends of words. */
+int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t byte_offset, uint32_t kind, uint32_t dir, uint64_t *out_byte_offset);
 
 /* ---- Transactions: every mutation happens inside one ---- */
 
@@ -108,7 +126,7 @@ int32_t nl_doc_redo(uint64_t ctx, uint64_t doc, uint32_t *out_did);
 /* ---- Layout and commands ---- */
 
 /* Display list as JSON, docs/BRIDGE.md. width_milli_pt is the page width (36000..100000000), e.g.
- * 612000 for US Letter. Widths assume no kerning and no ligatures: draw with both turned off. */
+ * 612000 for US Letter; 0 takes it from the document. Widths assume no kerning and no ligatures: draw with both turned off. */
 int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t *out_buf);
 /* The shared command and shortcut registry, JSON. */
 int32_t nl_command_list(uint64_t ctx, uint64_t *out_buf);

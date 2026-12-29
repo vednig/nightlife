@@ -1,4 +1,4 @@
-/* Contract test for docs/BRIDGE.md v1.0: every function, its error paths, and trap reporting.
+/* Contract test for docs/BRIDGE.md v1.1: every function, its error paths, and trap reporting.
  * usage: contract_test <corpus dir>   (tests/corpus/docx) */
 #include "nightlife.h"
 
@@ -82,12 +82,12 @@ static uint8_t *read_file(const char *dir, const char *name, size_t *len) {
 
 static void test_version_and_context(void) {
     uint64_t ctx = 7;
-    TRUE(nl_abi_version() == 0x00010000u);
+    TRUE(nl_abi_version() == 0x00010001u);
     TRUE(blood_last_trap_code() == 0);
     EXPECT(nl_ctx_new(2, 0, &ctx), NL_E_VERSION);
     TRUE(ctx == 0);
     EXPECT(nl_ctx_new(0, 0, &ctx), NL_E_VERSION);
-    EXPECT(nl_ctx_new(1, 1, &ctx), NL_E_VERSION);
+    EXPECT(nl_ctx_new(1, 2, &ctx), NL_E_VERSION);
     EXPECT(nl_ctx_new(1, 0, NULL), NL_E_INVALID_ARG);
     EXPECT(nl_ctx_new(1, 0, &ctx), NL_OK);
     TRUE(ctx != 0);
@@ -139,6 +139,10 @@ static void test_handles_are_typed_and_scoped(uint64_t ctx) {
     EXPECT(nl_doc_close(ctx, buf), NL_E_INVALID_HANDLE);
     EXPECT(nl_buf_free(ctx, doc), NL_E_INVALID_HANDLE);
     EXPECT(nl_txn_commit(ctx, doc), NL_E_INVALID_HANDLE);
+    for (uint64_t k = 0; k < 64; k++) { /* arithmetic on a handle gives nothing that was issued (BA-08) */
+        EXPECT(nl_txn_commit(ctx, doc + k), NL_E_INVALID_HANDLE);
+        EXPECT(nl_txn_abort(ctx, doc - k), NL_E_INVALID_HANDLE);
+    }
     EXPECT(nl_doc_paragraph_count(doc, doc, &n), NL_E_INVALID_HANDLE);
     EXPECT(nl_buf_free(ctx, buf), NL_OK);
     EXPECT(nl_doc_close(ctx, doc), NL_OK);
@@ -176,6 +180,8 @@ static void test_documents(uint64_t ctx, const char *corpus) {
         EXPECT(nl_doc_paragraph_text(ctx, h, 0, &buf), NL_E_INVALID_HANDLE);
         EXPECT(nl_doc_fidelity_report(ctx, h, &buf), NL_E_INVALID_HANDLE);
         EXPECT(nl_doc_is_dirty(ctx, h, &dirty), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_mark_saved(ctx, h), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_boundary(ctx, h, 0, 0, 1, 1, &n), NL_E_INVALID_HANDLE);
         EXPECT(nl_doc_save_docx(ctx, h, &buf), NL_E_INVALID_HANDLE);
         EXPECT(nl_doc_undo(ctx, h, &did), NL_E_INVALID_HANDLE);
         EXPECT(nl_doc_redo(ctx, h, &did), NL_E_INVALID_HANDLE);
@@ -223,7 +229,7 @@ static void test_documents(uint64_t ctx, const char *corpus) {
     free(d);
     EXPECT(nl_doc_fidelity_report(ctx, doc, &buf), NL_OK);
     a = text_of(ctx, buf, NULL);
-    TRUE(strstr(a, "\"construct\":\"w:tbl\",\"count\":1,\"handling\":\"preserved-verbatim\"") != NULL);
+    TRUE(strstr(a, "\"construct\":\"w:tbl\",\"count\":1,\"handling\":\"placeholder-rendered\"") != NULL);
     TRUE(strstr(a, "\"content_loss\":false") != NULL);
     free(a);
     uint64_t txn = 0;
@@ -317,10 +323,29 @@ static void test_transactions(uint64_t ctx) {
     TRUE(did == 0);
     EXPECT(nl_doc_redo(ctx, doc, &did), NL_OK);
     TRUE(did == 1 && para_is(ctx, doc, 0, "h\xc3\xa9llo"));
+
+    /* Saving makes bytes; only mark_saved makes the document clean, and only up to that save. */
+#define DIRTY(want) do { dirty = 9; EXPECT(nl_doc_is_dirty(ctx, doc, &dirty), NL_OK); TRUE(dirty == (want)); } while (0)
+    DIRTY(1);
+    EXPECT(nl_doc_mark_saved(ctx, doc), NL_E_INVALID_ARG); /* never saved */
     EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
     EXPECT(nl_buf_free(ctx, buf), NL_OK);
-    EXPECT(nl_doc_is_dirty(ctx, doc, &dirty), NL_OK);
-    TRUE(dirty == 0);
+    DIRTY(1);
+    EXPECT(nl_doc_mark_saved(ctx, doc), NL_OK);
+    DIRTY(0);
+    EXPECT(nl_doc_undo(ctx, doc, &did), NL_OK);
+    DIRTY(1);
+    EXPECT(nl_doc_redo(ctx, doc, &did), NL_OK);
+    DIRTY(0);
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+    EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("later "), 6), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_mark_saved(ctx, doc), NL_OK); /* the write finished after the user typed on */
+    DIRTY(1);
+    EXPECT(nl_doc_undo(ctx, doc, &did), NL_OK);
+    DIRTY(0);
 
     /* Closing the document ends its transaction. */
     EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
@@ -334,15 +359,16 @@ static void test_layout_and_commands(uint64_t ctx) {
     EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
     EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("Hello"), 5), NL_OK);
     EXPECT(nl_txn_commit(ctx, txn), NL_OK);
-    EXPECT(nl_doc_layout(ctx, doc, 0, &buf), NL_E_RANGE);
+    EXPECT(nl_doc_layout(ctx, doc, 1, &buf), NL_E_RANGE);
     EXPECT(nl_doc_layout(ctx, doc, 35999, &buf), NL_E_RANGE);
     EXPECT(nl_doc_layout(ctx, doc, UINT32_MAX, &buf), NL_E_RANGE);
     EXPECT(nl_doc_layout(ctx, doc, 612000, &buf), NL_OK);
     char *a = text_of(ctx, buf, NULL);
-    TRUE(strcmp(a, "{\"v\":1,\"page\":{\"w\":612000,\"h\":792000,\"margin\":72000},\"pages\":1,\"lines\":[{\"para\":0,\"y\":72000,"
-                   "\"baseline\":82474,\"h\":13428,\"runs\":[{\"x\":72000,\"w\":23176,\"text\":\"Hello\",\"byte_start\":0,"
+    TRUE(strcmp(a, "{\"v\":1,\"page\":{\"w\":612000,\"h\":792000,\"margin\":72000,\"margins\":{\"top\":72000,\"right\":72000,"
+                   "\"bottom\":72000,\"left\":72000}},\"pages\":1,\"lines\":[{\"para\":0,\"y\":72000,\"baseline\":82474,"
+                   "\"h\":13428,\"soft_break_after\":false,\"runs\":[{\"x\":72000,\"w\":23176,\"text\":\"Hello\",\"byte_start\":0,"
                    "\"font\":\"Carlito\",\"size\":11000,\"b\":0,\"i\":0,\"u\":0,\"advances\":[6854,5473,2524,2524,5801]}]}],"
-                   "\"caret_stops\":\"advances\"}") == 0);
+                   "\"blocks\":[],\"caret_stops\":\"advances\"}") == 0);
     EXPECT(nl_doc_layout(ctx, doc, 612000, &buf), NL_OK);
     char *b = text_of(ctx, buf, NULL);
     TRUE(strcmp(a, b) == 0);
@@ -354,6 +380,78 @@ static void test_layout_and_commands(uint64_t ctx) {
     TRUE(strstr(a, "\"id\":\"format.bold\"") && strstr(a, "Ctrl+B") && strstr(a, "Cmd+B"));
     free(a);
     EXPECT(nl_doc_close(ctx, doc), NL_OK);
+}
+
+/* Insert text at the start of a new document. */
+static uint64_t doc_with(uint64_t ctx, const char *s, size_t len) {
+    uint64_t doc = 0, txn = 0;
+    EXPECT(nl_doc_new(ctx, &doc), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B(s), len), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    return doc;
+}
+
+static void test_boundaries(uint64_t ctx) {
+    /* 0 "e" 1 U+0301 3 " " 4 woman 8 ZWJ 11 woman 15 ZWJ 18 girl 22 " " 23 "don't" 28 "." 29 */
+    const char *s = "e\xcc\x81 \xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x91\xa7 don't.";
+    uint64_t doc = doc_with(ctx, s, strlen(s)), at = 0;
+    const struct { uint64_t from; uint32_t kind, dir; uint64_t want; } cases[] = {
+        {0, 1, 0, 0},   {0, 1, 1, 3},   {1, 1, 0, 0},   {1, 1, 1, 3}, /* between the letter and its mark */
+        {3, 1, 0, 0},   {3, 1, 1, 4},   {4, 1, 1, 22},  {22, 1, 0, 4},
+        {8, 1, 0, 4},   {8, 1, 1, 22},  {11, 1, 0, 4},  {15, 1, 1, 22}, {18, 1, 0, 4}, /* inside the family */
+        {29, 1, 1, 29}, {29, 1, 0, 28}, {0, 2, 0, 0},   {0, 2, 1, 3},   {1, 2, 0, 0},  {1, 2, 1, 3},
+        {11, 2, 0, 4},  {11, 2, 1, 22}, {23, 2, 1, 28}, {25, 2, 0, 23}, {25, 2, 1, 28}, {28, 2, 0, 23},
+        {28, 2, 1, 29}, {29, 2, 1, 29}, {29, 2, 0, 28}, {23, 2, 0, 22}};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        at = 99;
+        EXPECT(nl_doc_boundary(ctx, doc, 0, cases[i].from, cases[i].kind, cases[i].dir, &at), NL_OK);
+        if (at != cases[i].want) printf("  boundary case %zu: %llu\n", i, (unsigned long long)at);
+        TRUE(at == cases[i].want);
+    }
+    at = 99;
+    EXPECT(nl_doc_boundary(ctx, doc, 0, 2, 1, 1, &at), NL_E_RANGE); /* inside U+0301 */
+    TRUE(at == 0);
+    EXPECT(nl_doc_boundary(ctx, doc, 0, 30, 1, 0, &at), NL_E_RANGE);
+    EXPECT(nl_doc_boundary(ctx, doc, 0, UINT64_MAX, 2, 0, &at), NL_E_RANGE);
+    EXPECT(nl_doc_boundary(ctx, doc, 1, 0, 1, 1, &at), NL_E_RANGE);
+    EXPECT(nl_doc_boundary(ctx, doc, 0, 0, 0, 1, &at), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_boundary(ctx, doc, 0, 0, 3, 1, &at), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_boundary(ctx, doc, 0, 0, 1, 2, &at), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_boundary(ctx, doc, 0, 0, 1, 1, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    doc = doc_with(ctx, "", 0);
+    for (uint32_t k = 1; k <= 2; k++)
+        for (uint32_t dir = 0; dir <= 1; dir++) {
+            at = 99;
+            EXPECT(nl_doc_boundary(ctx, doc, 0, 0, k, dir, &at), NL_OK);
+            TRUE(at == 0);
+        }
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+}
+
+/* BA-01, LR-002: a paragraph wider than 2^32 milli-points. */
+static void test_endless_line(uint64_t ctx) {
+    const size_t n = 2000000;
+    const uint32_t widths[] = {36000, 612000, 100000000};
+    char *s = malloc(n);
+    memset(s, ' ', n);
+    s[0] = 'a';
+    uint64_t doc = doc_with(ctx, s, n), buf = 0, copy = 0;
+    size_t len = 0;
+    free(s);
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+    s = text_of(ctx, buf, &len);
+    EXPECT(nl_doc_open_docx(ctx, (uint8_t *)s, len, &copy), NL_OK);
+    free(s);
+    for (int i = 0; i < 3; i++) {
+        EXPECT(nl_doc_layout(ctx, doc, widths[i], &buf), NL_OK);
+        EXPECT(nl_buf_free(ctx, buf), NL_OK);
+        EXPECT(nl_doc_layout(ctx, copy, widths[i], &buf), NL_OK);
+        EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    }
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    EXPECT(nl_doc_close(ctx, copy), NL_OK);
 }
 
 static uint64_t shared_ctx;
@@ -416,6 +514,8 @@ int main(int argc, char **argv) {
     test_documents(ctx, corpus);
     test_transactions(ctx);
     test_layout_and_commands(ctx);
+    test_boundaries(ctx);
+    test_endless_line(ctx);
     test_threads(ctx);
     EXPECT(nl_ctx_free(ctx), NL_OK);
 #ifdef NL_TRAP_PROBE

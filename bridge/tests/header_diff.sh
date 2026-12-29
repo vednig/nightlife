@@ -13,13 +13,15 @@ prototypes() {
 import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
 if sys.argv[1].endswith(".md"):
-    text = "\n".join(b for b in re.findall(r"```c\n(.*?)```", text, re.S) if "nl_abi_version" in b)
+    text = "\n".join(b for b in re.findall(r"```c\n(.*?)```", text, re.S) )
 text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
 found = re.findall(r"\b(u?int32_t)\s+(nl_\w+)\s*\(([^)]*)\)\s*;", text)
-for ret, name, args in sorted(found, key=lambda f: f[1]):
+lines = set()
+for ret, name, args in found:
     args = re.sub(r"\s+", " ", args).strip()
     args = re.sub(r"\s*\*\s*", " *", args)
-    print(f"{ret} {name}({args});")
+    lines.add((name, f"{ret} {name}({args});"))
+print("\n".join(line for _, line in sorted(lines)))
 PY
 }
 prototypes "$out/generated.h" > "$out/generated.txt"
@@ -28,5 +30,5 @@ prototypes docs/BRIDGE.md > "$out/contract.txt"
 diff -u "$out/normative.txt" "$out/generated.txt"
 diff -u "$out/contract.txt" "$out/normative.txt"
 n=$(wc -l < "$out/normative.txt" | tr -d ' ')
-[ "$n" -eq 25 ] || { echo "expected 25 prototypes, found $n"; exit 1; }
+[ "$n" -eq 27 ] || { echo "expected 27 prototypes, found $n"; exit 1; }
 echo "header_diff: OK, $n prototypes identical in BRIDGE.md, nightlife.h and the generated header"

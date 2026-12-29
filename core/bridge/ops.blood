@@ -10,6 +10,7 @@ priv fn edit_fault(e: nightlife.model.EditError) -> Fault {
         .TxnOpen => bad(E_TXN_STATE, "the document has an open transaction"),
         .BadFormatBits => bad(E_INVALID_ARG, "format bits other than bold (1), italic (2) and underline (4)"),
         .BadChar { at } => bad(E_INVALID_ARG, "the text has a control character at byte $at that a document cannot store"),
+        .TooLarge => bad(E_UNSUPPORTED, "the document would grow past 8 MiB of text or 250000 paragraphs"),
     }
 }
 
@@ -17,6 +18,7 @@ priv fn docx_fault(e: nightlife.docx.DocxError) -> Fault {
     match e {
         .Bad { why } => bad(E_FORMAT, why),
         .Refused { why } => bad(E_UNSUPPORTED, why),
+        .Internal { why } => bad(E_INTERNAL, why),
     }
 }
 
@@ -47,17 +49,41 @@ pub fn State.add_doc(mut s: State, move made: Result<nightlife.docx.Docx, nightl
     }
 }
 
-/// Saving marks the content as saved: `nl_doc_is_dirty` compares against it from now on.
+/// Only makes bytes. The document stays dirty until `mark_saved` says that they are safe.
 pub fn State.save(mut s: State, doc: u64) -> u64 fails { Fault } {
     let made = s.with_doc(doc) { mut d =>
         if d.doc.in_txn() { Result<Vec<u8>, Fault>.Err(bad(E_TXN_STATE, "commit or abort the open transaction before saving")) } else {
             match try d.save() {
-                .Ok(bytes) => { d.doc.mark_saved(); Result<Vec<u8>, Fault>.Ok(bytes) },
+                .Ok(bytes) => { d.doc.mark_written(); Result<Vec<u8>, Fault>.Ok(bytes) },
                 .Err(e) => Result<Vec<u8>, Fault>.Err(docx_fault(e)),
             }
         }
     }?
     match move made { .Ok(bytes) => s.keep(move bytes), .Err(f) => fail move f }
+}
+
+/// The bytes of the last save are stored. Edits made since then keep the document dirty.
+pub fn State.mark_saved(mut s: State, doc: u64) fails { Fault } {
+    let known = s.with_doc(doc) { mut d => d.doc.mark_saved() }?
+    if !known { fail bad(E_INVALID_ARG, "the document was never saved, so there is nothing to mark") }
+}
+
+pub const GRAPHEME: u32 = 1
+pub const WORD: u32 = 2
+
+pub fn State.boundary(s: State, doc: u64, para: u64, at: u64, kind: u32, dir: u32) -> u64 fails { Fault } {
+    let d = s.doc(doc)?
+    if kind != GRAPHEME && kind != WORD { fail bad(E_INVALID_ARG, "the boundary kind must be 1 (grapheme) or 2 (word)") }
+    if dir > 1 { fail bad(E_INVALID_ARG, "the direction must be 0 (previous) or 1 (next)") }
+    let p = d.doc.paragraph(para) catch { e => fail edit_fault(e) }
+    if at > p.len() { fail edit_fault(.OutOfRange) }
+    if !p.is_boundary(at) { fail edit_fault(.NotBoundary) }
+    let text = p.text()
+    if kind == GRAPHEME {
+        if dir == 0 { nightlife.unicode.prev_grapheme(text, at) } else { nightlife.unicode.next_grapheme(text, at) }
+    } else {
+        if dir == 0 { nightlife.unicode.prev_word(text, at) } else { nightlife.unicode.next_word(text, at) }
+    }
 }
 
 pub fn State.close_doc(mut s: State, doc: u64) fails { Fault } {
@@ -78,11 +104,11 @@ pub fn State.paragraph_text(mut s: State, doc: u64, para: u64) -> u64 fails { Fa
 }
 
 pub fn State.layout(mut s: State, doc: u64, width: u32) -> u64 fails { Fault } {
-    if width < nightlife.layout.MIN_WIDTH || width > nightlife.layout.MAX_WIDTH {
+    if width != 0 && (width < nightlife.layout.MIN_WIDTH || width > nightlife.layout.MAX_WIDTH) {
         let _ = s.doc(doc)?
-        fail bad(E_RANGE, "page width must be between 36000 and 100000000 milli-points")
+        fail bad(E_RANGE, "page width must be 0 or between 36000 and 100000000 milli-points")
     }
-    let list = nightlife.layout.display_list(s.doc(doc)?.doc, width)
+    let list = nightlife.layout.display_list(s.doc(doc)?.doc, s.doc(doc)?.page_setup(), width)
     s.keep(std.bytes.of_str(list))
 }
 

@@ -17,7 +17,7 @@ pub const E_THREAD: i32 = 9
 pub const E_INTERNAL: i32 = 11
 
 pub const ABI_MAJOR: u32 = 1
-pub const ABI_MINOR: u32 = 0
+pub const ABI_MINOR: u32 = 1
 
 pub struct Fault { pub code: i32, pub why: str }
 
@@ -51,13 +51,18 @@ priv fn mix(x: u64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// An odd multiplier and its inverse modulo 2^64: neighbouring numbers become far-apart handles, so
+/// arithmetic on a handle does not hit another one.
+const SPREAD: u64 = 0x9E37_79B9_7F4A_7C15
+const GATHER: u64 = 0xF1DE83E19937733D
+
 priv fn kind_tag(k: Kind) -> u64 { match k { .Doc => 1, .Buf => 2, .Txn => 3 } }
 
 @overflow(wrap)
 pub fn State.issue(mut s: State, k: Kind) -> u64 {
     let h: u64 = 0
     while h == 0 {
-        h = s.base + ((s.issued << 2) | kind_tag(k))
+        h = s.base + ((s.issued << 2) | kind_tag(k)) * SPREAD
         s.issued += 1
     }
     h
@@ -66,7 +71,7 @@ pub fn State.issue(mut s: State, k: Kind) -> u64 {
 /// Did this context ever issue `h` as a `k`?
 @overflow(wrap)
 pub fn State.issued_as(s: State, h: u64, k: Kind) -> bool {
-    let n = h - s.base
+    let n = (h - s.base) * GATHER
     h != 0 && (n & 3) == kind_tag(k) && (n >> 2) < s.issued
 }
 
@@ -92,21 +97,31 @@ pub fn open_context() -> Option<u64> {
     }
 }
 
-/// Another thread looking at the same root holds it only for a copy, so a busy root clears at once.
-const SPINS: u64 = 100_000
+/// Another thread looking at the same root holds it only for a copy. That thread may lose the
+/// processor in the middle of it, so the wait is long enough (seconds) for it to come back.
+const PATIENCE: u64 = 200_000_000
+
+/// Call `attempt` until it gives an answer or patience ends.
+priv fn wait_for<T>(attempt: () -> Option<T> from { attempt }) -> Option<T> {
+    for _ in 0..PATIENCE {
+        if attempt() is .Some(v) { return .Some(v) }
+    }
+    .None
+}
+
+priv fn look(ctx: u64) -> Option<Result<Root, i32>> {
+    match std.hot.try_box_claim<Root>(ctx) {
+        .Claimed(r) => {
+            let _ = std.hot.try_box_put<Root>(ctx, r)
+            .Some(if r.thread == std.perf.thread_id() { .Ok(r) } else { .Err(E_THREAD) })
+        },
+        .Invalid => .Some(.Err(E_INVALID_HANDLE)),
+        .Busy => .None,
+    }
+}
 
 priv fn enter(ctx: u64) -> Result<Root, i32> {
-    for _ in 0..SPINS {
-        match std.hot.try_box_claim<Root>(ctx) {
-            .Claimed(r) => {
-                let _ = std.hot.try_box_put<Root>(ctx, r)
-                return if r.thread == std.perf.thread_id() { .Ok(r) } else { .Err(E_THREAD) }
-            },
-            .Invalid => return .Err(E_INVALID_HANDLE),
-            .Busy => (),
-        }
-    }
-    .Err(E_THREAD)
+    match wait_for({ => look(ctx) }) { .Some(r) => r, .None => .Err(E_INTERNAL) }
 }
 
 pub fn close_context(ctx: u64) -> i32 {
@@ -115,8 +130,7 @@ pub fn close_context(ctx: u64) -> i32 {
         .Ok(root) => {
             // After a trap the state box stays checked out and cannot be dropped: it leaks, once.
             let _ = std.hot.try_box_drop<State>(root.state)
-            for _ in 0..SPINS { if std.hot.try_box_drop<Root>(ctx) { return OK } }
-            E_THREAD
+            wait_for({ => if std.hot.try_box_drop<Root>(ctx) { .Some(OK) } else { .None } }) ?? E_INTERNAL
         },
     }
 }

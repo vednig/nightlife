@@ -117,6 +117,23 @@ static uint8_t *take(uint64_t ctx, uint64_t buf, uint64_t *n) {
     return p;
 }
 
+/* From a random place in p, walk the boundaries both ways: always on, never into a character. */
+static void walk(uint64_t ctx, uint64_t doc, uint64_t para, const uint8_t *p, uint64_t len) {
+    uint32_t kind = 1 + (uint32_t)below(2);
+    uint64_t at = below(len + 1), next = 0;
+    if (at < len && (p[at] & 0xC0) == 0x80) {
+        CALL(S(7), nl_doc_boundary(ctx, doc, para, at, kind, 1, &next));
+        return;
+    }
+    for (int k = 0; k < 8; k++) {
+        uint32_t dir = k < 5;
+        CALL(S(0), nl_doc_boundary(ctx, doc, para, at, kind, dir, &next));
+        MUST(next <= len && (next == len || (p[next] & 0xC0) != 0x80), "boundary inside a character");
+        MUST(dir ? next > at || at == len : next < at || at == 0, "boundary does not move");
+        at = next;
+    }
+}
+
 /* Hash of all paragraph texts. */
 static uint64_t text_hash(uint64_t ctx, uint64_t doc) {
     uint64_t n = 0, h = 1469598103934665603ULL;
@@ -127,6 +144,7 @@ static uint64_t text_hash(uint64_t ctx, uint64_t doc) {
         CALL(S(0), nl_doc_paragraph_text(ctx, doc, i, &b));
         uint8_t *p = take(ctx, b, &len);
         MUST(utf8_ok(p, len), "paragraph text is not UTF-8");
+        if (!below(8)) walk(ctx, doc, i, p, len);
         for (uint64_t k = 0; k < len; k++) h = (h ^ p[k]) * 1099511628211ULL;
         h = (h ^ 0x100) * 1099511628211ULL;
         free(p);
@@ -207,7 +225,7 @@ static void refuse(Ctx *c) {
     uint32_t flag = 0;
     uint8_t byte = 'x';
     const uint32_t bad = S(1), closed = S(1) | S(6);
-    switch (below(17)) {
+    switch (below(19)) {
     case 0: CALL(bad, nl_buf_len(c->h, h, &out)); break;
     case 1: CALL(bad, nl_buf_copy(c->h, h, &byte, 1)); break;
     case 2: CALL(bad, nl_buf_free(c->h, h)); break;
@@ -224,6 +242,8 @@ static void refuse(Ctx *c) {
     case 13: CALL(closed, nl_txn_abort(c->h, h)); break;
     case 14: CALL(closed, nl_txn_insert_text(c->h, h, 0, 0, &byte, 1)); break;
     case 15: CALL(closed, nl_txn_delete_text(c->h, h, 0, 0, 1)); break;
+    case 16: CALL(bad, nl_doc_mark_saved(c->h, h)); break;
+    case 17: CALL(bad, nl_doc_boundary(c->h, h, 0, 0, 1, 1, &out)); break;
     default:
         /* As a context: never one of the live ones. */
         if (h == ctxs[0].h || h == ctxs[1].h || h == ctxs[2].h) h = 0;
@@ -318,8 +338,13 @@ static void with_doc(Ctx *c, Doc *d) {
         CALL(S(0), nl_doc_save_docx(c->h, d->h, &buf));
         uint8_t *b = take(c->h, buf, &m);
         MUST(n == m && memcmp(a, b, n) == 0, "two saves differ");
-        CALL(S(0), nl_doc_is_dirty(c->h, d->h, &flag));
-        MUST(flag == 0, "dirty after save");
+        uint32_t was = 9;
+        CALL(S(0), nl_doc_is_dirty(c->h, d->h, &was));
+        if (below(2)) {
+            CALL(S(0), nl_doc_mark_saved(c->h, d->h));
+            CALL(S(0), nl_doc_is_dirty(c->h, d->h, &flag));
+            MUST(flag == 0, "dirty after mark_saved");
+        }
         CALL(S(0), nl_doc_open_docx(c->h, a, n, &h));
         MUST(text_hash(c->h, h) == text_hash(c->h, d->h), "saved file reopens with other text");
         add_doc(c, h);
