@@ -32,7 +32,7 @@ build() {
     mkdir -p "$out/$1"
     (cd core && blood build . --release --target "$1" --emit "$2" -o "$out/$1/$3") || return 1
     file "$out/$1/$3" | sed "s|$root/||"
-    exports "$out/$1/$3" "$4"
+    exports "$out/$1/$3" "$4" && sh "$root/bridge/tests/names_check.sh" "$out/$1/$3"
 }
 
 target() {

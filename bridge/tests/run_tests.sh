@@ -44,6 +44,8 @@ contract() {
     xcrun clang $warn -O1 -g0 bridge/tests/fuzz_api.c "$t/libcore.a" -lz -o "$t/fuzz_plain" &&
         "$t/fuzz_plain" "$corpus" $((ops * 5)) 5
 }
+# In the source, and in the library just built.
+names() { after library && sh bridge/tests/names_check.sh "$t/libcore.a"; }
 # Widths of the core against CoreText, and files made to exhaust a reader.
 native() {
     # shellcheck disable=SC2086
@@ -107,7 +109,7 @@ fuzz() {
 }
 
 step corpus corpus_current &
-step names sh bridge/tests/names_check.sh &
+step names names &
 step commands python3 -I core/tools/gen_commands.py --check &
 step header_diff sh bridge/tests/header_diff.sh &
 step blood_test blood_tests &
