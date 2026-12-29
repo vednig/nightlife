@@ -21,6 +21,33 @@ def machine(dll):
     return struct.unpack_from("<H", dll, at + 4)[0] if dll[at : at + 4] == b"PE\0\0" else None
 
 
+def imports(dll):
+    """Names of the DLLs a 64-bit PE file needs to load, in lower case."""
+    pe = struct.unpack_from("<I", dll, 0x3C)[0]
+    sections, optional_size = struct.unpack_from("<H", dll, pe + 6)[0], struct.unpack_from("<H", dll, pe + 20)[0]
+    table = pe + 24 + optional_size
+
+    def offset(rva):
+        for i in range(sections):
+            size, start, raw_size, raw = struct.unpack_from("<4I", dll, table + 40 * i + 8)
+            if start <= rva < start + max(size, raw_size):
+                return raw + rva - start
+        raise ValueError(f"address {rva:#x} is in no section")
+
+    first = struct.unpack_from("<I", dll, pe + 24 + 112 + 8)[0]
+    names = []
+    at = offset(first) if first else None
+    while at is not None and (name := struct.unpack_from("<I", dll, at + 12)[0]):
+        start = offset(name)
+        names.append(dll[start : dll.index(b"\0", start)].decode("ascii").lower())
+        at += 20
+    return names
+
+
+# What Windows 10 1809 itself has of the libraries that Blood links: kernel32, synchronization, bcrypt, ws2_32, ucrt.
+SYSTEM = ("api-ms-win-", "kernel32.dll", "ntdll.dll", "bcrypt.dll", "ws2_32.dll", "ucrtbase.dll")
+
+
 def problems(arch, path):
     with zipfile.ZipFile(path) as package:
         # Package names are percent-encoded and Windows does not care about case.
@@ -35,6 +62,9 @@ def problems(arch, path):
                 yield f"{dll} is missing"
             elif machine(data) != MACHINE[arch]:
                 yield f"{dll} is not built for {arch}"
+        needed = []
+        if machine(core := read("nightlife_core.dll") or b"") == MACHINE[arch]:
+            needed = [n for n in imports(core) if not n.startswith(SYSTEM) and n not in files]
         if b"nl_fake_" in (read("nightlife_core.dll") or b""):
             yield "nightlife_core.dll is the test double"
 
@@ -56,6 +86,11 @@ def problems(arch, path):
         root = ET.fromstring(manifest)
         if root.find(f"{FOUNDATION}Identity").get("ProcessorArchitecture") != arch:
             yield f"the manifest is not for {arch}"
+        frameworks = [d.get("Name") for d in root.iter(f"{FOUNDATION}PackageDependency")]
+        for dll in needed:
+            # The C++ runtime (memcpy, setjmp ...) comes with this framework package, not with Windows.
+            if not (dll.startswith("vcruntime140") and "Microsoft.VCLibs.140.00.UWPDesktop" in frameworks):
+                yield f"nightlife_core.dll needs {dll}, which neither Windows nor the package has"
         families = [f.get("Name") for f in root.iter(f"{FOUNDATION}TargetDeviceFamily")]
         if families != ["Windows.Desktop"]:
             yield f"the manifest targets {families}"

@@ -74,6 +74,8 @@ jobs:
           "$root\bin" | Out-File $env:GITHUB_PATH -Append
           & "$root\bin\blood.exe" --version
 
+      # Links with the Windows SDK and MSVC libraries of the runner. memcpy and setjmp come from vcruntime.lib, so the DLL needs
+      # VCRUNTIME140.dll: the runner has it, the app gets it from the framework package in its manifest (check_msix.py checks).
       - name: Build nightlife_core.dll for x64 and ARM64
         run: |
           foreach ($arch in 'x64', 'arm64') {
@@ -88,7 +90,7 @@ jobs:
 
       - name: Test the bridge and the editor against the real core
         run: |
-          dotnet test shells/windows/Nightlife.Interop.RealCore.Tests -c Release -p:NightlifeCore=bridge/out/windows-x64/nightlife_core.dll -p:CorpusDir=tests/corpus/docx
+          dotnet test shells/windows/Nightlife.Interop.RealCore.Tests -c Release -p:NightlifeCore=bridge/out/windows-x64/nightlife_core.dll -p:CorpusDir=tests/corpus/docx -p:NightlifeHeader=bridge/include/nightlife.h
           if ($LASTEXITCODE -ne 0) { throw 'Real-core tests failed.' }
 
       - name: Build and check the x64 and ARM64 packages
