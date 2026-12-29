@@ -8,6 +8,10 @@ internal static partial class Native
     private const string Library = "nightlife_core";
     [LibraryImport(Library, EntryPoint = "blood_last_trap_code")]
     internal static partial int BloodLastTrapCode();
+    [LibraryImport(Library, EntryPoint = "blood_thread_enter")]
+    internal static partial int BloodThreadEnter();
+    [LibraryImport(Library, EntryPoint = "blood_thread_leave")]
+    internal static partial void BloodThreadLeave();
     [LibraryImport(Library, EntryPoint = "nl_abi_version")]
     internal static partial uint AbiVersion();
     [LibraryImport(Library, EntryPoint = "nl_ctx_new")]
@@ -38,6 +42,10 @@ internal static partial class Native
     internal static partial int Fidelity(ulong ctx, ulong doc, out ulong buffer);
     [LibraryImport(Library, EntryPoint = "nl_doc_is_dirty")]
     internal static partial int IsDirty(ulong ctx, ulong doc, out uint dirty);
+    [LibraryImport(Library, EntryPoint = "nl_doc_mark_saved")]
+    internal static partial int DocMarkSaved(ulong ctx, ulong doc);
+    [LibraryImport(Library, EntryPoint = "nl_doc_boundary")]
+    internal static partial int DocBoundary(ulong ctx, ulong doc, ulong para, ulong offset, uint kind, uint direction, out ulong boundary);
     [LibraryImport(Library, EntryPoint = "nl_txn_begin")]
     internal static partial int TxnBegin(ulong ctx, ulong doc, out ulong txn);
     [LibraryImport(Library, EntryPoint = "nl_txn_insert_text")]

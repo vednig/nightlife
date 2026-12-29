@@ -54,6 +54,8 @@ Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4, Duration:
 
 ## Known gaps
 
+Round-1 remediation status in this worktree: WIN-02 is partially addressed in the interop model (registry envelope and object shortcuts), WIN-03 remains paragraph-local and is not safe for cross-paragraph selection, WIN-04/05/06/07/09/10/11 and WIN-12/13/15/16/18/19/20/21/22 remain open or only partially addressed. The requested `NightWord.TypeCheck` project has not been added, so no C# reference-assembly compile result is available. Interop tests pass, but the Windows source still needs a Windows build before any UI blocker can be closed.
+
 - All newly added WinUI input, automation, accelerator, backstage, and close-prompt source remains uncompiled and unrun because this host cannot build WinUI. Review it on Windows before treating any row as verified.
 - Canvas drawing consumes bridge display-list coordinates and asks for Carlito, but the font is absent because this worktree has no `core/fonts` source. DirectWrite/Win2D rendering has not been validated.
 - Win2D typography disables DirectWrite `kern`, `liga`, and `clig` features to match core advance widths; visual width matching is unverified until the Windows build is available.

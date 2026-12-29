@@ -10,6 +10,7 @@ typedef struct { char text[4096]; int dirty, active; } Doc;
 typedef struct { uint64_t id; unsigned char *p; size_t n; } Buf;
 static Doc docs[128]; static int doc_used[128]; static unsigned char buffers[128][8192]; static size_t blen[128]; static int bused[128]; static int txn_doc=-1; static uint32_t trap;
 uint32_t blood_last_trap_code(void){return trap;}
+int32_t blood_thread_enter(void){return 0;} void blood_thread_leave(void){}
 uint32_t nl_abi_version(void){return 0x10000;}
 int32_t nl_ctx_new(uint32_t a,uint32_t b,uint64_t*out){(void)a;(void)b;*out=1;return OK;}
 int32_t nl_ctx_free(uint64_t c){(void)c;return OK;}
@@ -34,4 +35,4 @@ int32_t nl_txn_commit(uint64_t c,uint64_t t){(void)c;if(txn_doc<0||t!=txn_doc+1)
 int32_t nl_txn_abort(uint64_t c,uint64_t t){(void)c;if(txn_doc<0||t!=txn_doc+1)return TXN;txn_doc=-1;return OK;}
 int32_t nl_doc_undo(uint64_t c,uint64_t d,uint32_t*out){(void)c;(void)d;*out=0;return OK;} int32_t nl_doc_redo(uint64_t c,uint64_t d,uint32_t*out){return nl_doc_undo(c,d,out);}
 int32_t nl_doc_layout(uint64_t c,uint64_t d,uint32_t w,uint64_t*out){(void)c;(void)d;(void)w;const char*s="{\"v\":1,\"lines\":[]}";*out=mkbuf(s,strlen(s));return OK;}
-int32_t nl_command_list(uint64_t c,uint64_t*out){(void)c;*out=mkbuf("[]",2);return OK;}
+int32_t nl_command_list(uint64_t c,uint64_t*out){(void)c;const char*s="{\"v\":1,\"commands\":[{\"id\":\"file.save_as\",\"label\":\"Save As\",\"shortcut\":{\"default\":\"F12\",\"apple\":\"Shift+Command+S\"},\"owner\":\"document\"}]}";*out=mkbuf(s,strlen(s));return OK;}

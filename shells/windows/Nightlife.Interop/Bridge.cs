@@ -14,6 +14,7 @@ public sealed class NightlifeContext : IDisposable
     private ulong _handle;
     public NightlifeContext()
     {
+        Check(Native.BloodThreadEnter());
         Check(0, Native.CtxNew(1, 0, out _handle));
         if ((_handle == 0)) throw new InvalidOperationException("Core returned a null context handle.");
     }
@@ -38,7 +39,9 @@ public sealed class NightlifeContext : IDisposable
     }
     public IReadOnlyList<CommandInfo> Commands()
     {
-        Check(Native.CommandList(Handle, out var b)); return JsonSerializer.Deserialize(ReadBuffer(b), JsonContext.Default.CommandInfoArray) ?? [];
+        Check(Native.CommandList(Handle, out var b));
+        var registry = JsonSerializer.Deserialize(ReadBuffer(b), JsonContext.Default.CommandRegistry) ?? new(1, []);
+        return registry.commands ?? [];
     }
     internal string ReadBuffer(ulong b)
     {
@@ -57,7 +60,7 @@ public sealed class NightlifeContext : IDisposable
         unsafe { fixed (byte* p = bytes) Check(Native.BufCopy(Handle, b, p, (nuint)bytes.Length)); }
         Check(Native.BufFree(Handle, b)); return bytes;
     }
-    public void Dispose() { if (_handle == 0) return; Check(Native.CtxFree(_handle)); _handle = 0; GC.SuppressFinalize(this); }
+    public void Dispose() { if (_handle == 0) return; Check(Native.CtxFree(_handle)); _handle = 0; Native.BloodThreadLeave(); GC.SuppressFinalize(this); }
 }
 
 public sealed class NightlifeDocument : IDisposable
@@ -70,6 +73,9 @@ public sealed class NightlifeDocument : IDisposable
     public string ParagraphText(int paragraph) { _context.Check(Native.ParagraphText(_context.Handle, Handle, checked((ulong)paragraph), out var b)); return _context.ReadBuffer(b); }
     public byte[] SaveDocx() { _context.Check(Native.DocSave(_context.Handle, Handle, out var b)); return _context.ReadBytes(b); }
     public bool IsDirty { get { _context.Check(Native.IsDirty(_context.Handle, Handle, out var dirty)); return dirty != 0; } }
+    public void MarkSaved() => _context.Check(Native.DocMarkSaved(_context.Handle, Handle));
+    public ulong Boundary(ulong paragraph, ulong byteOffset, uint kind, uint direction)
+    { _context.Check(Native.DocBoundary(_context.Handle, Handle, paragraph, byteOffset, kind, direction, out var result)); return result; }
     public FidelityReport Fidelity { get { _context.Check(Native.Fidelity(_context.Handle, Handle, out var b)); return JsonSerializer.Deserialize(_context.ReadBuffer(b), JsonContext.Default.FidelityReport) ?? new(); } }
     public DisplayList Layout(uint widthMilliPt) { _context.Check(Native.Layout(_context.Handle, Handle, widthMilliPt, out var b)); return JsonSerializer.Deserialize(_context.ReadBuffer(b), JsonContext.Default.DisplayList) ?? new(); }
     public NightlifeTransaction BeginTransaction() { _context.Check(Native.TxnBegin(_context.Handle, Handle, out var t)); return new(_context, t); }
@@ -92,7 +98,9 @@ public sealed class NightlifeTransaction : IDisposable
     public void Dispose() { if (_handle == 0) return; try { Abort(); } catch { _handle = 0; } }
 }
 
-public sealed record CommandInfo(string? id, string? label, string? shortcut);
+public sealed record CommandRegistry(int v, CommandInfo[]? commands);
+public sealed record CommandInfo(string? id, string? label, CommandShortcut? shortcut, string? owner);
+public sealed record CommandShortcut(string? @default, string? apple);
 public sealed record FidelityReport(string? format = null, string? level = null, string[]? preserved_parts = null, UnsupportedConstruct[]? unsupported = null, bool content_loss = false);
 public sealed record UnsupportedConstruct(string? construct, int count, string? handling, string? location);
 public sealed record DisplayList(int v = 1, DisplayPage? page = null, DisplayLine[]? lines = null);
@@ -100,7 +108,7 @@ public sealed record DisplayPage(int w, int h, int margin);
 public sealed record DisplayLine(int para, int y, int baseline, int h, DisplayRun[]? runs);
 public sealed record DisplayRun(int x, int w, string? text, int byte_start, string? font, int size, int b, int i, int u, int[]? advances);
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
-[JsonSerializable(typeof(CommandInfo[]))]
+[JsonSerializable(typeof(CommandRegistry))]
 [JsonSerializable(typeof(FidelityReport))]
 [JsonSerializable(typeof(DisplayList))]
 internal partial class JsonContext : JsonSerializerContext { }

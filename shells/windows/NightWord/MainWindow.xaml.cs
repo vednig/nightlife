@@ -272,7 +272,7 @@ public sealed partial class MainWindow : Window
         {
             await FileIO.WriteBytesAsync(temp, bytes);
             await temp.MoveAndReplaceAsync(file);
-            _path = file.Path; _writeFailed = false;
+            _doc.MarkSaved(); _path = file.Path; _writeFailed = false;
         }
         catch { _writeFailed = true; throw; }
     }
@@ -289,18 +289,22 @@ public sealed partial class MainWindow : Window
     {
         foreach (var command in _ctx.Commands())
         {
-            if (!TryParseShortcut(command.shortcut, out var key, out var modifiers)) continue;
+            if (!TryParseShortcut(command.shortcut?.@default, out var key, out var modifiers)) continue;
             var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
-            accelerator.Invoked += (_, args) =>
+            accelerator.Invoked += (sender, args) =>
             {
-                var id = (command.id ?? "").ToLowerInvariant();
-                if (id.Contains("new")) { _ = NewFromShortcutAsync(); args.Handled = true; }
-                else if (id.Contains("open")) { _ = OpenFromShortcutAsync(); args.Handled = true; }
-                else if (id.Contains("saveas")) { _ = SaveAsync(true); args.Handled = true; }
-                else if (id.Contains("save")) { _ = SaveAsync(); args.Handled = true; }
-                else if (id.Contains("undo")) { _doc?.Undo(); Refresh(); args.Handled = true; }
-                else if (id.Contains("redo")) { _doc?.Redo(); Refresh(); args.Handled = true; }
-                else if (id.Contains("bold") || id.Contains("italic") || id.Contains("underline")) { ApplyFormat(id); args.Handled = true; }
+                switch ((command.id ?? "").ToLowerInvariant())
+                {
+                    case "file.new": _ = NewFromShortcutAsync(); args.Handled = true; break;
+                    case "file.open": _ = OpenFromShortcutAsync(); args.Handled = true; break;
+                    case "file.save_as": _ = SaveAsync(true); args.Handled = true; break;
+                    case "file.save": _ = SaveAsync(); args.Handled = true; break;
+                    case "edit.undo": _doc?.Undo(); Refresh(); args.Handled = true; break;
+                    case "edit.redo": _doc?.Redo(); Refresh(); args.Handled = true; break;
+                    case "format.bold": SetFormat(1, !SelectionHasFormat(1)); args.Handled = true; break;
+                    case "format.italic": SetFormat(2, !SelectionHasFormat(2)); args.Handled = true; break;
+                    case "format.underline": SetFormat(4, !SelectionHasFormat(4)); args.Handled = true; break;
+                }
             };
             Root.KeyboardAccelerators.Add(accelerator);
         }
@@ -425,6 +429,12 @@ public sealed partial class MainWindow : Window
     {
         var range = SelectionRange(); if (_doc is null || range.length == 0) return;
         using var tx = _doc.BeginTransaction(); tx.SetFormat(_caretPara, range.start, range.length, bit, enabled ? bit : 0); tx.Commit(); Refresh();
+    }
+    private bool SelectionHasFormat(uint bit)
+    {
+        var selection = SelectionRange();
+        var line = _layout?.lines?.FirstOrDefault(x => (ulong)x.para == _caretPara);
+        return line?.runs?.Any(x => x.b != 0 && bit == 1 || x.i != 0 && bit == 2 || x.u != 0 && bit == 4) == true && selection.length > 0;
     }
 
     private void ApplyImeFormat(int start, int length, CoreTextFormatUpdatingEventArgs e)
