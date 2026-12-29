@@ -1,36 +1,50 @@
 package org.nightlife.nightword.view
 
 /**
- * Where the page sits across the window: zoom and horizontal position. The core lays a page out at the
- * document's own width, so zooming never re-wraps a line. Page measures are milli-points, window
- * measures pixels. No Android types, so the rules are tested on the JVM.
+ * How big the page is drawn and where it sits across the window. Page measures are milli-points,
+ * window measures pixels. No Android types, so the rules are tested on the JVM.
  *
- * At zoom 1 body text (11 pt) is drawn at the platform's 16 sp, which is wider than a phone: the page
- * pans sideways and starts with the text column at the window's edge. The margins are part of the page
- * and are never cut off or squeezed, only scrolled out of view.
+ * Two views (DR-0006). Page view shows the document's real page at 25 to 400 %, panning sideways when
+ * it is wider than the window. Reflow view asks the core for lines as wide as the window ([textWidth])
+ * and shows the text column alone; its zoom changes the size of the text, 16 sp body text at 1.
  */
 class PageViewport {
     private var width = 0f
     private var gutter = 0f
     private var lookahead = 0f
     private var bodyPx = 0f
+    private var actualPx = 0f
     private var pageWidth = 1
     private var marginLeft = 0
     private var marginRight = 0
 
-    /** Relative to the readable size; kept between windows and documents. */
-    var zoom = 1f
-        private set
+    var reflow = false
+        set(value) {
+            if (field != value) {
+                field = value
+                pan = null
+            }
+        }
 
-    /** How far the page is scrolled sideways; null means "at home", which follows any size change. */
+    /** Text size in Reflow view, relative to 16 sp body text. */
+    var reflowZoom = 1f
+
+    /** Page view zoom, 1 being 100 %; null until the user zooms. */
+    var pageZoom: Float? = null
+
+    /** How far the content is scrolled sideways; null means "at home", which follows any size change. */
     private var pan: Float? = null
 
-    fun setWindow(width: Int, gutter: Float, lookahead: Float, bodyPx: Float) {
+    /** [bodyPx] is 16 sp in pixels; [actualPx] is the pixels of one point at 100 %. */
+    fun setWindow(width: Int, gutter: Float, lookahead: Float, bodyPx: Float, actualPx: Float) {
         this.width = width.toFloat()
         this.gutter = gutter
         this.lookahead = lookahead
         this.bodyPx = bodyPx
+        this.actualPx = actualPx
     }
+
+    val hasWindow: Boolean get() = width > 0
 
     fun setPage(width: Int, marginLeft: Int, marginRight: Int) {
         pageWidth = width.coerceAtLeast(1)
@@ -44,23 +58,37 @@ class PageViewport {
     }
 
     private val readable: Float get() = bodyPx / BODY_SIZE
+    private val actual: Float get() = actualPx / 1000f
 
     /** The scale at which the whole page, margins included, is as wide as the window. */
     private val fitPage: Float get() = ((width - 2 * gutter) / pageWidth).coerceAtLeast(0f)
 
-    val minZoom: Float get() = if (width == 0f || readable == 0f) 1f else minOf(fitPage / readable, 1f)
+    /** Page view starts readable, or with the whole page across the window if that is smaller. */
+    private val defaultPageZoom: Float
+        get() = if (width == 0f || actual == 0f) 1f else minOf(readable, fitPage) / actual
 
-    val maxZoom: Float get() = if (width == 0f || readable == 0f) MAX_ZOOM else maxOf(MAX_ZOOM, fitPage / readable)
+    /** The zoom of the view in use. */
+    val zoom: Float
+        get() = if (reflow) reflowZoom.coerceIn(MIN_REFLOW_ZOOM, MAX_ZOOM)
+        else (pageZoom ?: defaultPageZoom).coerceIn(MIN_PAGE_ZOOM, MAX_ZOOM)
 
     /** Pixels per milli-point. */
-    val scale: Float get() = readable * zoom.coerceIn(minZoom, maxZoom)
+    val scale: Float get() = zoom * if (reflow) readable else actual
 
-    private val pagePx: Float get() = pageWidth * scale
-    private val maxPan: Float get() = (pagePx + 2 * gutter - width).coerceAtLeast(0f)
+    /** The text column that fills the window at this zoom, for Reflow view. It does not depend on the text. */
+    val textWidth: Int get() = ((width - 2 * gutter) / scale).toInt().coerceAtLeast(MIN_TEXT_WIDTH)
 
-    /** The text column centred if it fits the window, else its left edge at the gutter. */
+    // What is framed in the window: the whole page, or in Reflow view its text column.
+    private val frameStart: Int get() = if (reflow) marginLeft else 0
+    private val frameWidth: Int get() = if (reflow) pageWidth - marginLeft - marginRight else pageWidth
+    private val framePx: Float get() = frameWidth * scale
+    private val maxPan: Float get() = (framePx + 2 * gutter - width).coerceAtLeast(0f)
+    private val panning: Boolean get() = maxPan > 0.5f
+
+    /** Page view: the text column centred if it fits the window, else its left edge at the gutter. */
     private val homePan: Float
         get() {
+            if (reflow) return 0f
             val column = (pageWidth - marginLeft - marginRight) * scale
             val left = maxOf(gutter, (width - column) / 2f)
             return (gutter + marginLeft * scale - left).coerceIn(0f, maxPan)
@@ -69,7 +97,12 @@ class PageViewport {
     private val currentPan: Float get() = (pan ?: homePan).coerceIn(0f, maxPan)
 
     /** The window x of the page's left edge. */
-    val originX: Float get() = if (maxPan <= 0.5f) (width - pagePx) / 2f else gutter - currentPan
+    val originX: Float
+        get() = (if (panning) gutter - currentPan else (width - framePx) / 2f) - frameStart * scale
+
+    /** The pan that puts page position [inPage] pixels from the page's left edge at window x [at]. */
+    private fun panPlacing(inPage: Float, at: Float): Float =
+        (gutter - frameStart * scale + inPage - at).coerceIn(0f, maxPan)
 
     fun panBy(dx: Float) {
         if (dx != 0f) pan = (currentPan + dx).coerceIn(0f, maxPan)
@@ -90,25 +123,22 @@ class PageViewport {
         if (width == 0f) return 1f
         val before = scale
         val pageX = (focusX - originX) / before
-        zoom = (zoom.coerceIn(minZoom, maxZoom) * factor).coerceIn(minZoom, maxZoom)
-        val after = scale
-        pan = (gutter - (focusX - pageX * after)).coerceIn(0f, maxPan)
-        return after / before
+        val least = if (reflow) MIN_REFLOW_ZOOM else MIN_PAGE_ZOOM
+        val next = (zoom * factor).coerceIn(least, MAX_ZOOM)
+        if (next == zoom) return 1f
+        if (reflow) reflowZoom = next else pageZoom = next
+        pan = panPlacing(pageX * scale, focusX)
+        return scale / before
     }
 
-    /** Back to readable size at the start of the column. */
+    /** Back to the view's starting size. */
     fun resetZoom() {
-        zoom = 1f
+        if (reflow) reflowZoom = 1f else pageZoom = null
         pan = null
     }
 
-    fun restoreZoom(value: Float) {
-        zoom = value
-    }
-
     /** What [zoomBy] needs to make the whole page as wide as the window. */
-    val fitFactor: Float
-        get() = if (readable == 0f) 1f else fitPage / readable / zoom.coerceIn(minZoom, maxZoom)
+    val fitFactor: Float get() = if (scale == 0f) 1f else fitPage / scale
 
     /**
      * Pans so a caret at page x [caretX] (milli-points) is in view. A visible caret moves nothing, so
@@ -120,18 +150,21 @@ class PageViewport {
         val inPage = caretX * scale
         val x = originX + inPage
         if (x >= gutter - 0.5f && x <= width - gutter + 0.5f) return
-        val atHome = gutter - homePan + inPage
+        val atHome = gutter - homePan - frameStart * scale + inPage
         pan = when {
             atHome >= gutter - 0.5f && atHome <= width - lookahead -> null
-            x > width - gutter -> (gutter + inPage - (width - lookahead)).coerceIn(0f, maxPan)
-            else -> (gutter + inPage - width / 3f).coerceIn(0f, maxPan)
+            x > width - gutter -> panPlacing(inPage, width - lookahead)
+            else -> panPlacing(inPage, width / 3f)
         }
     }
 
     companion object {
-        /** The size the readable zoom is measured against, in milli-points. */
+        /** The size 16 sp is measured against, in milli-points. */
         const val BODY_SIZE = 11_000f
-        /** 400 % of the readable size. */
+        const val MIN_PAGE_ZOOM = 0.25f
+        const val MIN_REFLOW_ZOOM = 0.5f
         const val MAX_ZOOM = 4f
+        /** The narrowest page the core lays out, in milli-points. */
+        const val MIN_TEXT_WIDTH = 36_000
     }
 }

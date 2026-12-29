@@ -23,6 +23,9 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         private set
 
     // What is on screen, and what was fetched around it (contract 1.2 only), in milli-points.
+    /** The page width asked of the core: 0 for the document's own, else what [reflow] worked out. */
+    private var layoutWidth = DOCUMENT_WIDTH
+    private var reflowColumn = 0
     private var viewHeight = 800_000
     private var windowFrom = 0L
     private var windowTo = 1_600_000L
@@ -82,6 +85,40 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         }
     }
 
+    // ---- layout width ----
+
+    /**
+     * Lays the lines out to a text column [textWidth] wide (Reflow view). The core takes a page width
+     * and gives the page side margins of at most an eighth of it, fewer if the document's are
+     * smaller, so the width is corrected by the margins that come back. True if the width changed.
+     */
+    fun reflow(textWidth: Int): Boolean {
+        if (textWidth == reflowColumn) return false
+        reflowColumn = textWidth
+        layoutAt((textWidth * 4L / 3).toInt())
+        for (attempt in 1..2) {
+            val list = geometry.list
+            val margins = list.margin + list.marginRight
+            if (kotlin.math.abs(list.pageWidth - margins - textWidth) <= 1_000) break
+            layoutAt(textWidth + margins)
+        }
+        return true
+    }
+
+    /** Back to the document's own page (Page view). True if the width changed. */
+    fun showPage(): Boolean {
+        if (layoutWidth == DOCUMENT_WIDTH) return false
+        reflowColumn = 0
+        layoutAt(DOCUMENT_WIDTH)
+        return true
+    }
+
+    private fun layoutAt(width: Int) {
+        layoutWidth = width
+        goalX = null
+        relayout()
+    }
+
     // ---- the layout window (contract 1.2) ----
 
     /** Tells the session what is on screen. True if other lines were fetched for it. */
@@ -139,7 +176,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         val top = geometry.caret(start).y
         reveal(end)
         val bottom = geometry.caret(end).let { it.y + it.height }
-        val whole = core.layoutRange(doc, DOCUMENT_WIDTH, top.toLong(), bottom.toLong())
+        val whole = core.layoutRange(doc, layoutWidth, top.toLong(), bottom.toLong())
         return (Geometry(DisplayList.parse(whole)).formatOf(start, end) and pendingMask.inv()) or pendingValues
     }
 
@@ -442,9 +479,9 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
 
     private fun relayout() {
         val json = if (core.hasLayoutRange) {
-            core.layoutRange(doc, DOCUMENT_WIDTH, windowFrom, windowTo)
+            core.layoutRange(doc, layoutWidth, windowFrom, windowTo)
         } else {
-            core.layout(doc, DOCUMENT_WIDTH)
+            core.layout(doc, layoutWidth)
         }
         geometry = Geometry(DisplayList.parse(json))
     }
@@ -460,7 +497,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     }
 
     private companion object {
-        /** The document's own page width. The core keeps one layout, so the shell never asks for another. */
+        /** The document's own page width. */
         const val DOCUMENT_WIDTH = 0
     }
 }

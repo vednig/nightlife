@@ -3,6 +3,8 @@ package org.nightlife.nightword
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -14,6 +16,7 @@ import org.nightlife.nightword.bridge.NlNative
 import org.nightlife.nightword.commands.CommandRegistry
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.Pos
+import org.nightlife.nightword.view.PageModel
 
 /**
  * The JNI glue, the checked wrapper and the editor session against whichever core is linked.
@@ -133,6 +136,106 @@ abstract class CoreContractChecks {
             session.deleteAround(2, 1) // "a", the break and "b"
             assertEquals(listOf("alphéta", "gamma", "delta"), spied.paragraphs(session.doc))
             assertEquals(listOf(3L), lengths)
+        }
+    }
+
+    /**
+     * DR-0006: Reflow view asks the core for one width. Typing cannot change it; turning the screen
+     * and committing a zoom do. Driven through [PageModel], which is what the view calls.
+     */
+    @Test fun theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping() {
+        val asked = ArrayList<Int>()
+        val spy = object : NlNative by JniNative {
+            override fun docLayout(ctx: Long, doc: Long, width: Int, out: LongArray): Int {
+                asked += width
+                return JniNative.docLayout(ctx, doc, width, out)
+            }
+
+            override fun docLayoutRange(ctx: Long, doc: Long, width: Int, yFrom: Long, yTo: Long, out: LongArray): Int {
+                asked += width
+                return JniNative.docLayoutRange(ctx, doc, width, yFrom, yTo, out)
+            }
+        }
+        NightlifeCore(spy).use { spied ->
+            val body = Fixtures.paragraph("words ".repeat(40))
+            val session = EditorSession(spied, spied.openDocx(Fixtures.docx(body)))
+            val model = PageModel()
+            model.session = session
+            fun window(width: Int) = model.viewport.setWindow(width, 21f, 126f, 42f, 3.5f)
+
+            model.viewport.reflow = true
+            window(1080)
+            assertTrue(model.applyLayout())
+            val portrait = asked.last()
+            assertColumn(session, model.viewport.textWidth)
+
+            asked.clear()
+            session.moveDocumentEdge(toEnd = true, extend = false)
+            "more words\nand a new paragraph".forEach { session.insert(it.toString()) }
+            session.backspace()
+            session.undo()
+            session.redo()
+            session.selectAll()
+            session.toggle(1)
+            model.viewport.follow(session.geometry.caret(session.caret).x)
+            assertTrue("${asked.size} layouts", asked.size > 20)
+            assertEquals(setOf(portrait), asked.toSet())
+
+            // The keyboard opening changes only the height, which the width does not depend on.
+            asked.clear()
+            window(1080)
+            assertFalse(model.applyLayout())
+            assertEquals(emptyList<Int>(), asked)
+
+            window(2280)
+            assertTrue(model.applyLayout())
+            val landscape = asked.last()
+            assertNotEquals(portrait, landscape)
+            assertColumn(session, model.viewport.textWidth)
+
+            // A pinch under way re-wraps nothing, even if a key arrives during it.
+            asked.clear()
+            model.viewport.zoomBy(1.5f, 500f)
+            session.moveDocumentEdge(toEnd = true, extend = false)
+            session.insert("x")
+            assertEquals(setOf(landscape), asked.toSet())
+            assertTrue("The committed zoom re-wraps", model.applyLayout())
+            assertNotEquals(landscape, asked.last())
+
+            model.viewport.reflow = false
+            assertTrue(model.applyLayout())
+            assertEquals(0, asked.last())
+            assertEquals(612_000, session.geometry.list.pageWidth)
+            asked.clear()
+            session.insert("y")
+            assertEquals(setOf(0), asked.toSet())
+        }
+    }
+
+    /** The core gives a page margins of its own; the column must still be the one asked for. */
+    @Test fun theReflowColumnFitsTheWindowWhateverTheDocumentsMargins() {
+        for (twips in listOf(0, 360, 1440, 2880)) {
+            val margins = "<w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"$twips\" " +
+                "w:right=\"$twips\" w:bottom=\"$twips\" w:left=\"$twips\"/></w:sectPr>"
+            val session = EditorSession(core, core.openDocx(Fixtures.docx(Fixtures.paragraph("words ".repeat(60)) + margins)))
+            for (textWidth in listOf(90_000, 272_000, 700_000)) {
+                session.reflow(textWidth)
+                assertColumn(session, textWidth)
+            }
+        }
+    }
+
+    private fun assertColumn(session: EditorSession, textWidth: Int) {
+        val list = session.geometry.list
+        val column = list.pageWidth - list.margin - list.marginRight
+        assertTrue("A column of $column for $textWidth", kotlin.math.abs(column - textWidth) <= 1_000)
+        for (line in list.lines) {
+            // Trailing spaces hang past the margin; everything else is inside the column.
+            val right = line.runs.maxOfOrNull { run ->
+                val visible = run.text.trimEnd(' ')
+                run.x + run.advances.take(visible.codePointCount(0, visible.length)).sum()
+            } ?: continue
+            assertTrue("A line ends at $right in a column ending at ${list.margin + column}", right <= list.margin + column + 1_000)
         }
     }
 

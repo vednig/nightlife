@@ -56,6 +56,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,13 +76,18 @@ private const val TABLET_WIDTH_DP = 600
 @Composable
 fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) {
     val tablet = LocalConfiguration.current.screenWidthDp >= TABLET_WIDTH_DP
+    // A phone stays a phone when turned on its side, so the default follows the smallest width.
+    val reflow = vm.reflow ?: (LocalConfiguration.current.smallestScreenWidthDp < TABLET_WIDTH_DP)
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val view = remember {
         DocumentView(context).apply {
             onError = vm::showError
-            zoom = vm.zoom
-            onZoomChanged = { vm.zoom = it }
+            restoreZoom(vm.reflowZoom, vm.pageZoom)
+            onZoomChanged = {
+                vm.reflowZoom = reflowZoom
+                vm.pageZoom = pageZoom
+            }
         }
     }
     DisposableEffect(view) {
@@ -109,6 +115,7 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
             TopAppBar(
                 title = { DocumentTitle(vm) },
                 actions = {
+                    ViewSwitch(reflow) { vm.reflow = !reflow }
                     if (tablet) QuickAccess(vm)
                     CommandButton(
                         R.drawable.ic_fluent_save_20_regular, stringResource(R.string.file_save),
@@ -136,6 +143,7 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("document"),
                 update = {
                     it.colors = pageColors
+                    it.reflow = reflow
                     it.session = vm.session
                 },
             )
@@ -143,7 +151,7 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
     }
 
     if (sheetOpen) {
-        FileSheet(vm, view) {
+        FileSheet(vm, view, reflow) {
             sheetOpen = false
             view.requestFocus()
         }
@@ -312,7 +320,7 @@ private fun FidelityBanner(vm: EditorViewModel, onDetails: () -> Unit) {
 /** Backstage-lite: New, Open, Save, Save As and Info. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FileSheet(vm: EditorViewModel, page: DocumentView, onDismiss: () -> Unit) {
+private fun FileSheet(vm: EditorViewModel, page: DocumentView, reflow: Boolean, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var info by rememberSaveable { mutableStateOf(!vm.bannerDismissed && vm.report.unsupported.isNotEmpty()) }
     LaunchedEffect(Unit) { vm.refreshReport() }
@@ -330,7 +338,7 @@ private fun FileSheet(vm: EditorViewModel, page: DocumentView, onDismiss: () -> 
                 vm.commands.shortcut(CommandRegistry.SAVE), "sheet_save", run { vm.requestSave() })
             SheetItem(R.drawable.ic_fluent_save_edit_20_regular, stringResource(R.string.file_save_as),
                 vm.commands.shortcut(CommandRegistry.SAVE_AS), "save_as", run { vm.requestSaveAs() })
-            ZoomRow(page, ::run)
+            ZoomRow(page, reflow, ::run)
             SheetItem(R.drawable.ic_fluent_info_20_regular, stringResource(R.string.file_info), null, "info") {
                 info = !info
             }
@@ -339,17 +347,29 @@ private fun FileSheet(vm: EditorViewModel, page: DocumentView, onDismiss: () -> 
     }
 }
 
+/** Names the view in use and switches to the other one. */
+@Composable
+private fun ViewSwitch(reflow: Boolean, onSwitch: () -> Unit) {
+    val other = stringResource(if (reflow) R.string.view_switch_to_page else R.string.view_switch_to_reflow)
+    TextButton(
+        onClick = onSwitch,
+        modifier = Modifier.focusRing().testTag("view_mode").semantics { onClick(label = other, action = null) },
+    ) {
+        Text(stringResource(if (reflow) R.string.view_reflow else R.string.view_page))
+    }
+}
+
 /** Zoom without a pinch, for one pointer, a keyboard or a screen reader. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ZoomRow(page: DocumentView, run: (() -> Unit) -> () -> Unit) {
+private fun ZoomRow(page: DocumentView, reflow: Boolean, run: (() -> Unit) -> () -> Unit) {
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.Center) {
         @Composable
         fun button(label: Int, tag: String, action: () -> Unit) =
             TextButton(onClick = run(action), modifier = Modifier.focusRing().testTag(tag)) { Text(stringResource(label)) }
         button(R.string.zoom_in, "zoom_in") { page.zoomIn() }
         button(R.string.zoom_out, "zoom_out") { page.zoomOut() }
-        button(R.string.zoom_fit_page, "zoom_fit") { page.fitPage() }
+        if (!reflow) button(R.string.zoom_fit_page, "zoom_fit") { page.fitPage() }
         button(R.string.zoom_reset, "zoom_reset") { page.resetZoom() }
     }
 }

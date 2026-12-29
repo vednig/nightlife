@@ -18,6 +18,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -149,6 +150,13 @@ class EditorUiTest {
         x >= 0 && x <= view.width
     }
 
+    private fun showPageView() {
+        if (onView { it.reflow }) {
+            compose.onNodeWithTag("view_mode").performClick()
+            compose.waitForIdle()
+        }
+    }
+
     /** Two fingers on a horizontal line through the middle of the page, moving from [from] to [to] apart. */
     private fun pinch(from: Float, to: Float) = onView { view ->
         val start = SystemClock.uptimeMillis()
@@ -277,6 +285,11 @@ class EditorUiTest {
     @Test fun theCaretStaysInViewAlongALineWiderThanTheWindow() {
         val line = "word ".repeat(16) + "end"
         open(file("wide.docx", Fixtures.docx(Fixtures.paragraph(line))))
+        showPageView()
+        onView { view ->
+            repeat(4) { view.zoomIn() }
+            view.scrollToCaret()
+        }
         assertTrue("The caret starts out of view", caretIsOnScreen())
         key(KeyEvent.KEYCODE_MOVE_END)
         await("the caret at the end of the line") { onView { it.session!!.caret.byte > 0 } }
@@ -288,6 +301,7 @@ class EditorUiTest {
 
     @Test fun pinchingZoomsAndSoDoTheZoomCommands() {
         open(file("zoom.docx", Fixtures.docx(Fixtures.paragraph("Zoom me"))))
+        showPageView()
         val width = onView { it.width.toFloat() }
         val readable = onView { it.pageScale }
         pinch(from = width * 0.45f, to = width * 0.9f)
@@ -301,6 +315,25 @@ class EditorUiTest {
         compose.onNodeWithTag("zoom_reset").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(readable, onView { it.pageScale }, readable / 100)
+    }
+
+    @Test fun aPhoneReflowsToTheScreenAndPageViewIsOneTapAway() {
+        assumeTrue("Reflow is the default on phones only", context.resources.configuration.smallestScreenWidthDp < 600)
+        open(file("reflow.docx", Fixtures.docx(Fixtures.paragraph("word ".repeat(60)))))
+        compose.onNodeWithTag("view_mode").assertTextEquals("View: Reflow")
+        fun columnRight() = onView { view ->
+            val list = view.session!!.geometry.list
+            view.pageLeft + (list.pageWidth - list.marginRight) * view.pageScale - view.width
+        }
+        assertTrue("The text column is wider than the window", columnRight() <= 1f)
+        screenshot("14-reflow")
+
+        compose.onNodeWithTag("view_mode").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("view_mode").assertTextEquals("View: Page")
+        assertEquals(612_000, onView { it.session!!.geometry.list.pageWidth })
+        assertTrue("Page view cuts the margin", onView { it.pageLeft } >= 0f)
+        screenshot("15-page-view")
     }
 
     @Test fun hardwareKeyboardTypesWithoutTouchingThePageFirst() {

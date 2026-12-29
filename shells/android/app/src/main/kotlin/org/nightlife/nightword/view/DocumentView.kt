@@ -48,6 +48,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             if (field === value) return
             field?.removeListener(this)
             field = value
+            model.session = value
             value?.addListener(this)
             scrollPx = 0f
             viewport.goHome()
@@ -73,8 +74,9 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     private val inputManager = context.getSystemService(InputMethodManager::class.java)
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
 
-    /** Zoom and horizontal position; vertical scrolling is kept here. */
-    private val viewport = PageViewport()
+    /** The view in use, zoom and horizontal position; vertical scrolling is kept here. */
+    private val model = PageModel()
+    private val viewport = model.viewport
     private var scrollPx = 0f
     private val topGap = 12f * density
 
@@ -84,15 +86,24 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
 
     val pageScale: Float get() = scale
     val pageLeft: Float get() = originX
-    var onZoomChanged: (Float) -> Unit = {}
+    var onZoomChanged: () -> Unit = {}
+    val reflowZoom: Float get() = viewport.reflowZoom
+    val pageZoom: Float? get() = viewport.pageZoom
 
-    /** 1 is the readable size. */
-    var zoom: Float
-        get() = viewport.zoom
+    fun restoreZoom(reflow: Float, page: Float?) {
+        viewport.reflowZoom = reflow
+        viewport.pageZoom = page
+        updateMetrics()
+    }
+
+    /** Reflow view rather than Page view (DR-0006). */
+    var reflow: Boolean
+        get() = viewport.reflow
         set(value) {
-            if (value == viewport.zoom) return
-            viewport.restoreZoom(value)
-            updateMetrics()
+            if (value == viewport.reflow) return
+            val place = placeToKeep()
+            viewport.reflow = value
+            applyLayout(place)
         }
 
     private var scrollAxis = 0
@@ -147,49 +158,81 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     private fun setViewportWindow() {
         // 16 sp as the platform resolves it, so the system's text size setting is followed.
         val body = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, resources.displayMetrics)
-        viewport.setWindow(width, 8 * density, 48 * density, body)
+        // 100 % is 96 pixels to the inch of 160 dp, as desktop word processors count it.
+        viewport.setWindow(width, 8 * density, 48 * density, body, 4f / 3f * density)
     }
 
-    /** The page is always laid out at the document's own width; how big it is drawn is decided here. */
+    /** The window changed, or a new document arrived. */
     private fun updateMetrics() {
-        val list = session?.geometry?.list ?: return
-        if (width == 0) return
+        if (session == null || width == 0) return
+        val place = placeToKeep()
         setViewportWindow()
-        viewport.setPage(list.pageWidth, list.margin, list.marginRight)
+        applyLayout(place)
+    }
+
+    /** A position on screen and where it is, so a change of width or size can leave it there. */
+    private class Place(val pos: Pos, val screenY: Float)
+
+    /** The caret if it can be seen, else the first line showing; nothing at the top of the document. */
+    private fun placeToKeep(): Place? {
+        val s = session ?: return null
+        if (height == 0 || scrollPx == 0f) return null
+        val caret = if (s.geometry.covers(s.caret)) s.geometry.caret(s.caret) else null
+        if (caret != null && py(caret.y) >= 0 && py(caret.y + caret.height) <= height) {
+            return Place(s.caret, py(caret.y))
+        }
+        val line = s.geometry.list.lines.firstOrNull { py(it.y + it.height) > 0 } ?: return null
+        return Place(Pos(line.para, line.start), py(line.y))
+    }
+
+    private fun applyLayout(place: Place?) {
+        val s = session ?: return
+        guard {
+            if (model.applyLayout() && place != null) s.reveal(place.pos)
+            if (place != null && s.geometry.covers(place.pos)) scrollPx += py(s.geometry.caret(place.pos).y) - place.screenY
+        }
         clampScroll()
         invalidate()
     }
 
     // ---- zoom ----
 
-    fun zoomIn() = zoomAround(ZOOM_STEP, width / 2f, height / 2f)
+    fun zoomIn() = zoomStep(ZOOM_STEP, width / 2f, height / 2f)
 
-    fun zoomOut() = zoomAround(1 / ZOOM_STEP, width / 2f, height / 2f)
+    fun zoomOut() = zoomStep(1 / ZOOM_STEP, width / 2f, height / 2f)
 
-    /** The whole page across the window, margins included. */
-    fun fitPage() = zoomAround(viewport.fitFactor, width / 2f, height / 2f)
+    /** Page view: the whole page across the window, margins included. */
+    fun fitPage() = zoomStep(viewport.fitFactor, width / 2f, height / 2f)
 
     fun resetZoom() {
         val before = scale
         val docY = scrollPx + height / 2f - topGap
         viewport.resetZoom()
         scrollPx = docY * (scale / before) + topGap - height / 2f
-        zoomChanged()
+        commitZoom()
     }
 
-    private fun zoomAround(factor: Float, focusX: Float, focusY: Float) {
+    /** One discrete zoom, from a command or a wheel notch. */
+    private fun zoomStep(factor: Float, focusX: Float, focusY: Float) {
+        if (zoomAround(factor, focusX, focusY)) commitZoom()
+    }
+
+    /** Changes the size things are drawn at. Lines are not re-wrapped until [commitZoom]. */
+    private fun zoomAround(factor: Float, focusX: Float, focusY: Float): Boolean {
         val docY = scrollPx + focusY - topGap
         val ratio = viewport.zoomBy(factor, focusX)
-        if (ratio == 1f) return
+        if (ratio == 1f) return false
         scrollPx = docY * ratio + topGap - focusY
-        zoomChanged()
+        return true
     }
 
-    private fun zoomChanged() {
+    /** The end of a zoom: Reflow view wraps to the new text size. */
+    private fun commitZoom() {
         scroller.forceFinished(true)
-        clampScroll()
-        onZoomChanged(viewport.zoom)
-        invalidate()
+        val place = placeToKeep()
+        if (viewport.reflow) viewport.goHome()
+        applyLayout(place)
+        onZoomChanged()
     }
 
     private val contentHeight: Float
@@ -203,7 +246,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
                     list.blocks.maxOfOrNull { it.y + it.height } ?: 0,
                 )
             }
-            return maxOf(list.pageHeight * list.pages, bottom) * scale + 2 * topGap
+            return model.gaps.toView(maxOf(list.pageHeight * list.pages, bottom)) * scale + 2 * topGap
         }
 
     private fun clampScroll() {
@@ -215,8 +258,9 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     private fun syncViewport() {
         val s = session ?: return
         if (height == 0) return
-        val top = ((scrollPx - topGap) / scale).toInt().coerceAtLeast(0)
-        guard { if (s.setViewport(top, (height / scale).toInt())) invalidate() }
+        val gaps = model.gaps
+        val top = gaps.fromView(((scrollPx - topGap) / scale).toInt().coerceAtLeast(0))
+        guard { if (s.setViewport(top, gaps.span((height / scale).toInt()))) invalidate() }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -226,20 +270,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         canvas.drawColor(colors.canvas)
         val s = session ?: return
         val list = s.geometry.list
-        val top = topGap - scrollPx
-
-        fill.style = Paint.Style.FILL
-        fill.color = colors.page
-        val pageBottom = top + contentHeight - 2 * topGap
-        canvas.drawRect(originX, top, originX + list.pageWidth * scale, pageBottom, fill)
-        fill.style = Paint.Style.STROKE
-        fill.strokeWidth = density
-        fill.color = colors.pageEdge
-        canvas.drawRect(originX, top, originX + list.pageWidth * scale, pageBottom, fill)
-        for (page in 1 until list.pages) {
-            val y = py(page * list.pageHeight)
-            canvas.drawLine(originX, y, originX + list.pageWidth * scale, y, fill)
-        }
+        if (viewport.reflow) canvas.drawColor(colors.page) else drawPages(canvas, list)
         fill.style = Paint.Style.FILL
 
         fill.color = colors.selection
@@ -278,6 +309,24 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             fill.color = colors.focus
             canvas.drawRect(density, density, width - density, height - density, fill)
             fill.style = Paint.Style.FILL
+        }
+    }
+
+    /** The sheet of paper and the boundaries between pages (Page view). */
+    private fun drawPages(canvas: Canvas, list: DisplayList) {
+        val top = topGap - scrollPx
+        val right = originX + list.pageWidth * scale
+        val bottom = top + contentHeight - 2 * topGap
+        fill.style = Paint.Style.FILL
+        fill.color = colors.page
+        canvas.drawRect(originX, top, right, bottom, fill)
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = density
+        fill.color = colors.pageEdge
+        canvas.drawRect(originX, top, right, bottom, fill)
+        for (page in 1 until list.pages) {
+            val y = py(page * list.pageHeight)
+            canvas.drawLine(originX, y, right, y, fill)
         }
     }
 
@@ -335,11 +384,12 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     }
 
     private fun px(milliPt: Int): Float = originX + milliPt * scale
-    private fun py(milliPt: Int): Float = topGap - scrollPx + milliPt * scale
+    private fun py(milliPt: Int): Float = topGap - scrollPx + model.gaps.toView(milliPt) * scale
 
     private fun positionAt(x: Float, y: Float): Pos? {
         val s = session ?: return null
-        return s.geometry.hitTest(((x - originX) / scale).toInt(), ((y + scrollPx - topGap) / scale).toInt())
+        val shown = ((y + scrollPx - topGap) / scale).toInt()
+        return s.geometry.hitTest(((x - originX) / scale).toInt(), model.gaps.fromView(shown))
     }
 
     // ---- session changes ----
@@ -366,7 +416,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         if (height == 0) return
         guard { s.reveal() }
         val caret = s.geometry.caret(s.caret)
-        val top = topGap + caret.y * scale
+        val top = topGap + model.gaps.toView(caret.y) * scale
         val bottom = top + caret.height * scale
         if (top - scrollPx < 0) scrollPx = top - topGap
         else if (bottom - scrollPx > height) scrollPx = bottom - height + topGap
@@ -482,6 +532,8 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             invalidate()
             return true
         }
+
+        override fun onScaleEnd(detector: ScaleGestureDetector) = commitZoom()
     }).apply {
         // Double-tap-and-drag would fight double tap to select a word.
         isQuickScaleEnabled = false
@@ -533,7 +585,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             val vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
             var horizontal = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
             if (event.metaState and KeyEvent.META_CTRL_ON != 0) {
-                if (vertical != 0f) zoomAround(if (vertical > 0) ZOOM_STEP else 1 / ZOOM_STEP, event.x, event.y)
+                if (vertical != 0f) zoomStep(if (vertical > 0) ZOOM_STEP else 1 / ZOOM_STEP, event.x, event.y)
                 return true
             }
             if (event.metaState and KeyEvent.META_SHIFT_ON != 0 && horizontal == 0f) {

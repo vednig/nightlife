@@ -48,8 +48,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         private set
     var commands = CommandRegistry.EMPTY
         private set
-    /** The page zoom, a view preference that outlives the view. */
-    var zoom = 1f
+    // View preferences, which outlive the view. Null reflow means the screen's default (DR-0006).
+    var reflow by mutableStateOf<Boolean?>(null)
+    var reflowZoom = 1f
+    var pageZoom: Float? = null
     /**
      * Hands a newly opened document to the page at once. Waiting for recomposition would leave the
      * view on a closed document for a frame, and input arriving then would be lost.

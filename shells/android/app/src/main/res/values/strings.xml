@@ -23,6 +23,10 @@
     <string name="zoom_out">Zoom out</string>
     <string name="zoom_fit_page">Fit page width</string>
     <string name="zoom_reset">Reset zoom</string>
+    <string name="view_reflow">View: Reflow</string>
+    <string name="view_page">View: Page</string>
+    <string name="view_switch_to_page">Switch to Page view</string>
+    <string name="view_switch_to_reflow">Switch to Reflow view</string>
 
     <string name="info_name">Name</string>
     <string name="info_paragraphs">Paragraphs</string>

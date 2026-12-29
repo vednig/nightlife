@@ -32,6 +32,9 @@ class HostCorpusTest {
                 val report = core.fidelityReport(doc)
                 val session = EditorSession(core, doc)
                 walk(file.name, session)
+                session.reflow(272_000)
+                walk(file.name, session)
+                session.showPage()
                 val before = session.index.text
                 session.select(Pos.START)
                 session.insert("Edited ")
