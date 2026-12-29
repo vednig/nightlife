@@ -21,7 +21,8 @@ stalls on downloads, add `-Djava.net.preferIPv4Stack=true` to `JAVA_OPTS` and `o
 
 ## Test
 
-On a device or arm64 emulator: `./gradlew connectedDebugAndroidTest`.
+On a device or arm64 emulator: `./gradlew connectedDebugAndroidTest`, and for recovery after a kill, with both debug
+APKs installed, `testsupport/process_death_test.sh`.
 On the host JVM (JNI layer and editor logic on macOS, **not Android evidence**):
 `testsupport/host_tests.sh fake` or `testsupport/host_tests.sh real [REPO_ROOT]` (needs the Blood toolchain).
 
@@ -56,8 +57,29 @@ and tapping it switches. Saved files do not depend on the view.
 In both, the File sheet has Zoom in, Zoom out and Reset zoom (and in Page view, Fit page width), so no gesture is
 required. Ctrl + mouse wheel zooms.
 
-Builds up to `0a72fbb`, including every screenshot below, have neither view: they **cropped the side margins** to fit
-the document's text column to the window. That is why the text in them starts near the left edge of a phone.
+## Saving and recovery
+
+**Save (AND-01).** Nothing touches the file until the new bytes are proved and the old ones are kept.
+
+1. The core writes the document to memory. The bytes are reopened by the core and their paragraphs compared with the
+   open document's.
+2. The file's current contents are copied to private storage and synced. If they cannot be read, nothing is written.
+3. The file is opened with mode `"wt"`, written in one pass, truncated to the bytes written, flushed, and synced where the
+   provider allows it.
+4. It is read back and compared by length and SHA-256. On any failure the old contents are written back and checked,
+   the user is told, and the document stays unsaved.
+5. Only then is the document marked saved.
+
+If the old contents cannot be restored either, a dialog offers to save the kept copy somewhere else.
+
+There is no temporary sibling and rename: the picker grants access to one document and not to its folder, so
+`DocumentsContract.renameDocument` and `moveDocument` have nowhere to work. A save is therefore not atomic. If the
+process is killed part-way through, the file can be left damaged; the draft below still holds the new contents.
+
+**Recovery (AND-02).** Unsaved changes are written to `files/draft/` in private storage within 1.5 s of an edit, and
+in `onStop`. On the next start the app asks "Recover unsaved changes to <name>?" with Recover and Discard. A recovered
+document is unsaved and has no file, so Save asks where to put it. The draft is dropped when the changes are saved or
+discarded.
 
 ## Editing
 
@@ -86,66 +108,28 @@ a release build.
 
 ## Evidence
 
-**The device results and screenshots here are from before Reflow view, pinch zoom and core `652d4a5`** (see "Since the last
-device run"). No physical device. Both runs use the **real core** `0513a15` (ABI 1.2, `libnightlife_core.so` SHA-256
-`5c7889fa01230d4f38ae79fee4984a40340eb0e5a69eda0898e0016c4e9d00cc`) on headless arm64 emulators, shell code `0a72fbb`.
+No physical device. Both runs are on headless arm64 emulators with the **real core** `652d4a5` (ABI 1.3,
+`libnightlife_core.so` SHA-256 `373038c0671c7b185bec384aaa06d7ec8174c9d489b8c0f9635b464f4196433c`) and the app code of
+`c8be3fd`.
 
-### Instrumented suite (`am instrument`, 25 tests)
+### Instrumented suite (`am instrument`, 49 tests)
 
-| AVD | Full runs | Result |
+| AVD | Result | `testsupport/process_death_test.sh` |
 |---|---|---|
-| `Medium_Phone_API_36.0` (1080x2400) | 1 | `OK (25 tests)`: 24 passed, 1 skipped by assumption |
-| `Pixel_Tablet` (2560x1600) | 9 | 8 runs `OK (25 tests)`; **1 run had 1 failure** (below) |
+| `Medium_Phone_API_36.0` (1080x2400) | `OK (49 tests)`: 46 passed, 3 skipped by assumption | passed |
+| `Pixel_Tablet` (2560x1600) | `OK (49 tests)`: 46 passed, 3 skipped by assumption | passed |
 
-| Class | Test | Result |
-|---|---|---|
-| BridgeTest | androidTextAdvancesMatchTheDisplayList | pass |
-| BridgeTest | trapsAreReportedNotSwallowed | skipped (needs the test double) |
-| BridgeTest | compositionIsOneUndoStepAndKeepsTheDocumentLaidOut | pass |
-| BridgeTest | aLossCausedByEditingShowsInTheReport | pass |
-| BridgeTest | anEditAfterSavingStaysDirtyWhenTheSaveIsMarked | pass |
-| BridgeTest | boundariesMoveByCharacterAndWordInsideAParagraph | pass |
-| BridgeTest | rangeLayoutFetchesTheViewportAndFollowsTheCaret | pass |
-| BridgeTest | anUnreadableFileIsExplainedInASentenceForTheUser | pass |
-| BridgeTest | selectionEditsAcrossParagraphs | pass |
-| BridgeTest | aRangeAcrossParagraphsIsDeletedWithOneCall | pass |
-| BridgeTest | errorsArriveWithTheirStatusAndMessage | pass |
-| BridgeTest | everyG1ShortcutComesFromTheCore | pass |
-| BridgeTest | openEditSaveReopen | pass |
-| EditorUiTest | aLongDocumentFollowsTheCaretFromEndToEnd | pass; **intermittent on the tablet** |
-| EditorUiTest | editThatCostsContentWarnsBeforeSaving | pass |
-| EditorUiTest | documentIsExposedAsAnEditableTextNode | pass |
-| EditorUiTest | saveAsWritesANewFile | pass |
-| EditorUiTest | imeContractOperations | pass |
-| EditorUiTest | unsupportedContentShowsTheBannerAndReport | pass |
-| EditorUiTest | openTypeBoldSaveReopen | pass |
-| EditorUiTest | failedOpenKeepsTheCurrentDocument | pass |
-| EditorUiTest | dirtyDocumentPromptsBeforeBeingReplaced | pass |
-| EditorUiTest | hardwareKeyboardTypesWithoutTouchingThePageFirst | pass |
-| EditorUiTest | keyboardShortcutsUndoRedoAndClipboard | pass |
-| EditorUiTest | unsavedEditsSurviveRecreation | pass |
+The skips are `trapsAreReportedNotSwallowed` (needs the test double) and the two halves of `ProcessDeathTest`, which
+the script runs: it types, waits for the draft, force-stops the app, starts it again and recovers the text.
 
-In the UI tests only the system file picker is stubbed, with `file://` results.
+`aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved` injects a provider that stops part-way through the
+write, in the app on both AVDs. The file is as before and the document stays unsaved.
 
-**The intermittent failure** (seen on `0a72fbb`): in the first tablet run after a cold boot, `aLongDocumentFollowsTheCaretFromEndToEnd`
-timed out waiting for the caret on the last line after Ctrl+End. It did not recur in 8 more full tablet runs (3 just
-after a reboot), 4 runs of the UI class or 2 runs of the test alone. **The cause was not observed.** The likely one, found by reading the code:
-a newly opened document reached the page only at the next recomposition, after the old one was closed, so a key
-arriving in between was lost. The document is now handed to the page at once, and the test waits until the page holds
-it, is focused and is served by input. Neither change has run on a device. A scrolling fault is less likely: a new
-check holds the caret at both ends of a long document for window heights from a sliver to several pages, on the real
-core. The phone run used the test APK from before the failure message gained caret and focus state.
+In the UI tests only the system file picker is stubbed, with `file://` results. No run used a cloud or other
+third-party document provider. These runs did not include the pass through the real system picker, or TalkBack.
 
-### Since the last device run
-
-**Not run on a device or emulator:** core `652d4a5` (ABI 1.3, `libnightlife_core.so` SHA-256
-`373038c0671c7b185bec384aaa06d7ec8174c9d489b8c0f9635b464f4196433c`), moving by word, refused edits, Reflow view and the view switch, Page view's zoom, panning and caret following,
-the zoom commands, the hand-over of a new document, and these instrumented tests:
-`aPhoneReflowsToTheScreenAndPageViewIsOneTapAway`, `theCaretStaysInViewAlongALineWiderThanTheWindow`,
-`pinchingZoomsAndSoDoTheZoomCommands`, the eighteen new checks in `CoreContractChecks`, the clipboard limit and failure handling (cut added to
-`keyboardShortcutsUndoRedoAndClipboard`, not run) (passed on the host) and the new
-waiting condition in the others. The 25 tests above now run with a phone in Reflow view, which none of them has done
-on a device. `assembleDebug assembleDebugAndroidTest assembleRelease` succeeds.
+**An intermittent failure** seen once on the tablet with `0a72fbb` (`aLongDocumentFollowsTheCaretFromEndToEnd`, caret
+not reaching the last line after Ctrl+End) did not show in these runs. Its cause was never observed.
 
 ### Host tests (macOS JVM, not Android evidence)
 
@@ -153,67 +137,50 @@ on a device. `assembleDebug assembleDebugAndroidTest assembleRelease` succeeds.
 
 | Core | Tests | Failures | Skipped by assumption |
 |---|---|---|---|
-| Real, built for macOS, with its DOCX corpus | 72 | 0 | trap |
-| Test double | 72 | 0 | loss by editing; an edit over the core's limits; corpus walk |
+| Real, built for macOS, with its DOCX corpus | 78 | 0 | trap |
+| Test double | 78 | 0 | loss by editing; an edit over the core's limits; corpus walk |
 
-For contract 1.3:
-
-| Test | Shows |
+| Tests | Show |
 |---|---|
-| `wordStartsAndEndsSkipSpacesAndPunctuation`, `movingByWordCrossesParagraphsAndDeletesWholeWords` | Where Ctrl+arrows stop and what Ctrl+Backspace and Ctrl+Delete remove |
-| `aRefusedEditChangesNothingAndTheDocumentStaysUsable` | With `NL_E_UNSUPPORTED` injected: insert, delete and format leave text, selection and saved XML as they were; a refused composition update keeps the word composed so far |
-| `anEditTooBigForTheCoreIsRefusedInASentenceAndChangesNothing` | The real core refuses a 4 MiB insert with "The document would become too large. Nothing was changed." |
-| `aCutThatCannotReachTheClipboardDeletesNothing` | With the clipboard made to throw, to ignore the write or to refuse the read-back: text, selection, dirty flag and undo history are unchanged |
-| `aSelectionTooLongForTheClipboardIsNeitherCutNorCopied`, `aPasteThatCannotReadTheClipboardChangesNothing` | The limit, and a failed paste |
-| `clipTextBehindAStreamIsReadUpToTheLimitAndNoFurther`, `aPasteOverTheLimitOrCutShortChangesNothing` | An endless stream is dropped at 8 MiB; an oversize or broken read leaves text, selection and dirty flag as they were |
-| `aStalledPasteIsAbandonedAtTheTimeLimitWithoutBlockingTheCaller`, `aWaitingPasteCanBeCancelledAndSaysNothing` | With a stream that hangs: the calling thread keeps running, the read is dropped at the limit or on Cancel, the indicator goes up and down, the document is unchanged |
-| `aPasteArrivingAfterAChangeIsDroppedWithAReason`, `aPasteArrivingAfterAnotherDocumentOpenedGoesNowhere`, `anotherPasteTakesThePlaceOfAWaitingOne` | A late arrival after typing, a caret or selection move, an undone edit or a new document changes nothing |
-| `aToggleOverManyPagesLooksAtAllOfThem` | Bold over a long selection is judged from ranges of two pages at most |
-
-For DR-0006, on both cores:
-
-| Test | Shows |
-|---|---|
-| `theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping` | Records every width passed to the core: one value through typing, new paragraphs, delete, undo, redo, select all and bold; unchanged by a height-only resize or an uncommitted pinch; new on rotation and zoom commit; 0 in Page view |
-| `theReflowColumnFitsTheWindowWhateverTheDocumentsMargins` | The column is within 1 pt of the one asked for, and no visible text passes it, for margins from 0 to 2 inches |
-| `PageViewportTest` (15), `PageGapsTest` (4) | Zoom, framing, panning, and the removal of page margins in Reflow |
-
-These drive `PageModel`, which the view calls. That the view calls it at the right moments (size change, end of pinch,
-zoom command, view switch) is read from the code, not tested on the host. Gestures and drawing are not covered.
+| `SafeSaveTest` | A verified save; a failure part-way and a silent truncation are both restored; an unreadable file is left alone; a failed restore keeps the old copy; the draft store |
+| `CoreContractChecks` (also on the devices) | Word movement and deletion; refused edits change nothing; a cut that cannot reach the clipboard deletes nothing; oversize, broken, stalled, cancelled and late pastes change nothing; a toggle over many pages |
+| `theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping`, `theReflowColumnFitsTheWindowWhateverTheDocumentsMargins` | The DR-0006 width rules, and the reflow column for margins from 0 to 2 inches |
+| `PageViewportTest`, `PageGapsTest` | Zoom, framing, panning, and the removal of page margins in Reflow |
 
 ### Screenshots (`reports/g1/android/`)
 
 | Files | From |
 |---|---|
 | 01-08, 13 | The phone run |
-| 09-10 | Phone, by hand through the real system picker: open, type, bold, save. The saved XML held the bold run |
-| 11-dark | Phone, dark theme, same document |
-| 12-tablet-ribbon | Tablet, by hand, on-screen keyboard closed |
-| tablet-02, tablet-05 | From a tablet run, on-screen keyboard open |
+| 14-reflow, 15-page-view | Both views of one document, phone |
+| 16-recovery-prompt, 17-save-failed | The prompt after a force-stop, and the injected save failure, phone |
+| tablet-* | The same from the tablet run |
+| 09-12 | **From `0a72fbb`, not repeated:** 09-10 through the real system picker by hand, 11 dark theme, 12 the tablet ribbon. That build had neither view and cropped the side margins |
 
 ## G1 behaviour
 
 | Behaviour | Status |
 |---|---|
-| New, Open, Save, Save As, reopen | Verified (stubbed picker); Open and Save also through the real picker |
-| Unsaved-changes prompt | Verified on New, Open, Ctrl+W; Back seen by hand. The dialog's Save button is not exercised |
+| New, Open, Save, Save As, reopen | Verified (stubbed picker); Open and Save through the real picker on `0a72fbb` only |
+| Save keeps the old file on failure | Verified with an injected failure. **Not tried against a real provider** |
+| Recovery after the process dies | Verified by force-stop on both AVDs |
+| Unsaved-changes prompt | Verified on New, Open, Ctrl+W; Back seen by hand on `0a72fbb`. The dialog's Save button is not exercised |
 | Carlito at display-list positions, kerning and ligatures off | Verified |
 | Typing, Enter, Backspace, Shift+arrows, bold | Verified |
 | Italic, underline, undo, redo | Verified by shortcut; on-screen buttons not tapped |
-| Copy, paste | Verified on `0a72fbb`, before the limit and failure handling |
-| Cut, clipboard limits and failures | **Not run on a device**; tested on the host with a stand-in clipboard |
-| Paste of a URI-backed clip, the progress line | **Not tested on Android**: waiting, limits and dropping are tested on the host with stand-in streams; the content provider calls and the progress line have not run |
+| Cut, copy, paste, clipboard limits and failures | Verified; failures are injected with a stand-in clipboard |
+| Paste of a URI-backed clip, the progress line | Waiting, limits and dropping are tested with stand-in streams. **The content provider calls and the progress line have not run** |
 | Shortcuts from `nl_command_list` | Verified |
 | IME composition and surrounding text | Verified through `InputConnection` |
 | Fidelity banner, Info, placeholder box, loss warning | Verified |
-| Ctrl+arrows by word, refused edits | **Not run on a device**; tested on the host |
-| Long document with range layout | Verified in the old view, apart from the intermittent failure above |
+| Ctrl+arrows by word, refused edits | The editor operations are verified, with injected refusals; **the Ctrl+arrow key events are not sent by any test** |
+| Long document with range layout | Verified |
 | Page stays above an open on-screen keyboard | Verified on both AVDs |
-| Reflow view, view switch | **Not run on a device**; width and column rules tested on the host |
-| Pinch zoom, zoom commands, Page view panning | **Not run on a device** |
+| Reflow view, view switch, zoom commands, Page view caret following | Verified |
+| Pinch zoom | Verified with injected touch events, not fingers |
 | Tablet ribbon | Drawn and not painted over; its Bold button is clicked by a test |
 | Accessibility node and actions | Verified through the node API. **TalkBack not run** |
-| Forward Delete, unshifted arrows, word and page movement | Not verified on device |
+| Forward Delete, unshifted arrows, page movement | Not verified on device |
 | Touch caret placement and drag | Not verified on device (JVM geometry tests only) |
 | Focus order, high contrast, large text, rotation, window resize | Not verified |
 
@@ -230,12 +197,17 @@ zoom command, view switch) is read from the code, not tested on the host. Gestur
 - Composition is minimal: the composing text is in the document (one undo step per word), a cursor position other than
   the end is not honoured, and cancelling an empty composition can leave a redo entry.
 - No selection handles, magnifier or context menu.
-- A Storage Access Framework save cannot be atomic. A failed write leaves a recovery copy
-  (`files/recovery/unwritten.docx`) with no UI to restore it.
-- Nothing survives process death; swiping the app away does not prompt.
+- A save is not atomic (see Saving and recovery). A provider that publishes a write later than the read-back would be
+  reported as a failed save and have the old contents written back.
+- A process death within 1.5 s of an edit can lose that edit. The recovered document keeps neither its undo history
+  nor its link to the file, and content already dropped when the draft was written is not listed in its report.
+- If the dialog offering the earlier copy after a failed restore is dismissed, the copy stays in private storage with
+  no way back to it.
+- Drafts are written on the main thread. Two windows of the app would share one draft.
+- Swiping the app away does not prompt. The draft covers that case; it was tried with a force-stop, not with a swipe.
 - The hardware Tab key moves focus and cannot type a tab. Clipboard is plain text. No print, find or replace.
 - No shaping or bidirectional layout. No per-character bounds for accessibility services.
-- After a core trap the app makes no further core calls, so unsaved changes cannot be saved.
+- After a core trap the app makes no further core calls, so changes since the last draft cannot be saved.
 - Every edit still reads all paragraph texts from the core, so keystroke cost grows with document length even with
   range layout.
 - Placeholders are in the accessibility tree only while near the viewport.
