@@ -1,0 +1,8 @@
+/// Whole blocks of memory between the caller and the core. Byte by byte through `std.ffi` pointers is
+/// 40 times slower.
+namespace nightlife.bridge
+
+pub shareable extern service Memory {
+    fn copy_in(@ptr mut to: [u8], from: std.ffi.Ptr<u8>, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+    fn copy_out(to: std.ffi.MutPtr<u8>, @ptr from: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+}

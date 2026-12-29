@@ -1,4 +1,4 @@
-/// The C ABI, exactly the functions of docs/BRIDGE.md v1.2. Each export checks its raw pointers,
+/// The C ABI, exactly the functions of docs/BRIDGE.md v1.3. Each export checks its raw pointers,
 /// runs one operation and stores the result; no other file touches raw memory.
 /// An out-parameter is set to 0 first, so it is 0 after any failure, a trap included.
 namespace nightlife.bridge
@@ -27,12 +27,12 @@ priv fn give32(out: Option<std.ffi.MutPtr<u32>>, r: Reply) -> i32 needs { std.Un
 }
 
 /// Copy caller memory in. `.None` for NULL with a length, or more than `cap` bytes.
-priv fn take(p: Option<std.ffi.Ptr<u8>>, len: u64, cap: u64) -> Option<Vec<u8>> needs { std.Unsafe } {
+priv fn take(p: Option<std.ffi.Ptr<u8>>, len: u64, cap: u64) -> Option<Vec<u8>> needs { std.Unsafe, Memory } {
     if len == 0 { return .Some([]) }
     if len > cap { return .None }
     let .Some(q) = p else { return .None }
     let v = Vec.zeroed_u8(len)
-    for i in 0..len { v[i] = q.read_at(i) }
+    let _ = Memory.copy_in(mut v, q, std.ffi.CSize.from_u64(len))
     .Some(move v)
 }
 
@@ -45,7 +45,7 @@ pub fn nl_abi_version() -> u32 { (ABI_MAJOR << 16) | ABI_MINOR }
 
 @export("nl_ctx_new")
 pub fn nl_ctx_new(client_major: u32, client_minor: u32, out_ctx: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         if out_ctx.is_none() { return E_INVALID_ARG }
         clear(out_ctx)
         if client_major != ABI_MAJOR || client_minor > ABI_MINOR { return give(out_ctx, Reply { code: E_VERSION, value: 0 }) }
@@ -57,11 +57,11 @@ pub fn nl_ctx_new(client_major: u32, client_minor: u32, out_ctx: Option<std.ffi.
 }
 
 @export("nl_ctx_free")
-pub fn nl_ctx_free(ctx: u64) -> i32 { provide { std.Unsafe, PosixThreads, WindowsThreads } { close_context(ctx) } }
+pub fn nl_ctx_free(ctx: u64) -> i32 { provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } { close_context(ctx) } }
 
 @export("nl_ctx_last_error")
 pub fn nl_ctx_last_error(ctx: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_buf)
         let r = run(ctx) { mut s => try op_last_error(mut s, out_buf.is_none()) }
         give(out_buf, r)
@@ -74,7 +74,7 @@ priv fn op_last_error(mut s: State, missing: bool) -> u64 fails { Fault } {
 
 @export("nl_buf_len")
 pub fn nl_buf_len(ctx: u64, buf: u64, out_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_len)
         let r = run(ctx) { mut s => try op_buf_len(s, buf, out_len.is_none()) }
         give(out_len, r)
@@ -94,21 +94,21 @@ priv fn buffer(s: State, buf: u64) -> view Vec<u8> fails { Fault } {
 
 @export("nl_buf_copy")
 pub fn nl_buf_copy(ctx: u64, buf: u64, dst: Option<std.ffi.MutPtr<u8>>, dst_len: std.ffi.CSize) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         run(ctx, { mut s => try op_buf_copy(s, buf, dst, dst_len.to_u64()) }).code
     }
 }
-priv fn op_buf_copy(s: State, buf: u64, dst: Option<std.ffi.MutPtr<u8>>, room: u64) -> u64 needs { std.Unsafe } fails { Fault } {
+priv fn op_buf_copy(s: State, buf: u64, dst: Option<std.ffi.MutPtr<u8>>, room: u64) -> u64 needs { std.Unsafe, Memory } fails { Fault } {
     let b = buffer(s, buf)?
     if room < b.len() { fail bad(E_RANGE, "the destination is smaller than the buffer") }
     if b.len() == 0 { return 0 }
     let .Some(p) = dst else { fail bad(E_INVALID_ARG, "the destination pointer is NULL") }
-    for i in 0..b.len() { p.write_at(i, b[i]) }
+    let _ = Memory.copy_out(p, b.view_of(), std.ffi.CSize.from_u64(b.len()))
     0
 }
 
 @export("nl_buf_free")
-pub fn nl_buf_free(ctx: u64, buf: u64) -> i32 { provide { std.Unsafe, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_buf_free(mut s, buf) }).code } }
+pub fn nl_buf_free(ctx: u64, buf: u64) -> i32 { provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_buf_free(mut s, buf) }).code } }
 priv fn op_buf_free(mut s: State, buf: u64) -> u64 fails { Fault } {
     if s.bufs.remove(buf).is_none() { fail bad(E_INVALID_HANDLE, "not a buffer of this context") }
     0
@@ -116,7 +116,7 @@ priv fn op_buf_free(mut s: State, buf: u64) -> u64 fails { Fault } {
 
 @export("nl_doc_new")
 pub fn nl_doc_new(ctx: u64, out_doc: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_doc)
         let r = run(ctx) { mut s => try op_doc_new(mut s, out_doc.is_none()) }
         give(out_doc, r)
@@ -129,13 +129,13 @@ priv fn op_doc_new(mut s: State, missing: bool) -> u64 fails { Fault } {
 
 @export("nl_doc_open_docx")
 pub fn nl_doc_open_docx(ctx: u64, bytes: Option<std.ffi.Ptr<u8>>, len: std.ffi.CSize, out_doc: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_doc)
         let r = run(ctx) { mut s => try op_doc_open(mut s, bytes, len.to_u64(), out_doc.is_none()) }
         give(out_doc, r)
     }
 }
-priv fn op_doc_open(mut s: State, bytes: Option<std.ffi.Ptr<u8>>, len: u64, missing: bool) -> u64 needs { std.Unsafe } fails { Fault } {
+priv fn op_doc_open(mut s: State, bytes: Option<std.ffi.Ptr<u8>>, len: u64, missing: bool) -> u64 needs { std.Unsafe, Memory } fails { Fault } {
     need_out(missing)?
     let .Some(data) = take(bytes, len, MAX_FILE) else { fail why_not(bytes.is_none(), E_UNSUPPORTED) }
     s.add_doc(try nightlife.docx.Docx.open(data))?
@@ -143,7 +143,7 @@ priv fn op_doc_open(mut s: State, bytes: Option<std.ffi.Ptr<u8>>, len: u64, miss
 
 @export("nl_doc_save_docx")
 pub fn nl_doc_save_docx(ctx: u64, doc: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_buf)
         let r = run(ctx) { mut s => try op_doc_save(mut s, doc, out_buf.is_none()) }
         give(out_buf, r)
@@ -155,7 +155,7 @@ priv fn op_doc_save(mut s: State, doc: u64, missing: bool) -> u64 fails { Fault 
 }
 
 @export("nl_doc_mark_saved")
-pub fn nl_doc_mark_saved(ctx: u64, doc: u64) -> i32 { provide { std.Unsafe, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_mark_saved(mut s, doc) }).code } }
+pub fn nl_doc_mark_saved(ctx: u64, doc: u64) -> i32 { provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_mark_saved(mut s, doc) }).code } }
 priv fn op_mark_saved(mut s: State, doc: u64) -> u64 fails { Fault } {
     s.mark_saved(doc)?
     0
@@ -163,7 +163,7 @@ priv fn op_mark_saved(mut s: State, doc: u64) -> u64 fails { Fault } {
 
 @export("nl_doc_boundary")
 pub fn nl_doc_boundary(ctx: u64, doc: u64, para: u64, byte_offset: u64, kind: u32, dir: u32, out_byte_offset: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_byte_offset)
         let r = run(ctx) { mut s => try op_boundary(s, doc, para, byte_offset, kind, dir, out_byte_offset.is_none()) }
         give(out_byte_offset, r)
@@ -175,7 +175,7 @@ priv fn op_boundary(s: State, doc: u64, para: u64, at: u64, kind: u32, dir: u32,
 }
 
 @export("nl_doc_close")
-pub fn nl_doc_close(ctx: u64, doc: u64) -> i32 { provide { std.Unsafe, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_doc_close(mut s, doc) }).code } }
+pub fn nl_doc_close(ctx: u64, doc: u64) -> i32 { provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_doc_close(mut s, doc) }).code } }
 priv fn op_doc_close(mut s: State, doc: u64) -> u64 fails { Fault } {
     s.close_doc(doc)?
     0
@@ -183,7 +183,7 @@ priv fn op_doc_close(mut s: State, doc: u64) -> u64 fails { Fault } {
 
 @export("nl_doc_paragraph_count")
 pub fn nl_doc_paragraph_count(ctx: u64, doc: u64, out_n: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_n)
         let r = run(ctx) { mut s => try op_count(s, doc, out_n.is_none()) }
         give(out_n, r)
@@ -196,7 +196,7 @@ priv fn op_count(s: State, doc: u64, missing: bool) -> u64 fails { Fault } {
 
 @export("nl_doc_paragraph_text")
 pub fn nl_doc_paragraph_text(ctx: u64, doc: u64, para: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_buf)
         let r = run(ctx) { mut s => try op_text(mut s, doc, para, out_buf.is_none()) }
         give(out_buf, r)
@@ -209,7 +209,7 @@ priv fn op_text(mut s: State, doc: u64, para: u64, missing: bool) -> u64 fails {
 
 @export("nl_doc_fidelity_report")
 pub fn nl_doc_fidelity_report(ctx: u64, doc: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_buf)
         let r = run(ctx) { mut s => try op_report(mut s, doc, out_buf.is_none()) }
         give(out_buf, r)
@@ -223,7 +223,7 @@ priv fn op_report(mut s: State, doc: u64, missing: bool) -> u64 fails { Fault } 
 
 @export("nl_doc_is_dirty")
 pub fn nl_doc_is_dirty(ctx: u64, doc: u64, out_dirty: Option<std.ffi.MutPtr<u32>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear32(out_dirty)
         let r = run(ctx) { mut s => try op_dirty(s, doc, out_dirty.is_none()) }
         give32(out_dirty, r)
@@ -236,7 +236,7 @@ priv fn op_dirty(s: State, doc: u64, missing: bool) -> u64 fails { Fault } {
 
 @export("nl_txn_begin")
 pub fn nl_txn_begin(ctx: u64, doc: u64, out_txn: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_txn)
         let r = run(ctx) { mut s => try op_begin(mut s, doc, out_txn.is_none()) }
         give(out_txn, r)
@@ -249,11 +249,11 @@ priv fn op_begin(mut s: State, doc: u64, missing: bool) -> u64 fails { Fault } {
 
 @export("nl_txn_insert_text")
 pub fn nl_txn_insert_text(ctx: u64, txn: u64, para: u64, byte_offset: u64, text: Option<std.ffi.Ptr<u8>>, len: std.ffi.CSize) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         run(ctx, { mut s => try op_insert(mut s, txn, para, byte_offset, text, len.to_u64()) }).code
     }
 }
-priv fn op_insert(mut s: State, txn: u64, para: u64, off: u64, text: Option<std.ffi.Ptr<u8>>, len: u64) -> u64 needs { std.Unsafe } fails { Fault } {
+priv fn op_insert(mut s: State, txn: u64, para: u64, off: u64, text: Option<std.ffi.Ptr<u8>>, len: u64) -> u64 needs { std.Unsafe, Memory } fails { Fault } {
     let .Some(data) = take(text, len, MAX_TEXT) else { fail why_not(text.is_none(), E_RANGE) }
     let str_in = std.text.from_utf8(data) catch { std.Malformed { at } => fail bad(E_UTF8, "invalid UTF-8 at byte $at") }
     s.in_txn(txn) { mut d => try d.insert_text(para, off, str_in) }?
@@ -262,7 +262,7 @@ priv fn op_insert(mut s: State, txn: u64, para: u64, off: u64, text: Option<std.
 
 @export("nl_txn_delete_text")
 pub fn nl_txn_delete_text(ctx: u64, txn: u64, para: u64, byte_offset: u64, byte_len: u64) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_delete(mut s, txn, para, byte_offset, byte_len) }).code }
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_delete(mut s, txn, para, byte_offset, byte_len) }).code }
 }
 priv fn op_delete(mut s: State, txn: u64, para: u64, off: u64, len: u64) -> u64 fails { Fault } {
     s.in_txn(txn) { mut d => try d.delete_text(para, off, len) }?
@@ -271,7 +271,7 @@ priv fn op_delete(mut s: State, txn: u64, para: u64, off: u64, len: u64) -> u64 
 
 @export("nl_txn_set_format")
 pub fn nl_txn_set_format(ctx: u64, txn: u64, para: u64, byte_offset: u64, byte_len: u64, mask: u32, values: u32) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_format(mut s, txn, para, byte_offset, byte_len, mask, values) }).code }
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_format(mut s, txn, para, byte_offset, byte_len, mask, values) }).code }
 }
 priv fn op_format(mut s: State, txn: u64, para: u64, off: u64, len: u64, mask: u32, values: u32) -> u64 fails { Fault } {
     s.in_txn(txn) { mut d => try d.set_format(para, off, len, mask, values) }?
@@ -279,9 +279,9 @@ priv fn op_format(mut s: State, txn: u64, para: u64, off: u64, len: u64, mask: u
 }
 
 @export("nl_txn_commit")
-pub fn nl_txn_commit(ctx: u64, txn: u64) -> i32 { provide { std.Unsafe, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_end(mut s, txn, true) }).code } }
+pub fn nl_txn_commit(ctx: u64, txn: u64) -> i32 { provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_end(mut s, txn, true) }).code } }
 @export("nl_txn_abort")
-pub fn nl_txn_abort(ctx: u64, txn: u64) -> i32 { provide { std.Unsafe, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_end(mut s, txn, false) }).code } }
+pub fn nl_txn_abort(ctx: u64, txn: u64) -> i32 { provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } { run(ctx, { mut s => try op_end(mut s, txn, false) }).code } }
 priv fn op_end(mut s: State, txn: u64, keep: bool) -> u64 fails { Fault } {
     s.end_txn(txn, keep)?
     0
@@ -289,7 +289,7 @@ priv fn op_end(mut s: State, txn: u64, keep: bool) -> u64 fails { Fault } {
 
 @export("nl_doc_undo")
 pub fn nl_doc_undo(ctx: u64, doc: u64, out_did: Option<std.ffi.MutPtr<u32>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear32(out_did)
         let r = run(ctx) { mut s => try op_step(mut s, doc, true, out_did.is_none()) }
         give32(out_did, r)
@@ -297,7 +297,7 @@ pub fn nl_doc_undo(ctx: u64, doc: u64, out_did: Option<std.ffi.MutPtr<u32>>) -> 
 }
 @export("nl_doc_redo")
 pub fn nl_doc_redo(ctx: u64, doc: u64, out_did: Option<std.ffi.MutPtr<u32>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear32(out_did)
         let r = run(ctx) { mut s => try op_step(mut s, doc, false, out_did.is_none()) }
         give32(out_did, r)
@@ -310,7 +310,7 @@ priv fn op_step(mut s: State, doc: u64, back: bool, missing: bool) -> u64 fails 
 
 @export("nl_doc_layout")
 pub fn nl_doc_layout(ctx: u64, doc: u64, width_milli_pt: u32, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_buf)
         let r = run(ctx) { mut s => try op_layout(mut s, doc, width_milli_pt, out_buf.is_none()) }
         give(out_buf, r)
@@ -323,7 +323,7 @@ priv fn op_layout(mut s: State, doc: u64, width: u32, missing: bool) -> u64 fail
 
 @export("nl_doc_layout_range")
 pub fn nl_doc_layout_range(ctx: u64, doc: u64, width_milli_pt: u32, y_from: u64, y_to: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_buf)
         let r = run(ctx) { mut s => try op_layout_range(mut s, doc, width_milli_pt, y_from, y_to, out_buf.is_none()) }
         give(out_buf, r)
@@ -336,7 +336,7 @@ priv fn op_layout_range(mut s: State, doc: u64, width: u32, from: u64, to: u64, 
 
 @export("nl_command_list")
 pub fn nl_command_list(ctx: u64, out_buf: Option<std.ffi.MutPtr<u64>>) -> i32 {
-    provide { std.Unsafe, PosixThreads, WindowsThreads } {
+    provide { std.Unsafe, Memory, PosixThreads, WindowsThreads } {
         clear(out_buf)
         let r = run(ctx) { mut s => try op_commands(mut s, out_buf.is_none()) }
         give(out_buf, r)
