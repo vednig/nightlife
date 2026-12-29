@@ -57,6 +57,8 @@ priv fn Reader.note_seen(mut r: Reader, t: Tree, i: u64, look: nightlife.model.L
         // Drawn as what it is.
         .LineEnd | .PageEnd => return,
     }
+    // Kept, and without any effect a reader of the document could miss.
+    if r.n.local(t, i) is .Some(l) && (l == "bookmarkStart" || l == "bookmarkEnd" || l == "proofErr" || l == "lastRenderedPageBreak") { return }
     r.facts.note_opaque(r.n, t, i, how, r.location)
 }
 
@@ -102,8 +104,9 @@ pub fn read_body(t: Tree, location: str) -> Body fails { DocxError } {
         } else if r.n.is(t, c, "sectPr") {
             last_section = .Some(blocks.len())
             section = t.raw(c)
-            // The first section sets the page; headers, columns and the like are not drawn.
-            if sections > 0 || !is_plain_section(t, r.n, c) { r.note("w:sectPr", .NotRendered) }
+            // The first section sets the page for the whole document.
+            if sections > 0 { r.note("w:sectPr", .NotRendered) }
+            note_section(t, mut r, c)
             blocks.push(.Opaque { span, kind: "", label: "" })
         } else {
             let look = look_of(r.n, t, c)
@@ -202,6 +205,7 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
                 if r.n.is(t, k, "sectPr") {
                     section = t.raw(k)
                     r.note("w:sectPr", .NotRendered)
+                    note_section(t, mut r, k)
                 } else {
                     kept.push(t.raw(k))
                     if r.n.is(t, k, "rPr") {

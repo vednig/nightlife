@@ -1,0 +1,10 @@
+{
+ "paragraphs": [
+  "inline sdt text",
+  "tracked insertion here and plain"
+ ],
+ "constructs": [
+  "w:sdt",
+  "w:ins"
+ ]
+}

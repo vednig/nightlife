@@ -208,13 +208,51 @@ def build():
         [(f"word/{name}.xml", f"{WML}{kind}+xml") for name, (kind, _) in other.items()]),
         "Two sections, header, comments, numbering, styles, content control, bookmarks, page break, AlternateContent, custom XML",
         ["Heading that ends a section", "Commentednext pagenonbreaking"],
-        constructs=["xml-comment", "w:sdt", "w:sectPr", "w:pStyle", "w:numPr", "w:commentReference", "w:bookmarkStart",
+        constructs=["xml-comment", "w:sdt", "w:sectPr", "w:pStyle", "w:numPr", "w:commentReference",
                     "w:noBreakHyphen", "mc:AlternateContent", "header", "comments", "numbering", "styles", "w:trackRevisions"])
 
     bare = (para(run("Default namespace"), run(" and bold", "<w:b/>")) + SECT).replace("<w:", "<").replace("</w:", "</")
     add("12-default-namespace.docx",
         package(f'{DECL}<document xmlns="{W}" xmlns:q="{W}"><body>{bare.replace(" w:", " q:")}</body></document>'),
         "WordprocessingML bound to the default namespace, attributes through another prefix", ["Default namespace and bold"])
+
+    # FF-001, FF-003: names declared on a paragraph and used on runs, '>' in attributes, odd white space.
+    mc = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+    add("13-namespaces.docx", package(document(
+        para(run("Plain first"))
+        + '<w:p xmlns:z="urn:z"><w:r z:attr="1"><w:t>hello world</w:t></w:r></w:p>'
+        + '<w:p xmlns:z="urn:z"><w:r><w:rPr\txmlns:z="urn:z"><w:color w:val="112233"/></w:rPr><w:t>styled</w:t></w:r>'
+          '<w:r><w:rPr z:a="1>2"\n xmlns:z="urn:z"><w:i/></w:rPr><w:t xml:space="preserve"> quoted</w:t></w:r><z:thing z:k="1>0"/></w:p>'
+        + f'<w:p xmlns:mc="{mc}" xmlns:y="urn:y" mc:Ignorable="y" y:mark="p"><w:r y:id="3"><w:t>ignorable</w:t></w:r></w:p>'
+        + f'<w:p><w:r><w:rPr><w:b xmlns:v="{W}" v:val="0"/></w:rPr><w:t>second prefix</w:t></w:r></w:p>' + SECT)),
+        "Namespaces declared on paragraphs and run properties, '>' inside attribute values, a second prefix for WordprocessingML",
+        ["Plain first", "hello world", "styled quoted", "ignorable", "second prefix"], constructs=["z:thing", "w:color"])
+
+    # FF-002, BA-02: no prefix that attributes could use.
+    add("14-default-no-prefix.docx", package(
+        f'{DECL}<document xmlns="{W}"><body><p><r><rPr><b/></rPr><t>BoldText</t></r></p>'
+        "<p><r><t>Second paragraph.</t></r></p></body></document>"),
+        "Default namespace and no prefixed alias for attributes", ["BoldText", "Second paragraph."])
+
+    # FF-005: containers whose ids must stay unique when a paragraph is split inside them.
+    add("15-container-ids.docx", package(document(
+        para('<w:sdt><w:sdtPr><w:id w:val="10"/></w:sdtPr><w:sdtContent>' + run("inline sdt text") + "</w:sdtContent></w:sdt>")
+        + para(f'<w:ins w:id="11" {REV}>' + run("tracked insertion here") + "</w:ins>", run(" and plain")) + SECT)),
+        "Inline content control and tracked insertion with ids", ["inline sdt text", "tracked insertion here and plain"],
+        constructs=["w:sdt", "w:ins"])
+
+    # LR-004, LR-007.
+    a4 = ('<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" '
+          'w:left="720" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="708"/><w:docGrid w:linePitch="360"/></w:sectPr>')
+    add("16-page-breaks.docx", package(document(
+        '<w:p><w:r><w:t>one</w:t><w:br w:type="page"/><w:t>two</w:t></w:r></w:p>'
+        + para(run("three"), ppr="<w:pPr><w:pageBreakBefore/></w:pPr>") + a4)),
+        "Manual page break inside a run, page break before a paragraph, A4 landscape with half-inch margins", ["onetwo", "three"])
+
+    # LR-008.
+    add("17-complex-script.docx", package(document(
+        para(run("السلام عليكم")) + para(run("שלום")) + para(run("नमस्ते")) + SECT)),
+        "Arabic, Hebrew and Devanagari", ["السلام عليكم", "שלום", "नमस्ते"], constructs=["complex-script-text"])
 
     good = files["01-plain-text.docx"][0]
     at = good.index(b"word/document.xml") + len("word/document.xml") + 12

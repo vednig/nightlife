@@ -4,7 +4,9 @@ usage: python3 -I roundtrip.py ROUNDTRIP_BINARY CORPUS_DIR SCRATCH_DIR
 
 Saved unedited: same parts in the same order, all bytes equal, and the main part equal as canonical XML.
 Edited (text inserted in the first paragraph): every other part is still byte-identical, and the text of
-the main part differs by exactly the inserted text, with every other element still there."""
+the main part differs by exactly the inserted text, with every other element still there.
+All paragraphs split, joined or formatted: the main part is well-formed with its namespaces, no text or
+foreign markup is lost, ids of insertions and content controls are unique, and it opens again as is."""
 import collections, io, pathlib, subprocess, sys, zipfile
 import xml.etree.ElementTree as ET
 
@@ -28,6 +30,34 @@ def shape(data):
     return text, collections.Counter(e.tag for e in root.iter())
 
 
+def foreign(data):
+    """Names and attributes from other vocabularies."""
+    seen = collections.Counter()
+    for e in ET.fromstring(data).iter():
+        seen.update([k + "=" + v for k, v in e.attrib.items() if not k.startswith((W, "{http://www.w3.org/XML")) and "}" in k])
+        if not e.tag.startswith(W):
+            seen[e.tag] += 1
+    return seen
+
+
+def restructured(tool, source, to, mode, old_text, old_foreign):
+    subprocess.run([tool, source, to, mode], check=True)
+    data = {n: d for n, d in parts(to)}["word/document.xml"]
+    text, _ = shape(data)
+    assert text == old_text, f"{source.name}: {mode} changed the text"
+    lost = old_foreign - foreign(data)
+    assert not lost, f"{source.name}: {mode} lost {dict(lost)}"
+    root = ET.fromstring(data)
+    ids = [e.get(W + "id") for t in ("ins", "del", "moveFrom", "moveTo") for e in root.iter(W + t)]
+    ids += ["sdt" + (i.get(W + "val") or "") for e in root.iter(W + "sdtPr") for i in e.findall(W + "id")]
+    assert len(ids) == len(set(ids)), f"{source.name}: {mode} repeats an id"
+    again = to.with_suffix(".again")
+    subprocess.run([tool, to, again], check=True)
+    assert to.read_bytes() == again.read_bytes(), f"{source.name}: {mode}: saved again, it differs"
+    to.unlink()
+    again.unlink()
+
+
 def main():
     tool, corpus, scratch = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
     files = [f for f in sorted(corpus.iterdir()) if f.name[0] in "01"]
@@ -37,7 +67,7 @@ def main():
         before = parts(f)
         same, edited = scratch / f"rt-{f.name}", scratch / f"ed-{f.name}"
         subprocess.run([tool, f, same], check=True)
-        subprocess.run([tool, f, edited, MARK], check=True)
+        subprocess.run([tool, f, edited, "insert", MARK], check=True)
         after, ed = parts(same), parts(edited)
         assert [n for n, _ in before] == [n for n, _ in after] == [n for n, _ in ed], f"{f.name}: parts differ"
         changed = [n for (n, a), (_, b) in zip(before, after) if a != b]
@@ -52,10 +82,12 @@ def main():
         lost = old - new
         assert not lost, f"{f.name}: the edit lost {dict(lost)}"
         total += len(before)
+        for mode in ("split", "join", "format"):
+            restructured(tool, f, scratch / f"{mode}-{f.name}", mode, old_text, foreign(changed[0][1]))
         same.unlink()
         edited.unlink()
     print(f"roundtrip: {len(files)} files, {total} parts byte-identical when saved unedited; "
-          "an edit changes only the main part and loses no element")
+          "an edit changes only the main part and loses no element;\nsplitting, joining and formatting keep the XML valid, the text whole and ids unique")
 
 
 main()

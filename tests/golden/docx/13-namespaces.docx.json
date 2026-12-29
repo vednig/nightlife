@@ -1,0 +1,13 @@
+{
+ "paragraphs": [
+  "Plain first",
+  "hello world",
+  "styled quoted",
+  "ignorable",
+  "second prefix"
+ ],
+ "constructs": [
+  "z:thing",
+  "w:color"
+ ]
+}

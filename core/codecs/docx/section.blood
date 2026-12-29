@@ -1,22 +1,19 @@
 /// Page geometry from `w:sectPr`.
 namespace nightlife.docx
 
-/// Nothing in the section but what layout honours or what has no effect with one column.
-priv fn is_plain_section(t: Tree, n: Names, i: u64) -> bool {
+/// Report what a section asks for and layout does not do. Its other properties are kept and either
+/// honoured or without effect here; headers and footers are reported as parts.
+priv fn note_section(t: Tree, mut r: Reader, i: u64) {
     let c = t.first(i)
     while c < t.end(i) {
-        if t.is_element(c) {
-            let plain = match n.local(t, c) ?? "" {
-                "pgSz" | "pgMar" | "docGrid" => true,
-                "cols" => { let k = n.attr_of(t, c, "num") ?? "1"; k == "1" },
-                "type" => { let k = n.val(t, c) ?? ""; k == "nextPage" },
-                _ => false,
-            }
-            if !plain { return false }
+        let missing = match r.n.local(t, c) ?? "" {
+            "pgBorders" | "lnNumType" | "textDirection" | "bidi" | "vAlign" => true,
+            "cols" => { let k = r.n.attr_of(t, c, "num") ?? "1"; k != "1" },
+            _ => false,
         }
+        if missing { r.facts.note(r.n.display(t, c), .NotRendered, r.location) }
         c = t.next(c)
     }
-    true
 }
 
 /// A length in twentieths of a point, or with a unit in strict files, as milli-points.

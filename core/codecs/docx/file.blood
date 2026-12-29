@@ -46,9 +46,10 @@ priv fn sniff(d: [u8]) fails { DocxError } {
 priv fn zip_fault(e: zip.Error) -> DocxError {
     match e {
         .Unsupported { feature } => .Refused { why: "unsupported ZIP feature: $feature" },
-        .TooManyEntries { .. } | .ArchiveTooLarge { .. } | .EntryTooLarge { .. } | .AggregateTooLarge { .. } | .InflatedTooLarge { .. } =>
+        .TooManyEntries { .. } | .ArchiveTooLarge { .. } | .EntryTooLarge { .. } | .AggregateTooLarge { .. } =>
             .Refused { why: "the package exceeds a safety limit: $e" },
-        .Truncated | .Malformed | .InvalidName { .. } | .DuplicateEntry | .Overlap | .SizeMismatch | .CrcMismatch | .Missing =>
+        // Declared sizes are checked against the limits first, so data that inflates to more is wrong.
+        .InflatedTooLarge { .. } | .Truncated | .Malformed | .InvalidName { .. } | .DuplicateEntry | .Overlap | .SizeMismatch | .CrcMismatch | .Missing =>
             .Bad { why: "damaged ZIP package: $e" },
     }
 }
@@ -70,7 +71,7 @@ priv fn check_part_names(a: zip.Archive) fails { DocxError } {
     let seen: Set<str> = Set.new()
     for e in a.entries() {
         let name = folded_name(e.path)
-        if name.contains("\\") || name.contains("%2f") || name.contains("%5c") { fail .Bad { why: "invalid part name: ${e.path}" } }
+        if name.contains("\\") || name.contains("%2f") || name.contains("%2e") || name.contains("%5c") { fail .Bad { why: "invalid part name: ${e.path}" } }
         for s in name.split("/") {
             if s == "" || s.ends_with(".") { fail .Bad { why: "invalid part name: ${e.path}" } }
         }
@@ -265,7 +266,7 @@ pub fn Docx.save(mut d: Docx) -> Vec<u8> fails { DocxError } {
 }
 
 /// Never hand out a main part that would not open again with the same paragraphs.
-priv fn Docx.read_back(d: Docx, xml_out: Vec<u8>) fails { DocxError } {
+pub fn Docx.read_back(d: Docx, xml_out: Vec<u8>) fails { DocxError } {
     let body = try {
         let t = Tree.parse(xml_out.clone())?
         t.check_names()?

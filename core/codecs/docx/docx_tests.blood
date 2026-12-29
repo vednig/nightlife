@@ -2,10 +2,11 @@
 namespace nightlife.docx
 
 const CORPUS: str = "../tests/corpus/docx"
-const GOOD: [str; 12] = [
+const GOOD: [str; 17] = [
     "01-plain-text.docx", "02-formatted-runs.docx", "03-table.docx", "04-footnotes.docx", "05-hyperlink-field.docx",
     "06-tracked-changes.docx", "07-image.docx", "08-unicode.docx", "09-empty.docx", "10-macros.docm", "11-structure.docx",
-    "12-default-namespace.docx",
+    "12-default-namespace.docx", "13-namespaces.docx", "14-default-no-prefix.docx", "15-container-ids.docx", "16-page-breaks.docx",
+    "17-complex-script.docx",
 ]
 
 @derive(std.Json)
@@ -273,6 +274,133 @@ test "signed packages report the broken signature only after an edit" {
     assert d.report().ends_with("\"content_loss\":true}")
 }
 
+priv fn edit(mut d: Docx, f: (mut nightlife.model.Document) -> Result<(), nightlife.model.EditError> from { f }) fails { nightlife.model.EditError } {
+    d.doc.begin()?
+    match f(mut d.doc) { .Ok(_) => (), .Err(e) => fail e }
+    d.doc.commit()?
+}
+
+test "FF-001, FF-003: runs keep the names they use when paragraphs split and join" {
+    provide { std.sys.Host } {
+        let bytes = load("13-namespaces.docx")?
+        let d = Docx.open(bytes)?
+        edit(mut d, { mut m => try m.insert_text(1, 5, "\n") })?
+        let s = xml_of(d)?
+        assert s.contains(r#"<w:p xmlns:z="urn:z"><w:r z:attr="1"><w:t>hello</w:t></w:r></w:p>"#)
+        assert s.contains(r#"<w:p xmlns:z="urn:z"><w:r z:attr="1"><w:t xml:space="preserve"> world</w:t></w:r></w:p>"#)
+        let e = Docx.open(bytes)?
+        edit(mut e, { mut m => try m.delete_text(0, 11, 1) })?
+        assert xml_of(e)?.contains(r#"<w:r xmlns:z="urn:z" z:attr="1"><w:t>hello world</w:t></w:r></w:p>"#)
+        for p in 0..4u64 {
+            // Every paragraph joined into the one before it still reads back the same.
+            let j = Docx.open(bytes)?
+            let len = j.doc.paragraph(p)?.len()
+            edit(mut j, { mut m => try m.delete_text(p, len, 1) })?
+            assert texts(Docx.open(j.save()?)?)? == texts(j)?
+        }
+    }
+}
+
+test "FF-002, BA-02: formatting survives a save in a default-namespace file" {
+    provide { std.sys.Host } {
+        for bit in [1u32, 2, 4] {
+            let d = Docx.open(load("14-default-no-prefix.docx")?)?
+            edit(mut d, { mut m => try m.set_format(0, 0, 8, bit, 0) })?
+            edit(mut d, { mut m => try m.set_format(1, 0, 6, bit, bit) })?
+            let again = Docx.open(d.save()?)?
+            assert texts(again)? == ["BoldText", "Second paragraph."]
+            assert again.doc.paragraph(1)?.empty_format() == bit
+            assert again.doc.paragraph(0)?.empty_format() == (if bit == 1 { 0 } else { 1 })
+            edit(mut again, { mut m => try m.set_format(0, 0, 8, 7, 7) })?
+            assert Docx.open(again.save()?)?.doc.paragraph(0)?.empty_format() == 7
+        }
+    }
+}
+
+test "FF-004: damage in any part is found at open" {
+    provide { std.sys.Host } {
+        for name in ["04-footnotes.docx", "07-image.docx", "10-macros.docm", "11-structure.docx"] {
+            let bytes = load(name)?
+            let a = zip.Archive.from_bytes(bytes)?
+            for e in a.entries() {
+                if e.raw_compressed.len() == 0 { continue }
+                let at = std.bytes.find(bytes, 0, bytes.len(), e.raw_compressed)
+                let bad = bytes.clone()
+                bad[at + e.raw_compressed.len() / 2] = bad[at + e.raw_compressed.len() / 2] ^ 0x10
+                assert verdict(bad) == "bad"
+            }
+        }
+    }
+}
+
+test "FF-005: split containers get fresh ids, and the report follows the edit" {
+    provide { std.sys.Host } {
+        let d = Docx.open(load("15-container-ids.docx")?)?
+        edit(mut d, { mut m => try m.insert_text(0, 6, "\n") })?
+        edit(mut d, { mut m => try m.insert_text(2, 7, "\n") })?
+        let s = xml_of(d)?
+        assert s.contains(r#"<w:sdtPr><w:id w:val="10"/></w:sdtPr>"#) && s.contains(r#"<w:ins w:id="11" "#)
+        assert s.split(r#"<w:id w:val="10"/>"#).len() == 2 && s.split("<w:ins w:id=\"11\" ").len() == 2
+        assert d.report().contains(r#""construct":"w:ins","count":2"#)
+        assert d.report().contains("w:ins-attribution") == false
+        edit(mut d, { mut m => try m.insert_text(2, 2, "typed") })?
+        assert d.report().contains(r#"{"construct":"w:ins-attribution","count":1,"#)
+        while d.doc.undo()? {}
+        assert d.report().contains(r#""construct":"w:ins","count":1"#) && !d.report().contains("w:ins-attribution")
+        // A style that a join drops is no longer reported.
+        let j = with_main(body(r#"<w:p><w:r><w:t>a</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>b</w:t></w:r></w:p>"#))?
+        assert j.report().contains("w:pStyle")
+        edit(mut j, { mut m => try m.delete_text(0, 1, 1) })?
+        assert !j.report().contains("w:pStyle")
+    }
+}
+
+test "SEC-01: many declarations on a paragraph are not repeated for its runs" {
+    let names = ""
+    for i in 0..200 { names.push(" xmlns:p$i=\"urn:$i\"") }
+    let runs = "<w:r><w:br w:type=\"page\"/></w:r>".repeat(1000)
+    let d = with_main(body("<w:p/><w:p$names>$runs</w:p>"))?
+    assert d.doc.paragraph_count() == 1 && d.report().contains(r#""construct":"w:p","count":1,"handling":"placeholder-rendered""#)
+    edit(mut d, { mut m => try m.insert_text(0, 0, "x") })?
+    assert d.main_xml()?.len() < d.src.len() + 100
+}
+
+test "SEC-02: more paragraphs than the limit are refused" {
+    assert main_verdict(std.text.from_utf8_lossy(body("<w:p/>".repeat(MAX_PARAGRAPHS + 1)))) == "refused"
+}
+
+test "SEC-03: distinct constructs are capped in the report" {
+    let s = ""
+    for i in 0..2000 { s.push("<x$i/>") }
+    let r = with_main(body("<w:p/>$s"))?.report()
+    assert r.split("\"construct\"").len() < 300 && r.contains("\"other-constructs\",\"count\":1744")
+}
+
+test "SEC-06: part names that OPC forbids are refused" {
+    for name in ["../../evil", "/abs/evil2", "word\\..\\..\\evil3", "word/Document.xml", "word/./document.xml", "word//document.xml", "word/%2e%2e/x", "a/evil."] {
+        let a = zip.Archive.from_bytes(new_package()?)?
+        // The archive library may refuse the name itself.
+        if (try a.put(name, "x", .Stored)).is_err() { continue }
+        assert verdict(a.to_bytes()) == "bad"
+    }
+}
+
+test "only what a reader of the document would miss is reported" {
+    let d = with_main(body("<w:p><w:bookmarkStart w:id=\"0\" w:name=\"a\"/><w:proofErr/><w:r><w:t>a</w:t></w:r><w:bookmarkEnd w:id=\"0\"/></w:p><w:sectPr><w:headerReference/><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:cols w:space=\"708\"/><w:titlePg/></w:sectPr>"))?
+    assert d.report().contains("\"unsupported\":[]")
+    let c = with_main(body("<w:p/><w:sectPr><w:cols w:num=\"2\"/></w:sectPr>"))?
+    assert c.report().contains(r#""construct":"w:cols","count":1,"handling":"not-rendered""#)
+}
+
+test "a save that would not read back is refused" {
+    let d = Docx.new_blank()?
+    assert (try d.read_back(body("<w:p z:x=\"1\"/>"))) is .Err(.Internal { .. })
+    assert (try d.read_back(body("<w:p>"))) is .Err(.Internal { .. })
+    assert (try d.read_back(body("<w:p/><w:p/>"))) is .Err(.Internal { .. })
+    assert (try d.read_back(body("<w:p><w:r><w:t>x</w:t></w:r></w:p>"))) is .Err(.Internal { .. })
+    d.read_back(body("<w:p/>"))?
+}
+
 priv fn verdict(bytes: [u8]) -> str {
     match try Docx.open(bytes) {
         .Ok(_) => "ok",
@@ -331,7 +459,7 @@ const PIECES: [str; 7] = ["a", "é ", "漢字", "🙂", "\t", "x\ny", " & <b> "]
 
 test "random edits of corpus files always save, reopen and keep their text and parts" (seed: u64) {
     provide { std.sys.Host } {
-        let name = GOOD[(seed * 5 + 2) % 12]
+        let name = GOOD[(seed * 5 + 2) % 17]
         let bytes = load(name)?
         verify.property(seed: seed + 77, trials: 25) { mut tape =>
             try {

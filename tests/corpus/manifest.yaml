@@ -78,7 +78,7 @@ files:
     sha256: bc68e71916c0ef485ae327d6d9eebae8e52fbc59a30305de9ad1027293732855
     bytes: 3461
     open_status: NL_OK
-    constructs: ["xml-comment", "w:sdt", "w:sectPr", "w:pStyle", "w:numPr", "w:commentReference", "w:bookmarkStart", "w:noBreakHyphen", "mc:AlternateContent", "header", "comments", "numbering", "styles", "w:trackRevisions"]
+    constructs: ["xml-comment", "w:sdt", "w:sectPr", "w:pStyle", "w:numPr", "w:commentReference", "w:noBreakHyphen", "mc:AlternateContent", "header", "comments", "numbering", "styles", "w:trackRevisions"]
     golden: ../golden/docx/11-structure.docx.json
   - path: docx/12-default-namespace.docx
     description: "WordprocessingML bound to the default namespace, attributes through another prefix"
@@ -87,6 +87,41 @@ files:
     open_status: NL_OK
     constructs: []
     golden: ../golden/docx/12-default-namespace.docx.json
+  - path: docx/13-namespaces.docx
+    description: "Namespaces declared on paragraphs and run properties, '>' inside attribute values, a second prefix for WordprocessingML"
+    sha256: 041f2d8e4c960330d94344322e2f16d03eeecec67b35fe1960b49fa061ae02de
+    bytes: 1223
+    open_status: NL_OK
+    constructs: ["z:thing", "w:color"]
+    golden: ../golden/docx/13-namespaces.docx.json
+  - path: docx/14-default-no-prefix.docx
+    description: "Default namespace and no prefixed alias for attributes"
+    sha256: ffb5a138f4f209995ba44bcbfc150a4a255a5cd4a6e0d2a944f449805127b13b
+    bytes: 933
+    open_status: NL_OK
+    constructs: []
+    golden: ../golden/docx/14-default-no-prefix.docx.json
+  - path: docx/15-container-ids.docx
+    description: "Inline content control and tracked insertion with ids"
+    sha256: f0c627bbe73bb44b3577469e2a629fc9d40245aaee52122944b77446a3bb7837
+    bytes: 1142
+    open_status: NL_OK
+    constructs: ["w:sdt", "w:ins"]
+    golden: ../golden/docx/15-container-ids.docx.json
+  - path: docx/16-page-breaks.docx
+    description: "Manual page break inside a run, page break before a paragraph, A4 landscape with half-inch margins"
+    sha256: 5ce5645069e6644495c1e1bdad77078052623b0510315f96e1e0c7b04d5d620b
+    bytes: 1107
+    open_status: NL_OK
+    constructs: []
+    golden: ../golden/docx/16-page-breaks.docx.json
+  - path: docx/17-complex-script.docx
+    description: "Arabic, Hebrew and Devanagari"
+    sha256: 779b8f01814dd34a41b0736cc88cb3d599a7b70695b4633691ccfc443c06bd84
+    bytes: 1099
+    open_status: NL_OK
+    constructs: ["complex-script-text"]
+    golden: ../golden/docx/17-complex-script.docx.json
   - path: docx/90-corrupt.docx
     description: "01 with one byte of document.xml's compressed data flipped"
     sha256: 0c537d8911579f961768a6efb155ca7d895ab6976e2ed8e8e25b5f4a3064fc2f
