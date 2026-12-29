@@ -189,7 +189,7 @@ int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt,
 /* Same JSON as nl_doc_layout, but "lines" and "blocks" hold only the entries whose [y, y+h) intersects
    [y_from, y_to), in the same absolute stacked-canvas coordinates. Adds "total_h" (milli-pt height of the whole
    document) and "rev" (u64 layout revision; changes whenever any line moves). "pages" stays the full count.
-   y_from > y_to -> NL_E_ARG. Ranges past the end return empty arrays, not an error. */
+   y_from > y_to -> NL_E_INVALID_ARG. Ranges past the end return empty arrays, not an error. */
 ```
 
 Normative requirements:
