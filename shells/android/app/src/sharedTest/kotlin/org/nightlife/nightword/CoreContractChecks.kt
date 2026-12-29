@@ -10,6 +10,7 @@ import org.junit.Test
 import org.nightlife.nightword.bridge.JniNative
 import org.nightlife.nightword.bridge.NightlifeCore
 import org.nightlife.nightword.bridge.NightlifeError
+import org.nightlife.nightword.bridge.NlNative
 import org.nightlife.nightword.commands.CommandRegistry
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.Pos
@@ -102,6 +103,33 @@ abstract class CoreContractChecks {
         core.transaction(doc) { insert(0, 0, "b") }
         core.markSaved(doc)
         assertTrue(core.isDirty(doc))
+    }
+
+    @Test fun aRangeAcrossParagraphsIsDeletedWithOneCall() {
+        val lengths = ArrayList<Long>()
+        val spy = object : NlNative by JniNative {
+            override fun txnDeleteText(ctx: Long, txn: Long, para: Long, offset: Long, length: Long): Int {
+                lengths += length
+                return JniNative.txnDeleteText(ctx, txn, para, offset, length)
+            }
+        }
+        NightlifeCore(spy).use { spied ->
+            val body = listOf("alpha", "béta", "gamma", "delta").joinToString("") { Fixtures.paragraph(it) }
+            val session = EditorSession(spied, spied.openDocx(Fixtures.docx(body)))
+
+            session.select(Pos(0, 2), Pos(3, 1))
+            session.insert("")
+            assertEquals(listOf("alelta"), spied.paragraphs(session.doc))
+            // (5 - 2) + (5 + 1) + (5 + 1) + 1 + 1: each paragraph break is one byte.
+            assertEquals(listOf(17L), lengths)
+
+            assertTrue(session.undo())
+            lengths.clear()
+            session.select(Pos(1, 0))
+            session.deleteAround(2, 1) // "a", the break and "b"
+            assertEquals(listOf("alphéta", "gamma", "delta"), spied.paragraphs(session.doc))
+            assertEquals(listOf(3L), lengths)
+        }
     }
 
     @Test fun everyG1ShortcutComesFromTheCore() {

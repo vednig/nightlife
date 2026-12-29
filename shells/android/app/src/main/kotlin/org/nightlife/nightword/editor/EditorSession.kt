@@ -190,8 +190,13 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         val selectionBytes = index.byteDistance(head, tail)
         val afterBytes = index.byteDistance(tail, to)
         core.transaction(doc) {
-            if (afterBytes > 0) delete(tail.para, tail.byte, afterBytes)
-            if (beforeBytes > 0) delete(from.para, from.byte, beforeBytes)
+            if (selectionBytes == 0) {
+                // Both sides of the caret are one range, and a range is one call (docs/BRIDGE.md).
+                delete(from.para, from.byte, beforeBytes + afterBytes)
+            } else {
+                if (afterBytes > 0) delete(tail.para, tail.byte, afterBytes)
+                if (beforeBytes > 0) delete(from.para, from.byte, beforeBytes)
+            }
         }
         mutated()
         val newStart = from
