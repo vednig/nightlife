@@ -1,0 +1,45 @@
+{
+  "critic": "core-model",
+  "round": 2,
+  "target": "t3/docx-core-bridge-slice@104c565",
+  "score": 96,
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "CM-07",
+      "severity": "nit",
+      "area": "platform coverage",
+      "evidence": "Command: uname -m -> arm64; sw_vers -productVersion -> 15.8.3; bridge/tests/run_tests.sh ran on macOS only",
+      "expected": "Transaction and undo behavior is observed on macOS, Windows, Linux, Android, and iOS.",
+      "actual": "CANNOT_RUN for Windows, Linux, Android, and iOS: this review environment is macOS 15.8.3 arm64; no runner or device for the other targets was available. The target's bridge suite and performance suite passed on Apple M4.",
+      "repro": "Run `uname -m`, `sw_vers -productVersion`, then `source bridge/env.sh && bridge/tests/run_tests.sh 10000` on this review host.",
+      "required_fix": "Run the transaction and undo contract tests on Windows, Linux, Android, and iOS runners or devices.",
+      "acceptance_test": "Record passing transaction, abort, undo, redo, and depth-100 checks on each of the four additional targets."
+    },
+    {
+      "id": "TEST-01",
+      "severity": "minor",
+      "area": "test harness synchronization",
+      "evidence": "bridge/tests/run_tests.sh:27-28 and bridge/tests/run_tests.sh:43-45",
+      "expected": "The native step starts only after contract has finished building bridge/out/test/libcore.a.",
+      "actual": "The first run failed with `clang: error: no such file or directory: /private/tmp/nightlife-core-model-r2-104c565/bridge/out/test/libcore.a`; a repeat run passed. The `step` helper opens contract.status before running contract, while native waits only for that file, so the wait does not guarantee the library exists.",
+      "repro": "Run `source bridge/env.sh && bridge/tests/run_tests.sh` in a clean target worktree; if native observes contract.status before contract finishes building libcore.a, the native link fails. In this review, the first invocation failed and the repeat invocation passed.",
+      "required_fix": "Make native wait for the completed contract step or for the library artifact to exist and be complete before compiling native probes.",
+      "acceptance_test": "Run bridge/tests/run_tests.sh repeatedly from a clean output directory under parallel load; native must never attempt to link before libcore.a is complete, and every run must pass."
+    }
+  ],
+  "novel_probes": [
+    "Prior CM-01: FIXED. `core/model/model_tests.blood` test 'CM-01: removing a whole line leaves the next paragraph its own properties' checks nonempty and empty heading removal, retained first-paragraph properties for a partial join, and exact undo restore; passed in `source bridge/env.sh && bridge/tests/run_tests.sh 10000`.",
+    "Prior CM-02: FIXED. `core/model/model_tests.blood` test 'CM-02: every line of an insertion is formatted like a one-line insertion' checks plain/bold boundaries, insertion immediately before a link, and insertion inside a link; passed.",
+    "Prior CM-03: FIXED. `core/model/model_tests.blood` test 'CM-03: only a confirmed write clears dirty, and only up to what was written' checks saved revision confirmation, edit-after-save, and undo; bridge contract probe passed 772 checks.",
+    "Prior CM-04: FIXED. `core/layout/layout_tests.blood` test 'CM-04: an empty line has the format that typing there gives' checks retained bold and italic flags on an empty line; passed.",
+    "Prior CM-05: FIXED. `core/model/model_tests.blood` test 'CM-05: splitting and rejoining a container gives the original back' checks nested container splits and joins at three offsets; passed.",
+    "Prior CM-06: FIXED / documented. Revision-based dirty state is represented in `core/model/document.blood` and v1.1 save-confirmation semantics are specified in `docs/BRIDGE.md`; edits that return to saved content by ordinary commits remain dirty until undo returns to the saved revision.",
+    "Prior CM-07: CANNOT_RUN outside macOS. Exact host evidence and requested cross-platform acceptance are recorded in the CM-07 finding.",
+    "Prior SEC-05: FIXED. The native hostile-input suite's `sec05-runs-200k` fixture opened 200,000 mergeable runs and completed the insert in 0.2 ms (targeted output from `bridge/tests/run_tests.sh 10000`).",
+    "Prior PERF-003: FIXED. The native `perf003-runs-40k` fixture completed the first insert below 1 ms timer resolution; the native hostile-input suite reported 0 ms (same command).",
+    "Transaction/model checks: `bridge/tests/run_tests.sh 10000` passed corpus, header parity, uncached Blood tests (64 executed, 64 passed, 0 failed), 772 C ABI checks, round trips, trap probe, ASan fuzz (3 seeds \u00d7 10,000 ops), and native hostile-input checks. Named tests cover exact abort restoration, one undo step per commit, no undo across an open transaction, and a 100-step undo cap.",
+    "Unicode boundary conformance: the core includes Unicode 16.0 GraphemeBreakTest.txt and WordBreakTest.txt cases; `core/unicode/unicode_tests.blood` checks 1,093 grapheme and 1,826 word cases in both directions from every UTF-8 scalar boundary. The full Blood test suite passed.",
+    "Layout cache regression: `core/layout/layout_tests.blood` test 'PERF-001: a kept view follows random edits exactly' compares range results with freshly computed full-layout slices after random insert, multi-paragraph delete, multi-line insert, abort, undo, and redo. The suite passed. `bridge/tests/perf/run.sh` also passed its budgets: viewport key p95 0.07 ms at 101 pages and 0.12 ms at 202 pages; Enter p95 0.06 ms at 101 pages; full layout and range behavior remained deterministic."
+  ]
+}
