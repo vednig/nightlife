@@ -222,7 +222,9 @@ Normative requirements:
 - **After a trap (core 0513a15, normative):** every later call on a trapped context returns `NL_E_TRAP`; `NL_E_INTERNAL`
   never means a lost context. Shells still make no calls after a trap except `nl_ctx_free`.
 
-# Contract v1.3 (proposed, additive — not yet implemented)
+# Contract v1.3 (additive, implemented)
+
+`nl_abi_version()` = `0x00010003`.
 
 ```c
 #define NL_BOUNDARY_WORD_START 3  /* NEXT: next word start > offset; PREV: previous word start < offset */
@@ -230,3 +232,30 @@ Normative requirements:
 ```
 "Word" = a UAX #29 segment containing at least one letter or digit. Lets Ctrl/Option+Arrow skip whitespace and
 punctuation without shells inspecting text. Source: Apple shell report (Option-arrow stopped on both sides of spaces).
+Without a further word that way the result is the paragraph's end (`NEXT`) or start (`PREV`). A letter or digit has the Unicode
+general category L*, Nd or Nl, so an emoji is no word, and in text without spaces between words, such as Chinese, each
+ideograph is one.
+
+## Builder notes for shells (core v1.3)
+
+What the core assumes about drawing, and what it does not do (LR-001, LR-008):
+
+- **Kerning and ligatures off.** Widths are sums of the advances in the bundled Carlito fonts. Draw each run with both turned
+  off, else lines end up to 3.6 % away from where the core put them.
+- **Compose before drawing.** Normalise a run's `text` to NFC for the text engine. Carlito has no combining marks, so an engine
+  that gets a decomposed accent takes it from another font, and wider. Offsets and `caret_stops` still count the bytes of the text the
+  core gave.
+- **Pages are stacked.** `y` runs down through all pages without gaps: page *n* (from 0) covers `n * page.h` to
+  `(n + 1) * page.h`, and `pages` is their number.
+- **No shaping, no bidirectional text.** Arabic, Hebrew and Indic text is measured character by character and placed from left to
+  right. The fidelity report lists it as `complex-script-text`; characters Carlito lacks are listed as `estimated-width-text`.
+- **Soft hyphens** take no room and are no place to break a line.
+- **Limits.** A file of 256 MiB, 256 MiB unpacked and 64 MiB per part, and one budget of 320 MiB for all the core holds of a document and needs to
+  save it. A file over a limit is `NL_E_UNSUPPORTED`; so is an edit that would go over the budget, and it changes nothing. What opened or was
+  accepted can always be saved and opened again. About 16 MiB of plain text or 500,000 short paragraphs fit.
+- **Very long paragraphs.** One of more than 3 MiB, text and formatting together, opens and can be split; any other edit in it is `NL_E_UNSUPPORTED`.
+- **Undo** keeps 100 steps, fewer when they hold more than 64 MiB.
+- **The whole layout** is `NL_E_UNSUPPORTED` when its JSON would be longer than 64 MiB. `nl_doc_layout_range` still works.
+- **Free a context on its own thread, before that thread ends.** Afterwards every thread gets `NL_E_THREAD` for it. Each context takes one
+  thread-specific key of the system, of which Android has 128 per process.
+- **`nl_command_list`** is generated from `docs/registry/commands.tsv` by `core/tools/gen_commands.py`.
