@@ -1,0 +1,381 @@
+/// `word/document.xml` → model. Whatever is not modelled becomes an anchor holding its raw XML, so
+/// the writer can put it back exactly where it was.
+namespace nightlife.docx
+
+/// Inline containers whose text is part of the paragraph (`w:del` and `w:moveFrom` are not: their
+/// text is deleted, so they stay opaque).
+const CONTAINERS: [str; 9] = ["hyperlink", "ins", "moveTo", "smartTag", "customXml", "fldSimple", "sdt", "dir", "bdo"]
+const MAX_NESTING: u64 = 64
+
+/// Role of an anchor in pairing complex fields (`w:fldChar` begin ... end).
+@derive(Copy, Eq)
+priv enum Role { Plain, FieldBegin, FieldEnd }
+
+priv struct Items {
+    list: Vec<nightlife.model.Inline>
+    roles: Vec<Role>
+}
+
+priv fn Items.add(mut s: Items, move it: nightlife.model.Inline, role: Role) {
+    s.list.push(move it)
+    s.roles.push(role)
+}
+
+pub struct Body {
+    pub blocks: Vec<nightlife.model.Block>
+    pub names: Names
+    /// Everything before the first block and after the last one, verbatim.
+    pub head: str
+    pub tail: str
+}
+
+pub fn read_body(t: Tree, location: str, mut facts: Vec<Fact>) -> Body fails { DocxError } {
+    let root = t.root()
+    let .Some(n) = Names.of_root(t, root) else {
+        fail .Refused { why: "the main part is not WordprocessingML" }
+    }
+    if !n.is(t, root, "document") { fail .Refused { why: "the main part is not a w:document" } }
+    let body: u64 = 0
+    let c = t.first(root)
+    while c < t.end(root) {
+        if n.is(t, c, "body") {
+            if body != 0 { fail .Bad { why: "more than one w:body" } }
+            body = c
+        } else if t.is_element(c) {
+            note_opaque(mut facts, n, t, c, location)
+        }
+        c = t.next(c)
+    }
+    if body == 0 { fail .Bad { why: "no w:body" } }
+    let blocks: Vec<nightlife.model.Block> = []
+    let paras: u64 = 0
+    // Where a paragraph goes if the body has none: before the final section properties.
+    let last_section: Option<u64> = .None
+    c = t.first(body)
+    while c < t.end(body) {
+        let span = t.span(c)
+        if n.is(t, c, "p") && !rebinds(t, n, c) {
+            blocks.push(.Para { p: read_paragraph(t, n, c, location, mut facts) })
+            paras += 1
+        } else {
+            if n.is(t, c, "sectPr") {
+                last_section = .Some(blocks.len())
+                if t.raw(c) != default_section() { note(mut facts, "w:sectPr", .NotRendered, location) }
+            } else {
+                note_opaque(mut facts, n, t, c, location)
+            }
+            blocks.push(.Opaque { span })
+        }
+        c = t.next(c)
+    }
+    if paras == 0 {
+        // An editable paragraph that writes nothing until it is edited (its source range is empty).
+        let at = last_section ?? blocks.len()
+        let p = nightlife.model.Paragraph.empty()
+        p.origin = .Some(.{ start: 0, end: 0 })
+        let _ = try blocks.insert(at, .Para { p: move p })
+    }
+    let node = t.nodes[body]
+    let total = t.src.len()
+    if node.kind is .EmptyTag {
+        let head = t.slice(0, node.start.to_u64())
+        head.push("<${n.w}body${t.attrs_raw(body)}>")
+        let tail = "</${n.w}body>"
+        tail.push(t.slice(node.end.to_u64(), total))
+        return Body { blocks: move blocks, names: move n, head: move head, tail: move tail }
+    }
+    Body {
+        blocks: move blocks, names: move n, head: t.slice(0, node.end.to_u64()),
+        tail: t.slice(t.nodes[node.close.to_u64()].start.to_u64(), total),
+    }
+}
+
+/// Does anything in element `i` bind the WordprocessingML namespace or its prefix differently from
+/// the root? Then names cannot be compared by prefix, and the block stays opaque.
+priv fn rebinds(t: Tree, n: Names, i: u64) -> bool {
+    let s = t.span(i)
+    if std.bytes.find(t.src, s.start, s.end, "xmlns") == s.end { return false }
+    let own = if n.w == "" { "xmlns" } else { "xmlns:${n.w[..n.w.len() - 1]}" }
+    for c in i..t.nodes[i].close.to_u64() + 1 {
+        if !t.is_element(c) { continue }
+        for a in t.attributes(c) {
+            if !a.0.starts_with("xmlns") { continue }
+            if (a.0 == own) != (a.1 == n.uri) { return true }
+        }
+    }
+    false
+}
+
+priv fn read_paragraph(t: Tree, n: Names, i: u64, location: str, mut facts: Vec<Fact>) -> nightlife.model.Paragraph {
+    let items = Items { list: [], roles: [] }
+    let props = ""
+    let section = ""
+    let mark = ""
+    let mark_fmt: u32 = 0
+    let c = t.first(i)
+    let from = c
+    while c < t.end(i) {
+        if n.is(t, c, "pPr") && props == "" {
+            // Leading only: anything before it (whitespace) is not content.
+            let k = t.first(c)
+            let kept = "<${n.w}pPr${t.attrs_raw(c)}>"
+            while k < t.end(c) {
+                if n.is(t, k, "sectPr") {
+                    section = t.raw(k)
+                    note(mut facts, "w:sectPr", .NotRendered, location)
+                } else {
+                    kept.push(t.raw(k))
+                    if n.is(t, k, "rPr") {
+                        mark = mark_props(t, n, k, location, mut facts)
+                        mark_fmt = read_format(n, t, k)
+                    } else if t.is_element(k) {
+                        note(mut facts, n.display(t, k), .NotRendered, location)
+                    }
+                }
+                k = t.next(k)
+            }
+            kept.push("</${n.w}pPr>")
+            props = move kept
+            read_inlines(t, n, from, c, 0, location, mut facts, mut items)
+            from = t.next(c)
+        }
+        c = t.next(c)
+    }
+    read_inlines(t, n, from, t.end(i), 0, location, mut facts, mut items)
+    let Items { list, roles } = move items
+    let inlines = pair_fields(move list, roles)
+    if !inlines.any({ it => it is .Text { .. } }) {
+        // No runs: text typed here takes the paragraph mark's formatting, as Word does.
+        inlines.push(.Text { text: "", props: move mark, attrs: "", fmt: mark_fmt })
+    }
+    let attrs = t.attrs_raw(i)
+    let decls = ns_decls(t, i)
+    if decls.len() > 0 {
+        // Anchors may move to another paragraph, so each must carry the prefixes it relies on.
+        let bound: Vec<nightlife.model.Inline> = []
+        for it in move inlines { bound.push(with_ns(move it, decls)) }
+        inlines = move bound
+        props = inject(props, decls)
+        section = inject(section, decls)
+    }
+    nightlife.model.Paragraph {
+        inlines: move inlines, props: move props, attrs: move attrs, section: move section, origin: .Some(t.span(i)),
+    }
+}
+
+/// The paragraph mark's `w:rPr` without its revision marks, as run properties for new text.
+priv fn mark_props(t: Tree, n: Names, i: u64, location: str, mut facts: Vec<Fact>) -> str {
+    let out = ""
+    let c = t.first(i)
+    while c < t.end(i) {
+        let local = n.local(t, c) ?? ""
+        match local {
+            "ins" | "del" | "moveFrom" | "moveTo" | "rPrChange" => note(mut facts, "w:$local", .Preserved, location),
+            _ => out.push(t.raw(c)),
+        }
+        c = t.next(c)
+    }
+    if out == "" { "" } else { "<${n.w}rPr>$out</${n.w}rPr>" }
+}
+
+priv fn read_inlines(t: Tree, n: Names, from: u64, to: u64, depth: u64, location: str, mut facts: Vec<Fact>, mut out: Items) {
+    let c = from
+    while c < to {
+        if n.is(t, c, "r") {
+            read_run(t, n, c, location, mut facts, mut out)
+        } else if container_content(t, n, c) is .Some(inner) && depth < MAX_NESTING {
+            note(mut facts, n.display(t, c), .Preserved, location)
+            let s = t.span(c)
+            let start = t.nodes[inner]
+            let stop = t.nodes[start.close.to_u64()]
+            let close = t.slice(stop.start.to_u64(), s.end)
+            out.add(.Open { raw: t.slice(s.start, start.end.to_u64()), close: close.clone(), splits: true }, .Plain)
+            read_inlines(t, n, t.first(inner), t.end(inner), depth + 1, location, mut facts, mut out)
+            out.add(.Close { raw: move close }, .Plain)
+        } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
+            note_opaque(mut facts, n, t, c, location)
+            out.add(.Opaque { raw: t.raw(c) }, .Plain)
+        }
+        c = t.next(c)
+    }
+}
+
+/// The node whose children are the container's inline content, when `i` is a container.
+priv fn container_content(t: Tree, n: Names, i: u64) -> Option<u64> {
+    if !(t.nodes[i].kind is .StartTag) { return .None }
+    let .Some(local) = n.local(t, i) else { return .None }
+    let known = false
+    for x in CONTAINERS { if x == local { known = true } }
+    if !known { return .None }
+    if local != "sdt" { return .Some(i) }
+    let c = t.first(i)
+    while c < t.end(i) {
+        if n.is(t, c, "sdtContent") && t.nodes[c].kind is .StartTag { return .Some(c) }
+        c = t.next(c)
+    }
+    .None
+}
+
+/// One `w:r`. Text, tabs and soft breaks become text; any other child becomes an anchor wrapped in a
+/// run with the same properties.
+priv fn read_run(t: Tree, n: Names, i: u64, location: str, mut facts: Vec<Fact>, mut out: Items) {
+    let attrs = t.attrs_raw(i)
+    let props = ""
+    let fmt: u32 = 0
+    let text = ""
+    let made = false
+    let c = t.first(i)
+    while c < t.end(i) {
+        let next = t.next(c)
+        if n.is(t, c, "rPr") && props == "" && !made {
+            props = t.raw(c)
+            fmt = read_format(n, t, c)
+            note_run_props(t, n, c, location, mut facts)
+        } else if plain_text(t, n, c) is .Some(s) {
+            text.push(s)
+        } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
+            if text.len() > 0 {
+                out.add(.Text { text: std.mem.take(mut text), props: props.clone(), attrs: attrs.clone(), fmt }, .Plain)
+            }
+            made = true
+            note_opaque(mut facts, n, t, c, location)
+            let role: Role = if n.is(t, c, "fldChar") {
+                match t.attr(c, "${n.attr}fldCharType") ?? "" { "begin" => .FieldBegin, "end" => .FieldEnd, _ => .Plain }
+            } else { .Plain }
+            out.add(.Opaque { raw: "<${n.w}r$attrs>$props${t.raw(c)}</${n.w}r>" }, role)
+        }
+        c = next
+    }
+    if text.len() > 0 {
+        out.add(.Text { text: move text, props: move props, attrs: move attrs, fmt }, .Plain)
+    } else if !made {
+        // A run without content still carries properties; keep it as it is.
+        out.add(.Opaque { raw: t.raw(i) }, .Plain)
+    }
+}
+
+priv fn note_run_props(t: Tree, n: Names, i: u64, location: str, mut facts: Vec<Fact>) {
+    let c = t.first(i)
+    while c < t.end(i) {
+        if t.is_element(c) {
+            let name = n.display(t, c)
+            match name {
+                // Modelled, or with no effect on what is drawn.
+                "w:b" | "w:bCs" | "w:i" | "w:iCs" | "w:u" | "w:lang" | "w:noProof" => (),
+                "w:rPrChange" => note(mut facts, name, .Preserved, location),
+                _ => note(mut facts, name, .NotRendered, location),
+            }
+        }
+        c = t.next(c)
+    }
+}
+
+/// Text of a `w:t`, `w:tab` or plain `w:br`; `.None` for anything the model cannot write back.
+priv fn plain_text(t: Tree, n: Names, i: u64) -> Option<str> {
+    if n.is(t, i, "tab") { return if t.attrs_raw(i) == "" { .Some("\t") } else { .None } }
+    if n.is(t, i, "br") {
+        for a in t.attributes(i) {
+            if !(a.0 == "${n.attr}type" && a.1 == "textWrapping") { return .None }
+        }
+        let s = ""
+        s.push_byte(nightlife.model.LINE_BREAK)
+        return .Some(s)
+    }
+    if !n.is(t, i, "t") { return .None }
+    let preserve = false
+    for a in t.attributes(i) {
+        if a.0 != "xml:space" { return .None }
+        preserve = a.1 == "preserve"
+    }
+    let s = ""
+    for c in t.first(i)..t.end(i) {
+        match t.nodes[c].kind {
+            .Text => s.push(xml.decode(t.content(c))),
+            .Cdata => s.push(std.text.from_utf8_lossy(t.content(c))),
+            .StartTag | .EndTag | .EmptyTag | .Comment | .Pi | .Declaration => return .None,
+        }
+    }
+    let clean = if preserve { s } else { trim_xml(s) }
+    // Raw line ends inside w:t are white space, not breaks.
+    .Some(if clean.contains("\n") || clean.contains("\r") { clean.replace("\r\n", " ").replace("\n", " ").replace("\r", " ") } else { move clean })
+}
+
+priv fn trim_xml(s: str) -> str {
+    let from: u64 = 0
+    let to = s.len()
+    while from < to && is_space(s.byte(from)) { from += 1 }
+    while to > from && is_space(s.byte(to - 1)) { to -= 1 }
+    s[from..to].clone()
+}
+
+/// Turn balanced field begin/end anchors into spans, so that text typed right after a field does not
+/// become part of its result (which Word throws away on update).
+priv fn pair_fields(move list: Vec<nightlife.model.Inline>, roles: Vec<Role>) -> Vec<nightlife.model.Inline> {
+    // Partner index of each paired anchor, or its own index.
+    let pair = Vec.from_fn(list.len(), { i => i })
+    let stack: Vec<(bool, u64)> = []
+    for i in 0..list.len() {
+        match list[i] {
+            .Open { .. } => stack.push((false, i)),
+            .Close { .. } => {
+                while stack.try_pop() is .Some(top) { if !top.0 { break } }
+            },
+            .Opaque { .. } => match roles[i] {
+                .FieldBegin => stack.push((true, i)),
+                .FieldEnd => if stack.len() > 0 && stack[stack.len() - 1].0 {
+                    if stack.try_pop() is .Some(top) { pair[top.1] = i; pair[i] = top.1 }
+                },
+                .Plain => (),
+            },
+            .Text { .. } => (),
+        }
+    }
+    let out: Vec<nightlife.model.Inline> = []
+    let i: u64 = 0
+    for it in move list {
+        let mate = pair[i]
+        if it is .Opaque { raw } && mate != i {
+            out.push(if mate > i { .Open { raw: raw.clone(), close: "", splits: false } } else { .Close { raw: raw.clone() } })
+        } else {
+            out.push(move it)
+        }
+        i += 1
+    }
+    out
+}
+
+/// Namespace declarations on the tag of `i`, as raw attributes.
+priv fn ns_decls(t: Tree, i: u64) -> Vec<(str, str)> {
+    [(a.0.clone(), a.1.clone()) for a in t.attributes(i) if a.0.starts_with("xmlns")]
+}
+
+priv fn with_ns(move it: nightlife.model.Inline, decls: Vec<(str, str)>) -> nightlife.model.Inline {
+    match move it {
+        .Text { text, props, attrs, fmt } => .Text { text, props: inject(props, decls), attrs, fmt },
+        .Open { raw, close, splits } => .Open { raw: inject(raw, decls), close, splits },
+        .Opaque { raw } => .Opaque { raw: inject(raw, decls) },
+        .Close { raw } => .Close { raw },
+    }
+}
+
+/// Add `decls` to the first tag of `raw`, except those it already declares.
+priv fn inject(raw: str, decls: Vec<(str, str)>) -> str {
+    let b: [u8] = raw
+    if b.len() < 2 || b[0] != '<' || b[1] == '!' || b[1] == '?' { return raw.clone() }
+    let at: u64 = 1
+    while at < b.len() && !is_space(b[at]) && b[at] != '>' && b[at] != '/' { at += 1 }
+    let stop = std.bytes.find_byte(b, at, b.len(), '>')
+    let extra = std.bytes.Bytes.new()
+    for d in decls {
+        let key = " ${d.0}="
+        if std.bytes.find(b, at, stop, key) < stop { continue }
+        extra.push_str(key)
+        extra.push_byte('"')
+        xml.escape_attr(mut extra, d.1)
+        extra.push_byte('"')
+    }
+    let out = raw[..at].clone()
+    out.push(std.text.from_utf8_lossy(extra))
+    out.push(raw[at..])
+    out
+}

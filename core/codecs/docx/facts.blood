@@ -1,0 +1,57 @@
+/// What the file contains that this core does not model, counted while reading.
+namespace nightlife.docx
+
+@derive(Copy, Eq)
+pub enum Handling { Preserved, NotRendered, Dropped }
+
+pub fn Handling.label(h: Handling) -> str {
+    match h {
+        .Preserved => "preserved-verbatim",
+        .NotRendered => "not-rendered",
+        .Dropped => "dropped-on-edit",
+    }
+}
+
+pub struct Fact {
+    pub construct: str
+    pub handling: Handling
+    pub location: str
+    pub count: u64
+}
+
+pub fn note(mut facts: Vec<Fact>, construct: str, handling: Handling, location: str) {
+    for i in 0..facts.len() {
+        if facts[i].construct == construct && facts[i].handling == handling && facts[i].location == location {
+            facts[i].count += 1
+            return
+        }
+    }
+    facts.push(Fact { construct: construct.clone(), handling, location: location.clone(), count: 1 })
+}
+
+/// Constructs worth naming even when they sit inside something that is already opaque.
+const NESTED: [str; 20] = [
+    "tbl", "drawing", "pict", "object", "hyperlink", "footnoteReference", "endnoteReference", "commentReference",
+    "fldSimple", "fldChar", "ins", "del", "moveFrom", "moveTo", "sdt", "txbxContent", "sym", "altChunk", "control", "ruby",
+]
+
+priv fn is_nested_notable(local: str) -> bool {
+    for x in NESTED { if x == local { return true } }
+    false
+}
+
+/// Count element `i` and the notable constructs nested in it.
+pub fn note_opaque(mut facts: Vec<Fact>, n: Names, t: Tree, i: u64, location: str) {
+    match t.nodes[i].kind {
+        .Comment => note(mut facts, "xml-comment", .Preserved, location),
+        .Pi => note(mut facts, "processing-instruction", .Preserved, location),
+        .StartTag | .EmptyTag => {
+            note(mut facts, n.display(t, i), .Preserved, location)
+            for c in i + 1..t.end(i) {
+                if n.local(t, c) is .Some(l) && is_nested_notable(l) { note(mut facts, "w:$l", .Preserved, location) }
+            }
+        },
+        .Text | .Cdata => if !blank(t.content(i)) { note(mut facts, "stray-text", .Preserved, location) },
+        .EndTag | .Declaration => (),
+    }
+}

@@ -1,0 +1,90 @@
+/// Run properties (`w:rPr`): reading bold/italic/underline, and rewriting just those.
+namespace nightlife.docx
+
+/// Schema order of `w:rPr` children, so that inserted elements land where Word expects them.
+const RPR_ORDER: [str; 41] = [
+    "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow",
+    "emboss", "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern",
+    "position", "sz", "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs",
+    "em", "lang", "eastAsianLayout", "specVanish", "oMath", "ins", "rPrChange",
+]
+
+priv fn rank(local: str) -> u64 {
+    for i in 0..RPR_ORDER.len() { if RPR_ORDER[i] == local { return i } }
+    RPR_ORDER.len() - 1
+}
+
+priv fn is_on(n: Names, t: Tree, i: u64) -> bool {
+    match n.val(t, i) {
+        .Some(v) => !(v == "0" || v == "false" || v == "off" || v == "none"),
+        .None => true,
+    }
+}
+
+/// Bold/italic/underline bits set directly in the `w:rPr` at `i`.
+pub fn read_format(n: Names, t: Tree, i: u64) -> u32 {
+    let fmt: u32 = 0
+    let c = t.first(i)
+    while c < t.end(i) {
+        let bit: u32 = if n.is(t, c, "b") { nightlife.model.BOLD }
+            else if n.is(t, c, "i") { nightlife.model.ITALIC }
+            else if n.is(t, c, "u") { nightlife.model.UNDERLINE }
+            else { 0 }
+        if bit != 0 { fmt = if is_on(n, t, c) { fmt | bit } else { fmt & ~bit } }
+        c = t.next(c)
+    }
+    fmt
+}
+
+priv fn bit_of(local: str) -> u32 {
+    match local {
+        "b" | "bCs" => nightlife.model.BOLD,
+        "i" | "iCs" => nightlife.model.ITALIC,
+        "u" => nightlife.model.UNDERLINE,
+        _ => 0,
+    }
+}
+
+/// `props` (a raw `w:rPr` or empty) with its bold/italic/underline made equal to `fmt`. Everything
+/// else is copied verbatim. Turning a bit off writes an explicit "off", because a style may set it.
+pub fn write_format(n: Names, props: str, fmt: u32) -> str fails { DocxError } {
+    let have: u32 = 0
+    // (rank, raw xml) of each child to keep.
+    let kids: Vec<(u64, str)> = []
+    let attrs = ""
+    if props.len() > 0 {
+        let t = Tree.parse(std.bytes.of_str(props))?
+        let root = t.root()
+        have = read_format(n, t, root)
+        if have == fmt { return props.clone() }
+        attrs = t.attrs_raw(root)
+        let c = t.first(root)
+        while c < t.end(root) {
+            let local = n.local(t, c) ?? ""
+            if (bit_of(local) & (have ^ fmt)) == 0 {
+                let r = if t.is_element(c) { rank(local) } else if kids.len() > 0 { kids[kids.len() - 1].0 } else { 0 }
+                kids.push((r, t.raw(c)))
+            }
+            c = t.next(c)
+        }
+    }
+    if have == fmt { return props.clone() }
+    for local in ["b", "bCs", "i", "iCs", "u"] {
+        let bit = bit_of(local)
+        if ((have ^ fmt) & bit) == 0 { continue }
+        let on = (fmt & bit) != 0
+        let v = if local == "u" { n.val_attr(if on { "single" } else { "none" }) } else if on { "" } else { n.val_attr("0") }
+        let at: u64 = 0
+        while at < kids.len() && kids[at].0 <= rank(local) { at += 1 }
+        let fresh: Vec<(u64, str)> = []
+        for i in 0..=kids.len() {
+            if i == at { fresh.push((rank(local), "<${n.w}$local$v/>")) }
+            if i < kids.len() { fresh.push((kids[i].0, kids[i].1.clone())) }
+        }
+        kids = move fresh
+    }
+    let out = "<${n.w}rPr$attrs>"
+    for k in kids { out.push(k.1) }
+    out.push("</${n.w}rPr>")
+    out
+}

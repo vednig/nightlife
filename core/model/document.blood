@@ -274,3 +274,9 @@ pub fn Document.set_format(mut d: Document, para: u64, off: u64, len: u64, mask:
     let at = d.para_at[para]
     if move next is .Some(p) { d.replace(at, 1, [.Para { p: move p }])? }
 }
+
+/// Is the content exactly what the document was created with?
+pub fn Document.is_pristine(d: Document) -> bool {
+    if d.open is .Some(step) && step.deltas.len() > 0 { return false }
+    d.state == 0
+}

@@ -1,0 +1,174 @@
+/// A flat element tree over one XML part: tokens in document order, each start tag knowing the
+/// index of its end tag. Walking it needs no recursion and every node keeps its exact source range.
+namespace nightlife.docx
+
+pub enum DocxError {
+    /// Corrupt or not a DOCX.
+    Bad { why: str }
+    /// Recognised, but deliberately not handled.
+    Refused { why: str }
+}
+
+@derive(Copy)
+pub struct Node {
+    pub kind: xml.TokenKind
+    pub start: u32
+    pub end: u32
+    pub name_start: u32
+    pub name_end: u32
+    pub body_start: u32
+    pub body_end: u32
+    /// Index of the matching end tag for `StartTag`, of the node itself for everything else.
+    pub close: u32
+}
+
+pub struct Tree {
+    pub src: Vec<u8>
+    pub nodes: Vec<Node>
+}
+
+const MAX_XML_BYTES: u64 = 1_073_741_824
+
+pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
+    if src.len() > MAX_XML_BYTES { fail .Refused { why: "XML part is too large" } }
+    if src.len() >= 2 && ((src[0] == 0xFF && src[1] == 0xFE) || (src[0] == 0xFE && src[1] == 0xFF)) {
+        fail .Refused { why: "UTF-16 XML parts are not supported" }
+    }
+    let opts = xml.Options { max_token_bytes: src.len() + 1, max_buffer_bytes: src.len() + 1, ..xml.Options.standard() }
+    let scan = xml.Scanner.with_options(opts)
+    scan.push(src)
+    scan.finish()
+    let nodes: Vec<Node> = Vec.with_capacity(src.len() / 24 + 8)
+    let open: Vec<u64> = []
+    let roots: u64 = 0
+    loop {
+        let step = try { scan.next()? } catch {
+            e => fail .Bad { why: "malformed XML: $e" },
+        }
+        let .Token { token: t } = step else { break }
+        let at = nodes.len()
+        let node = Node {
+            kind: t.kind, start: t.start.to_u32(), end: t.end.to_u32(),
+            name_start: t.name_start.to_u32(), name_end: t.name_end.to_u32(),
+            body_start: t.body_start.to_u32(), body_end: t.body_end.to_u32(), close: at.to_u32(),
+        }
+        match t.kind {
+            .StartTag => {
+                if open.len() == 0 { roots += 1 }
+                open.push(at)
+            },
+            .EmptyTag => if open.len() == 0 { roots += 1 },
+            .EndTag => {
+                let .Some(o) = open.try_pop() else { fail .Bad { why: "unbalanced XML end tag" } }
+                if !std.bytes.eq(t.qualified(src), src.view_of()[nodes[o].name_start.to_u64()..nodes[o].name_end.to_u64()]) {
+                    fail .Bad { why: "mismatched XML end tag" }
+                }
+                nodes[o].close = at.to_u32()
+            },
+            .Text | .Cdata => if open.len() == 0 && !blank_or_bom(t.content(src), at == 0) {
+                fail .Bad { why: "text outside the XML root element" }
+            },
+            // OPC forbids DTDs, and refusing them rules out entity-expansion attacks.
+            .Declaration => fail .Bad { why: "DTD in an XML part" },
+            .Pi => if at <= 1 && std.bytes.eq(t.qualified(src), "xml") { check_encoding(t.content(src))? },
+            .Comment => (),
+        }
+        nodes.push(node)
+    }
+    if open.len() > 0 { fail .Bad { why: "unclosed XML element" } }
+    if roots != 1 { fail .Bad { why: "XML part needs exactly one root element" } }
+    Tree { src: move src, nodes: move nodes }
+}
+
+priv fn check_encoding(decl: [u8]) fails { DocxError } {
+    let at = std.bytes.find(decl, 0, decl.len(), "encoding")
+    if at == decl.len() { return }
+    let from = at + 8
+    while from < decl.len() && decl[from] != '"' && decl[from] != '\'' { from += 1 }
+    let to = from + 1
+    while to < decl.len() && decl[to] != '"' && decl[to] != '\'' { to += 1 }
+    if to >= decl.len() { return }
+    if !std.bytes.eq_ignore_ascii_case(decl, from + 1, to, "utf-8") && !std.bytes.eq_ignore_ascii_case(decl, from + 1, to, "us-ascii") {
+        fail .Refused { why: "only UTF-8 XML parts are supported" }
+    }
+}
+
+priv fn is_space(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+
+priv fn blank(d: [u8]) -> bool {
+    for b in d { if !is_space(b) { return false } }
+    true
+}
+
+priv fn blank_or_bom(d: [u8], first: bool) -> bool {
+    if first && d.len() >= 3 && d[0] == 0xEF && d[1] == 0xBB && d[2] == 0xBF { return blank(d[3..]) }
+    blank(d)
+}
+
+pub fn Tree.root(t: Tree) -> u64 {
+    for i in 0..t.nodes.len() {
+        if t.is_element(i) { return i }
+    }
+    0
+}
+
+pub fn Tree.is_element(t: Tree, i: u64) -> bool { t.nodes[i].kind is .StartTag | .EmptyTag }
+pub fn Tree.name(t: Tree, i: u64) -> [u8] { t.src.view_of()[t.nodes[i].name_start.to_u64()..t.nodes[i].name_end.to_u64()] }
+pub fn Tree.content(t: Tree, i: u64) -> [u8] { t.src.view_of()[t.nodes[i].body_start.to_u64()..t.nodes[i].body_end.to_u64()] }
+
+/// Source range of node `i` including its children and end tag.
+pub fn Tree.span(t: Tree, i: u64) -> nightlife.model.Span {
+    .{ start: t.nodes[i].start.to_u64(), end: t.nodes[t.nodes[i].close.to_u64()].end.to_u64() }
+}
+
+pub fn Tree.slice(t: Tree, from: u64, to: u64) -> str { std.text.from_utf8_lossy(t.src.view_of()[from..to]) }
+
+pub fn Tree.raw(t: Tree, i: u64) -> str {
+    let s = t.span(i)
+    t.slice(s.start, s.end)
+}
+
+/// First child of element `i`; the end of the child list is `close`.
+pub fn Tree.first(_t: Tree, i: u64) -> u64 { i + 1 }
+pub fn Tree.end(t: Tree, i: u64) -> u64 { if t.nodes[i].kind is .EmptyTag { i + 1 } else { t.nodes[i].close.to_u64() } }
+pub fn Tree.next(t: Tree, i: u64) -> u64 { t.nodes[i].close.to_u64() + 1 }
+
+/// Raw attribute text of a tag with its leading space, or empty.
+pub fn Tree.attrs_raw(t: Tree, i: u64) -> str {
+    let n = t.nodes[i]
+    let to = n.end.to_u64() - (if n.kind is .EmptyTag { 2 } else { 1 })
+    let from = n.name_end.to_u64()
+    while to > from && is_space(t.src[to - 1]) { to -= 1 }
+    t.slice(from, to)
+}
+
+/// Decoded value of the attribute with this exact qualified name.
+pub fn Tree.attr(t: Tree, i: u64, qualified: str) -> Option<str> {
+    for a in t.attributes(i) {
+        if a.0 == qualified { return .Some(a.1.clone()) }
+    }
+    .None
+}
+
+/// Attributes as (qualified name, decoded value).
+pub fn Tree.attributes(t: Tree, i: u64) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let raw = t.attrs_raw(i)
+    let b: [u8] = raw
+    let at: u64 = 0
+    while at < b.len() {
+        while at < b.len() && is_space(b[at]) { at += 1 }
+        let from = at
+        while at < b.len() && b[at] != '=' && !is_space(b[at]) { at += 1 }
+        let name = std.text.from_utf8_lossy(b[from..at])
+        while at < b.len() && b[at] != '"' && b[at] != '\'' { at += 1 }
+        if at >= b.len() { break }
+        let q = b[at]
+        let v = at + 1
+        at = v
+        while at < b.len() && b[at] != q { at += 1 }
+        out.push((move name, xml.decode(b[v..std.num.min(at, b.len())])))
+        at += 1
+    }
+    out
+}

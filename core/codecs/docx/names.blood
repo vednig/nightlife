@@ -1,0 +1,62 @@
+/// How this document spells WordprocessingML names. Files may bind the namespace to any prefix.
+namespace nightlife.docx
+
+const NS_TRANSITIONAL: str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+const NS_STRICT: str = "http://purl.oclc.org/ooxml/wordprocessingml/main"
+
+pub struct Names {
+    /// Element prefix with its colon ("w:"), or empty when it is the default namespace.
+    pub w: str
+    /// Attribute prefix with its colon; empty when no prefix is bound to the namespace.
+    pub attr: str
+    pub uri: str
+}
+
+pub fn Names.standard() -> Names { Names { w: "w:", attr: "w:", uri: NS_TRANSITIONAL } }
+
+/// Read the bindings off the root element.
+pub fn Names.of_root(t: Tree, root: u64) -> Option<Names> {
+    let q = std.text.from_utf8_lossy(t.name(root))
+    let w = try { q[..q.find(":")? + 1].clone() } catch { NotFound { .. } => "" }
+    let attrs = t.attributes(root)
+    let decl = if w == "" { "xmlns" } else { "xmlns:${w[..w.len() - 1]}" }
+    let uri = ""
+    for a in attrs { if a.0 == decl { uri = a.1.clone() } }
+    if uri != NS_TRANSITIONAL && uri != NS_STRICT { return .None }
+    let attr = w.clone()
+    if w == "" {
+        for a in attrs {
+            if a.1 == uri && a.0.starts_with("xmlns:") { attr = "${a.0[6..]}:" }
+        }
+    }
+    .Some(Names { w, attr, uri })
+}
+
+/// Is node `i` the WordprocessingML element `local`?
+pub fn Names.is(n: Names, t: Tree, i: u64, local: str) -> bool {
+    if !t.is_element(i) { return false }
+    let q = t.name(i)
+    q.len() == n.w.len() + local.len() && std.bytes.starts_with(q, n.w) && std.bytes.ends_with(q, local)
+}
+
+/// Local name when node `i` is in the WordprocessingML namespace.
+pub fn Names.local(n: Names, t: Tree, i: u64) -> Option<str> {
+    let q = t.name(i)
+    if !t.is_element(i) || !std.bytes.starts_with(q, n.w) { return .None }
+    let rest = q[n.w.len()..]
+    if std.bytes.find_byte(rest, 0, rest.len(), ':') < rest.len() { return .None }
+    .Some(std.text.from_utf8_lossy(rest))
+}
+
+/// Name for the fidelity report: always `w:` for WordprocessingML, whatever the file's prefix.
+pub fn Names.display(n: Names, t: Tree, i: u64) -> str {
+    if n.local(t, i) is .Some(l) { return "w:$l" }
+    std.text.from_utf8_lossy(t.name(i))
+}
+
+pub fn Names.val(n: Names, t: Tree, i: u64) -> Option<str> { t.attr(i, "${n.attr}val") }
+
+/// ` w:val="v"`, declaring a prefix on the spot when the file has none for attributes.
+pub fn Names.val_attr(n: Names, v: str) -> str {
+    if n.attr == "" { " xmlns:nlw=\"${n.uri}\" nlw:val=\"$v\"" } else { " ${n.attr}val=\"$v\"" }
+}

@@ -1,0 +1,73 @@
+/// Model → `word/document.xml`. Unedited blocks are copied from the source byte for byte.
+namespace nightlife.docx
+
+pub fn write_body(src: [u8], n: Names, head: str, tail: str, blocks: [nightlife.model.Block]) -> Vec<u8> fails { DocxError } {
+    let out = std.bytes.Bytes.with_capacity(src.len() + 1024)
+    out.push_str(head)
+    for b in blocks {
+        match b {
+            .Opaque { span } => out.push_bytes(src[span.start..span.end]),
+            .Para { p } => if p.origin is .Some(span) {
+                out.push_bytes(src[span.start..span.end])
+            } else {
+                write_paragraph(mut out, n, p)?
+            },
+        }
+    }
+    out.push_str(tail)
+    out.into_vec()
+}
+
+priv fn write_paragraph(mut out: std.bytes.Bytes, n: Names, p: nightlife.model.Paragraph) fails { DocxError } {
+    out.push_str("<${n.w}p${p.attrs}>")
+    out.push_str(with_section(n, p.props, p.section)?)
+    for it in p.inlines {
+        match it {
+            .Text { text, props, attrs, fmt } => if text.len() > 0 {
+                out.push_str("<${n.w}r$attrs>")
+                out.push_str(write_format(n, props, fmt)?)
+                write_text(mut out, n, text)
+                out.push_str("</${n.w}r>")
+            },
+            .Open { raw, .. } => out.push_str(raw),
+            .Close { raw } => out.push_str(raw),
+            .Opaque { raw } => out.push_str(raw),
+        }
+    }
+    out.push_str("</${n.w}p>")
+}
+
+/// `w:pPr` with the section break put back in its schema position (last, before `w:pPrChange`).
+priv fn with_section(n: Names, props: str, section: str) -> str fails { DocxError } {
+    if section == "" { return props.clone() }
+    if props == "" { return "<${n.w}pPr>$section</${n.w}pPr>" }
+    let t = Tree.parse(std.bytes.of_str(props))?
+    let root = t.root()
+    let at = t.nodes[t.end(root)].start.to_u64()
+    let c = t.first(root)
+    while c < t.end(root) {
+        if n.is(t, c, "pPrChange") { at = t.nodes[c].start.to_u64() }
+        c = t.next(c)
+    }
+    let out = props[..at].clone()
+    out.push(section)
+    out.push(props[at..])
+    out
+}
+
+priv fn write_text(mut out: std.bytes.Bytes, n: Names, text: str) {
+    let from: u64 = 0
+    for i in 0..=text.len() {
+        let b: u8 = if i < text.len() { text.byte(i) } else { nightlife.model.LINE_BREAK }
+        if b != '\t' && b != nightlife.model.LINE_BREAK { continue }
+        if i > from {
+            let piece = text[from..i]
+            let edge = is_space(text.byte(from)) || is_space(text.byte(i - 1))
+            out.push_str(if edge { "<${n.w}t xml:space=\"preserve\">" } else { "<${n.w}t>" })
+            xml.escape_text(mut out, piece)
+            out.push_str("</${n.w}t>")
+        }
+        if i < text.len() { out.push_str(if b == '\t' { "<${n.w}tab/>" } else { "<${n.w}br/>" }) }
+        from = i + 1
+    }
+}

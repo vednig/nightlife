@@ -1,0 +1,252 @@
+/// A DOCX package held in memory: every part as read, plus the editable document.
+namespace nightlife.docx
+
+pub struct Docx {
+    pub doc: nightlife.model.Document
+    priv archive: zip.Archive
+    /// Archive comment, which the zip writer does not carry.
+    priv comment: Vec<u8>
+    /// Path of the main part and its original entry, restored when nothing was edited.
+    priv main: str
+    priv original: zip.Entry
+    /// Source of the main part; unedited blocks are ranges of it.
+    priv src: Vec<u8>
+    priv names: Names
+    priv head: str
+    priv tail: str
+    priv facts: Vec<Fact>
+    priv signed: bool
+}
+
+const LIMITS: zip.Options = zip.Options { max_inflated_bytes: 1_073_741_824 }
+
+pub fn Docx.new_blank() -> Docx fails { DocxError } {
+    let bytes = new_package() catch { e => fail .Bad { why: "template: $e" } }
+    Docx.open(bytes)?
+}
+
+/// Name the formats people try to open by mistake, so the message is useful.
+priv fn sniff(d: [u8]) fails { DocxError } {
+    if std.bytes.starts_with(d, b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1") {
+        // "EncryptedPackage" in UTF-16LE is the stream name of a password-protected OOXML file.
+        let sealed: [u8] = b"E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00"
+        if std.bytes.find(d, 0, d.len(), sealed) < d.len() {
+            fail .Refused { why: "the file is password-protected (encrypted)" }
+        }
+        fail .Refused { why: "legacy binary documents (.doc) are not supported" }
+    }
+    if std.bytes.starts_with(d, "{\\rtf") { fail .Refused { why: "RTF documents are not supported" } }
+}
+
+priv fn zip_fault(e: zip.Error) -> DocxError {
+    match e {
+        .Unsupported { feature } => .Refused { why: "unsupported ZIP feature: $feature" },
+        .TooManyEntries { .. } | .ArchiveTooLarge { .. } | .EntryTooLarge { .. } | .AggregateTooLarge { .. } | .InflatedTooLarge { .. } =>
+            .Refused { why: "the package exceeds a safety limit: $e" },
+        .Truncated | .Malformed | .InvalidName { .. } | .DuplicateEntry | .Overlap | .SizeMismatch | .CrcMismatch | .Missing =>
+            .Bad { why: "damaged ZIP package: $e" },
+    }
+}
+
+priv fn part(a: zip.Archive, path: str) -> Vec<u8> fails { DocxError } {
+    a.bytes(path, LIMITS) catch { e => fail zip_fault(e) }
+}
+
+/// OPC part names compare without ASCII case.
+priv fn find_part(a: zip.Archive, path: str) -> Option<u64> {
+    if a.find(path) is .Some(i) { return .Some(i) }
+    let all = a.entries()
+    for i in 0..all.len() {
+        if std.text.eq_ignore_ascii_case(all[i].path, path) { return .Some(i) }
+    }
+    .None
+}
+
+/// Target of the package's officeDocument relationship.
+priv fn main_part(a: zip.Archive) -> u64 fails { DocxError } {
+    let t = Tree.parse(part(a, "_rels/.rels")?)?
+    for i in 0..t.nodes.len() {
+        if !t.is_element(i) || !((t.attr(i, "Type") ?? "").ends_with("/officeDocument")) { continue }
+        let target = t.attr(i, "Target") ?? ""
+        let path = if target.starts_with("/") { target[1..].clone() } else if target.starts_with("./") { target[2..].clone() } else { move target }
+        if find_part(a, path) is .Some(at) { return at }
+        fail .Bad { why: "the main document part is missing" }
+    }
+    fail .Bad { why: "the package names no main document part" }
+}
+
+/// Content type of a part, from its Override or else its extension's Default.
+priv fn content_type(types: Tree, path: str) -> str {
+    let fallback = ""
+    for i in 0..types.nodes.len() {
+        if !types.is_element(i) { continue }
+        let ty = types.attr(i, "ContentType") ?? ""
+        if types.attr(i, "PartName") is .Some(name) && std.text.eq_ignore_ascii_case(name, "/$path") { return ty }
+        if types.attr(i, "Extension") is .Some(ext) && ends_with_fold(path, ".$ext") { fallback = move ty }
+    }
+    fallback
+}
+
+priv fn ends_with_fold(s: str, tail: str) -> bool {
+    let b: [u8] = s
+    b.len() >= tail.len() && std.bytes.eq_ignore_ascii_case(b, b.len() - tail.len(), b.len(), tail)
+}
+
+pub fn Docx.open(bytes: [u8]) -> Docx fails { DocxError } {
+    sniff(bytes)?
+    let archive = zip.Archive.from_bytes_with(bytes, LIMITS) catch { e => fail zip_fault(e) }
+    if archive.find("[Content_Types].xml").is_none() { fail .Bad { why: "not an Office Open XML package" } }
+    let types = Tree.parse(part(archive, "[Content_Types].xml")?)?
+    let main_at = main_part(archive)?
+    let main = archive.entries()[main_at].path.clone()
+    let ty = content_type(types, main)
+    if ty.contains("spreadsheetml") || ty.contains("presentationml") || ty.contains("ms-excel") || ty.contains("ms-powerpoint") {
+        fail .Refused { why: "the package is a spreadsheet or presentation, not a document" }
+    }
+    let t = Tree.parse(part(archive, main)?)?
+    let facts: Vec<Fact> = []
+    let body = read_body(t, main, mut facts)?
+    let signed = note_parts(archive, types, main, mut facts)?
+    let e = archive.entries()[main_at]
+    let original = zip.Entry {
+        path: e.path.clone(), method: e.method, crc32: e.crc32, uncompressed_size: e.uncompressed_size,
+        raw_compressed: e.raw_compressed.clone(), version_made_by: e.version_made_by, external_attrs: e.external_attrs,
+    }
+    let Body { blocks, names, head, tail } = move body
+    let Tree { src, .. } = move t
+    Docx {
+        doc: nightlife.model.Document.new(move blocks), archive: move archive, comment: archive_comment(bytes),
+        main: move main, original: move original, src: move src, names: move names, head: move head, tail: move tail,
+        facts: move facts, signed,
+    }
+}
+
+const EOCD_LEN: u64 = 22
+
+/// The comment of the end-of-central-directory record that ends the file.
+priv fn archive_comment(d: [u8]) -> Vec<u8> {
+    if d.len() < EOCD_LEN { return [] }
+    let at = d.len() - EOCD_LEN
+    loop {
+        if d[at] == 'P' && d[at + 1] == 'K' && d[at + 2] == 5 && d[at + 3] == 6 {
+            let n = d[at + 20].to_u64() + d[at + 21].to_u64() * 256
+            if at + EOCD_LEN + n == d.len() { return d[at + EOCD_LEN..].to_vec() }
+        }
+        if at == 0 || d.len() - at > 65_600 { return [] }
+        at -= 1
+    }
+}
+
+/// Report the parts whose content the user cannot see here. Returns whether the package is signed.
+priv fn note_parts(a: zip.Archive, types: Tree, main: str, mut facts: Vec<Fact>) -> bool fails { DocxError } {
+    let signed = false
+    for e in a.entries() {
+        let p = e.path
+        if p == main || p.ends_with("/") { continue }
+        let ty = content_type(types, p)
+        if ends_with_fold(p, "vbaProject.bin") || ty.contains("vbaProject") {
+            // Macros: carried as bytes, never interpreted.
+            note(mut facts, "vbaProject.bin", .Preserved, p)
+            continue
+        }
+        if p.starts_with("_xmlsignatures/") { signed = true; continue }
+        let kind = match ty {
+            "" => "",
+            _ if ty.ends_with(".styles+xml") => if part(a, p)? == std.bytes.of_str(default_styles()) { "" } else { "styles" },
+            _ if ty.ends_with(".header+xml") => "header",
+            _ if ty.ends_with(".footer+xml") => "footer",
+            _ if ty.ends_with(".footnotes+xml") => "footnotes",
+            _ if ty.ends_with(".endnotes+xml") => "endnotes",
+            _ if ty.ends_with(".comments+xml") => "comments",
+            _ if ty.ends_with(".numbering+xml") => "numbering",
+            _ if ty.contains("glossary") => "glossary",
+            _ if ty.ends_with(".chart+xml") => "chart",
+            _ if ty.contains("activeX") => "activeX",
+            _ if ty.contains("oleObject") || p.contains("/embeddings/") => "embedded-object",
+            _ => "",
+        }
+        if kind != "" { note(mut facts, kind, .NotRendered, p) }
+        if ty.ends_with(".settings+xml") {
+            let t = Tree.parse(part(a, p)?)?
+            for i in 0..t.nodes.len() {
+                // Edits made here are not tracked and protection is not enforced: say so.
+                if t.is_element(i) && (ends_with_fold(std.text.from_utf8_lossy(t.name(i)), "trackRevisions")
+                    || ends_with_fold(std.text.from_utf8_lossy(t.name(i)), "documentProtection")) {
+                    let q = std.text.from_utf8_lossy(t.name(i))
+                    note(mut facts, q, .NotRendered, p)
+                }
+            }
+        }
+    }
+    signed
+}
+
+/// Serialise. The same document always gives the same bytes; unedited parts keep their exact
+/// compressed payload, and an unedited main part does too.
+pub fn Docx.save(mut d: Docx) -> Vec<u8> fails { DocxError } {
+    let next = write_body(d.src, d.names, d.head, d.tail, d.doc.blocks())?
+    if next == d.src {
+        let e = zip.Entry {
+            path: d.original.path.clone(), method: d.original.method, crc32: d.original.crc32,
+            uncompressed_size: d.original.uncompressed_size, raw_compressed: d.original.raw_compressed.clone(),
+            version_made_by: d.original.version_made_by, external_attrs: d.original.external_attrs,
+        }
+        d.archive.put_entry(move e) catch { err => fail zip_fault(err) }
+    } else {
+        // Never hand out a main part that would not open again.
+        let check = Tree.parse(next.clone())?
+        let _ = check
+        d.archive.put(d.main, next, .Deflated) catch { err => fail zip_fault(err) }
+    }
+    let out = d.archive.to_bytes()
+    if d.comment.len() > 0 {
+        let n = out.len()
+        out.put_u16_le(n - 2, d.comment.len().to_u16())
+        out.push_bytes(d.comment)
+    }
+    out
+}
+
+pub fn Docx.main_xml(d: Docx) -> Vec<u8> fails { DocxError } {
+    write_body(d.src, d.names, d.head, d.tail, d.doc.blocks())?
+}
+
+/// Fidelity report, `docs/BRIDGE.md` schema.
+pub fn Docx.report(d: Docx) -> str {
+    let dropped: u64 = 0
+    for b in d.doc.blocks() {
+        if b is .Para { p } { dropped += p.lost_sections }
+    }
+    let broken_seal = d.signed && !d.doc.is_pristine()
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"format\":\"docx\",\"level\":\"F1\",\"preserved_parts\":[")
+    let first = true
+    for e in d.archive.entries() {
+        if e.path == d.main || e.path.ends_with("/") { continue }
+        if !first { out.push_byte(',') }
+        first = false
+        std.json.push_str(mut out, e.path)
+    }
+    out.push_str("],\"unsupported\":[")
+    first = true
+    for f in d.facts { push_fact(mut out, mut first, f.construct, f.count, f.handling, f.location) }
+    if dropped > 0 { push_fact(mut out, mut first, "w:sectPr", dropped, .Dropped, d.main) }
+    if d.signed { push_fact(mut out, mut first, "digital-signature", 1, if broken_seal { .Dropped } else { .Preserved }, "_xmlsignatures") }
+    out.push_str("],\"content_loss\":")
+    out.push_str(if dropped > 0 || broken_seal { "true}" } else { "false}" })
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn push_fact(mut out: std.bytes.Bytes, mut first: bool, construct: str, count: u64, handling: Handling, location: str) {
+    if !first { out.push_byte(',') }
+    first = false
+    out.push_str("{\"construct\":")
+    std.json.push_str(mut out, construct)
+    out.push_str(",\"count\":")
+    out.push_u64(count)
+    out.push_str(",\"handling\":\"")
+    out.push_str(handling.label())
+    out.push_str("\",\"location\":")
+    std.json.push_str(mut out, location)
+    out.push_byte('}')
+}

@@ -1,0 +1,27 @@
+/// The package behind a new document: the smallest valid DOCX, with Normal = Carlito 11 pt.
+namespace nightlife.docx
+
+const XML_DECL: str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+
+const T_CONTENT_TYPES: str = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>"#
+const T_RELS: str = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#
+const T_DOC_RELS: str = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#
+const T_STYLES: str = r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Carlito" w:hAnsi="Carlito" w:eastAsia="Carlito" w:cs="Carlito"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:rPr><w:rFonts w:ascii="Carlito" w:hAnsi="Carlito" w:eastAsia="Carlito" w:cs="Carlito"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:style></w:styles>"#
+
+/// US Letter with one-inch margins: exactly what the G1 layout draws, so it is not reported.
+pub fn default_section() -> str {
+    r#"<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>"#
+}
+
+pub fn default_styles() -> str { "$XML_DECL$T_STYLES" }
+
+pub fn new_package() -> Vec<u8> fails { zip.Error } {
+    let doc = "$XML_DECL<w:document xmlns:w=\"$NS_TRANSITIONAL\"><w:body><w:p/>${default_section()}</w:body></w:document>"
+    let a = zip.Archive.new()
+    a.put("[Content_Types].xml", "$XML_DECL$T_CONTENT_TYPES", .Deflated)?
+    a.put("_rels/.rels", "$XML_DECL$T_RELS", .Deflated)?
+    a.put("word/document.xml", doc, .Deflated)?
+    a.put("word/_rels/document.xml.rels", "$XML_DECL$T_DOC_RELS", .Deflated)?
+    a.put("word/styles.xml", default_styles(), .Deflated)?
+    a.to_bytes()
+}
