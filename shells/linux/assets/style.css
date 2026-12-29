@@ -11,6 +11,11 @@
   background-color: @window_bg_color;
 }
 
+.nl-group-caption {
+  color: @window_fg_color;
+  font-size: 0.85em;
+}
+
 .nl-status-bar {
   padding: 4px 12px;
   background-color: @window_bg_color;
@@ -44,4 +49,8 @@ nightword-canvas:focus-visible {
 
 .nl-probe-border {
   color: @borders;
+}
+
+.nl-probe-block-bg {
+  color: @card_bg_color;
 }

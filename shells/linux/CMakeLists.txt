@@ -5,8 +5,12 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+include(GNUInstallDirs)
+
 option(NIGHTLIFE_USE_FAKE "Build against testsupport/nl_FAKE_core.c (forbidden in Release)" OFF)
+option(NIGHTLIFE_ENABLE_TEST_HOOKS "Enable --test-* CLI hooks (automatically disabled in Release)" ON)
 set(NIGHTLIFE_BRIDGE_OUT "" CACHE PATH "Path to bridge/out containing real Blood staticlib")
+set(NIGHTLIFE_BRIDGE_INCLUDE "" CACHE PATH "Path to directory containing nightlife.h")
 set(NIGHTLIFE_CORE_LIB "" CACHE FILEPATH "Explicit path to real Blood core static library")
 
 find_package(PkgConfig REQUIRED)
@@ -16,21 +20,19 @@ pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(PANGOCAIRO REQUIRED IMPORTED_TARGET pangocairo)
 find_package(ZLIB REQUIRED)
 
+find_program(GLIB_COMPILE_RESOURCES NAMES glib-compile-resources REQUIRED)
+
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-if(NOT NIGHTLIFE_BRIDGE_OUT)
-  if(EXISTS "${REPO_ROOT}/bridge/out")
-    set(NIGHTLIFE_BRIDGE_OUT "${REPO_ROOT}/bridge/out")
-  elseif(EXISTS "/Users/ved/nightlife/bridge/out")
-    set(NIGHTLIFE_BRIDGE_OUT "/Users/ved/nightlife/bridge/out")
-  endif()
+if(NOT NIGHTLIFE_BRIDGE_OUT AND EXISTS "${REPO_ROOT}/bridge/out")
+  set(NIGHTLIFE_BRIDGE_OUT "${REPO_ROOT}/bridge/out")
 endif()
 
-# Locate authoritative bridge/include/nightlife.h if present
+# Locate authoritative bridge/include/nightlife.h (only in-repo or explicit -DNIGHTLIFE_BRIDGE_INCLUDE)
 set(BRIDGE_INCLUDE_DIR "")
-if(EXISTS "${REPO_ROOT}/bridge/include/nightlife.h")
+if(NIGHTLIFE_BRIDGE_INCLUDE AND EXISTS "${NIGHTLIFE_BRIDGE_INCLUDE}/nightlife.h")
+  set(BRIDGE_INCLUDE_DIR "${NIGHTLIFE_BRIDGE_INCLUDE}")
+elseif(EXISTS "${REPO_ROOT}/bridge/include/nightlife.h")
   set(BRIDGE_INCLUDE_DIR "${REPO_ROOT}/bridge/include")
-elseif(EXISTS "/Users/ved/nightlife/bridge/include/nightlife.h")
-  set(BRIDGE_INCLUDE_DIR "/Users/ved/nightlife/bridge/include")
 endif()
 
 # Locate real Blood static library if not explicitly provided
@@ -39,15 +41,11 @@ if(NOT NIGHTLIFE_CORE_LIB AND NIGHTLIFE_BRIDGE_OUT)
     set(_candidates
       "${NIGHTLIFE_BRIDGE_OUT}/macos-arm64/libnightlife_core.a"
       "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_core.a"
-      "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_macos_arm64.a"
-      "${NIGHTLIFE_BRIDGE_OUT}/libnightlife.a"
     )
   else()
     set(_candidates
       "${NIGHTLIFE_BRIDGE_OUT}/linux-x64/libnightlife_core.a"
       "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_core.a"
-      "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_linux_x64.a"
-      "${NIGHTLIFE_BRIDGE_OUT}/libnightlife.a"
     )
   endif()
   foreach(_c IN LISTS _candidates)
@@ -59,30 +57,57 @@ if(NOT NIGHTLIFE_CORE_LIB AND NIGHTLIFE_BRIDGE_OUT)
 endif()
 
 # Enforce SHELL_BRIEF rule: fake core MUST be excluded from Release builds
-if(CMAKE_BUILD_TYPE STREQUAL "Release" AND NIGHTLIFE_USE_FAKE)
-  message(FATAL_ERROR "NIGHTLIFE_USE_FAKE=ON is forbidden in Release builds (test-only double).")
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  if(NIGHTLIFE_USE_FAKE)
+    message(FATAL_ERROR "NIGHTLIFE_USE_FAKE=ON is forbidden in Release builds (test-only double).")
+  endif()
+  set(NIGHTLIFE_ENABLE_TEST_HOOKS OFF)
 endif()
 
 if(NIGHTLIFE_CORE_LIB AND NOT NIGHTLIFE_USE_FAKE)
+  if(NOT BRIDGE_INCLUDE_DIR)
+    message(FATAL_ERROR
+      "Found staticlib ${NIGHTLIFE_CORE_LIB} but bridge/include/nightlife.h is missing. "
+      "Pass -DNIGHTLIFE_BRIDGE_INCLUDE=/path/to/include.")
+  endif()
   message(STATUS "Linking real Nightlife Blood core staticlib: ${NIGHTLIFE_CORE_LIB}")
   set(NL_USING_FAKE FALSE)
 elseif(NIGHTLIFE_USE_FAKE)
-  if(CMAKE_BUILD_TYPE STREQUAL "Release")
-    message(FATAL_ERROR "Cannot use fake core in Release builds.")
-  endif()
   message(STATUS "Building with TEST-ONLY fake core: testsupport/nl_FAKE_core.c")
   set(NL_USING_FAKE TRUE)
 else()
   message(FATAL_ERROR
     "Real core staticlib not found in bridge/out (${NIGHTLIFE_BRIDGE_OUT}). "
-    "Pass -DNIGHTLIFE_CORE_LIB=/path/to/libnightlife.a or -DNIGHTLIFE_USE_FAKE=ON for non-Release dev/testing.")
+    "Pass -DNIGHTLIFE_BRIDGE_OUT=/path/to/bridge/out or -DNIGHTLIFE_CORE_LIB=/path/to/libnightlife_core.a, "
+    "or -DNIGHTLIFE_USE_FAKE=ON for non-Release dev/testing.")
 endif()
+
+# Compile GResource bundle (CSS + icons)
+set(GRESOURCE_XML "${CMAKE_CURRENT_SOURCE_DIR}/assets/nightword.gresource.xml")
+set(GRESOURCE_C "${CMAKE_CURRENT_BINARY_DIR}/nightword_resources.c")
+add_custom_command(
+  OUTPUT "${GRESOURCE_C}"
+  COMMAND "${GLIB_COMPILE_RESOURCES}"
+    --sourcedir "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+    --c-name nightword
+    --manual-register
+    --target "${GRESOURCE_C}"
+    --generate-source
+    "${GRESOURCE_XML}"
+  DEPENDS
+    "${GRESOURCE_XML}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/style.css"
+  VERBATIM
+)
+set_source_files_properties("${GRESOURCE_C}" PROPERTIES COMPILE_OPTIONS "-Wno-overlength-strings")
 
 add_library(nightword_shell_lib STATIC
   src/nl_json.c
   src/nl_bridge.c
+  src/nl_file_io.c
   src/nl_canvas.c
   src/nl_window.c
+  "${GRESOURCE_C}"
 )
 
 if(BRIDGE_INCLUDE_DIR)
@@ -92,6 +117,13 @@ else()
 endif()
 
 target_include_directories(nightword_shell_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_definitions(nightword_shell_lib PUBLIC
+  NIGHTWORD_INSTALL_FONT_DIR="${CMAKE_INSTALL_FULL_DATADIR}/nightword/fonts"
+)
+if(NIGHTLIFE_ENABLE_TEST_HOOKS)
+  target_compile_definitions(nightword_shell_lib PUBLIC NIGHTLIFE_ENABLE_TEST_HOOKS=1)
+endif()
+
 target_compile_options(nightword_shell_lib PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(nightword_shell_lib PUBLIC
   PkgConfig::GTK4
@@ -118,11 +150,16 @@ add_executable(nightword src/main.c)
 target_compile_options(nightword PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(nightword PRIVATE nightword_shell_lib ${NL_CORE_TARGET})
 
-# Copy assets next to build output for direct execution from build dir
+# Copy bundled Carlito fonts next to the build output so direct runs from build dir resolve them
 add_custom_command(TARGET nightword POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-    "$<TARGET_FILE_DIR:nightword>/assets"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts"
+    "$<TARGET_FILE_DIR:nightword>/assets/fonts"
+)
+
+install(TARGETS nightword RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/nightword/fonts"
 )
 
 enable_testing()
