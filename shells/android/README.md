@@ -33,25 +33,32 @@ a release build.
 
 ## Evidence
 
-### Last device run
+No physical device. Both runs use the **real core** `0513a15` (ABI 1.2, `libnightlife_core.so` SHA-256
+`5c7889fa01230d4f38ae79fee4984a40340eb0e5a69eda0898e0016c4e9d00cc`) on headless arm64 emulators, shell code `0a72fbb`.
 
-Headless emulator, AVD `Medium_Phone_API_36.0`, no physical device or tablet. **Real core** v1.1 (`f81e2e7`, SHA-256
-`761938e4617a1a8076f3d19db6626ddcc615361b8dcc0ac54c955ec4125212fe`). Shell code as committed in `cdf6836`.
+### Instrumented suite (`am instrument`, 25 tests)
 
-`am instrument`: `OK (21 tests)`, of which 20 passed and 1 was skipped by assumption.
+| AVD | Full runs | Result |
+|---|---|---|
+| `Medium_Phone_API_36.0` (1080x2400) | 1 | `OK (25 tests)`: 24 passed, 1 skipped by assumption |
+| `Pixel_Tablet` (2560x1600) | 9 | 8 runs `OK (25 tests)`; **1 run had 1 failure** (below) |
 
 | Class | Test | Result |
 |---|---|---|
 | BridgeTest | androidTextAdvancesMatchTheDisplayList | pass |
-| BridgeTest | trapsAreReportedNotSwallowed | skipped (double only) |
+| BridgeTest | trapsAreReportedNotSwallowed | skipped (needs the test double) |
 | BridgeTest | compositionIsOneUndoStepAndKeepsTheDocumentLaidOut | pass |
 | BridgeTest | aLossCausedByEditingShowsInTheReport | pass |
 | BridgeTest | anEditAfterSavingStaysDirtyWhenTheSaveIsMarked | pass |
 | BridgeTest | boundariesMoveByCharacterAndWordInsideAParagraph | pass |
+| BridgeTest | rangeLayoutFetchesTheViewportAndFollowsTheCaret | pass |
+| BridgeTest | anUnreadableFileIsExplainedInASentenceForTheUser | pass |
 | BridgeTest | selectionEditsAcrossParagraphs | pass |
+| BridgeTest | aRangeAcrossParagraphsIsDeletedWithOneCall | pass |
 | BridgeTest | errorsArriveWithTheirStatusAndMessage | pass |
 | BridgeTest | everyG1ShortcutComesFromTheCore | pass |
 | BridgeTest | openEditSaveReopen | pass |
+| EditorUiTest | aLongDocumentFollowsTheCaretFromEndToEnd | pass; **intermittent on the tablet** |
 | EditorUiTest | editThatCostsContentWarnsBeforeSaving | pass |
 | EditorUiTest | documentIsExposedAsAnEditableTextNode | pass |
 | EditorUiTest | saveAsWritesANewFile | pass |
@@ -66,62 +73,59 @@ Headless emulator, AVD `Medium_Phone_API_36.0`, no physical device or tablet. **
 
 In the UI tests only the system file picker is stubbed, with `file://` results.
 
-**Not run on a device:** everything committed after `cdf6836`: single-call delete, trap latch, range layout, the
-ABI 1.2 changes, the keyboard inset fix and NFC drawing. `assembleDebug assembleDebugAndroidTest assembleRelease`
-succeeds with the real 1.2 library (SHA-256 `d2edb493ba88bf8587c38747044c9c398dc88432a8c1f769dee62410c952f1c3`), but
-there was not enough free disk to boot an emulator. Also never run on a device:
-`rangeLayoutFetchesTheViewportAndFollowsTheCaret`, `anUnreadableFileIsExplainedInASentenceForTheUser` and
-`aLongDocumentFollowsTheCaretFromEndToEnd`.
+**The intermittent failure:** in the first tablet run after a cold boot, `aLongDocumentFollowsTheCaretFromEndToEnd`
+timed out waiting for the caret on the last line after Ctrl+End. It did not recur in 8 more full tablet runs (3 just
+after a reboot), 4 runs of the UI class or 2 runs of the test alone. **The cause is unknown**: it may be the test
+sending the key too early, or a fault in scrolling with range layout. The test now prints caret and focus state if it
+happens again. The phone run used the test APK from before that message was added.
 
-### Host runs of the current source (macOS JVM, not Android evidence)
+### Host tests (macOS JVM, not Android evidence)
 
-Core `104c565` (ABI 1.2). To save disk the tests ran **without Gradle**: all Kotlin was compiled with the cached compiler
-and Compose plugin (`R` and `BuildConfig` stubbed), then JUnit ran the classes. The JNI glue also passes an NDK
-`clang -fsyntax-only` for arm64.
-
-| Core | Tests | Failures | Skipped by assumption |
-|---|---|---|---|
-| Real, built for macOS from `104c565`, with its DOCX corpus | 34 | 0 | trap |
-| Test double | 34 | 0 | loss by editing; corpus walk |
-
-Range layout runs against the real core here; it has not run on Android.
+35 tests, 0 failures, both with the real core built for macOS from `0513a15` (with its DOCX corpus) and with the test
+double. Skipped by assumption: the trap test (real); loss by editing and the corpus walk (double). They ran without
+Gradle: Kotlin compiled with the cached compiler and Compose plugin (`R` and `BuildConfig` stubbed), then JUnit.
 
 ### Screenshots (`reports/g1/android/`)
 
 | Files | From |
 |---|---|
-| 01-08 | The device run above |
-| 09-10 | A manual run through the real system picker (open, type, bold, save; the saved XML held the bold run), core v1.0 |
-| 11-dark | Dark theme, phone, core v1.0 |
+| 01-08, 13 | The phone run |
+| 09-10 | Phone, by hand through the real system picker: open, type, bold, save. The saved XML held the bold run |
+| 11-dark | Phone, dark theme, same document |
+| 12-tablet-ribbon | Tablet, by hand, on-screen keyboard closed |
+| tablet-02, tablet-05 | From a tablet run, on-screen keyboard open |
 
-## G1 behaviour, as of the last device run
+## G1 behaviour
 
 | Behaviour | Status |
 |---|---|
-| New, Open, Save, Save As, reopen | Verified (stubbed picker); Open and Save also through the real picker on v1.0 |
-| Unsaved-changes prompt | Verified on New, Open and Ctrl+W. The dialog's Save button is not exercised |
-| Carlito at display-list positions | Verified |
+| New, Open, Save, Save As, reopen | Verified (stubbed picker); Open and Save also through the real picker |
+| Unsaved-changes prompt | Verified on New, Open, Ctrl+W; Back seen by hand. The dialog's Save button is not exercised |
+| Carlito at display-list positions, kerning and ligatures off | Verified |
 | Typing, Enter, Backspace, Shift+arrows, bold | Verified |
 | Italic, underline, undo, redo | Verified by shortcut; on-screen buttons not tapped |
 | Copy, paste | Verified; cut not exercised |
 | Shortcuts from `nl_command_list` | Verified |
 | IME composition and surrounding text | Verified through `InputConnection` |
 | Fidelity banner, Info, placeholder box, loss warning | Verified |
+| Long document with range layout | Verified, apart from the intermittent failure above |
+| Page stays above an open on-screen keyboard | Verified on both AVDs |
+| Tablet ribbon | Drawn and not painted over; its Bold button is clicked by a test |
 | Accessibility node and actions | Verified through the node API. **TalkBack not run** |
 | Forward Delete, unshifted arrows, word and page movement | Not verified on device |
 | Touch caret placement and drag | Not verified on device (JVM geometry tests only) |
-| Tablet ribbon | **Not verified.** It was invisible before the overpaint fix; not looked at since |
-| Focus order, high contrast, large text, re-layout on resize | Not verified |
+| Focus order, high contrast, large text, rotation, window resize | Not verified |
 
 ## Known defects and gaps
 
-- Screenshots 01-08 show the page area about one line tall with the soft keyboard open, because the keyboard height
-  was applied twice. The fix has **not been run on a device**.
-- The page is laid out at the document's own width and only zoomed, so text on a phone is smaller than in the
-  screenshots, and large text pans sideways.
+- **Text on a phone is very small** (body text about 9 dp): the page is laid out at the document's own width, only
+  zoomed to fit, and there is no pinch zoom. Large text settings enlarge it but then the page pans sideways.
+- On the tablet with the on-screen keyboard open, title bar, ribbon and keyboard leave about a quarter of the screen
+  for the page.
+- Info lists the report in the core's own codes (`w:tbl`, `placeholder-rendered`).
 - Composition is minimal: the composing text is in the document (one undo step per word), a cursor position other than
   the end is not honoured, and cancelling an empty composition can leave a redo entry.
-- No selection handles, magnifier, context menu or pinch zoom.
+- No selection handles, magnifier or context menu.
 - A Storage Access Framework save cannot be atomic. A failed write leaves a recovery copy
   (`files/recovery/unwritten.docx`) with no UI to restore it.
 - Nothing survives process death; swiping the app away does not prompt.
