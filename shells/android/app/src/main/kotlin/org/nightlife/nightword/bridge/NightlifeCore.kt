@@ -1,10 +1,14 @@
 package org.nightlife.nightword.bridge
 
+import java.util.Collections
+import java.util.IdentityHashMap
+
 /**
  * Checked Kotlin face of nightlife.h. Every call goes through [call], which reads the Blood trap
  * record before trusting the status, because a trapped export returns 0 and 0 means success.
  *
- * A context belongs to the thread that created it (contract v1.0), so does this object.
+ * A context belongs to the thread that created it, so does this object. The first trap is latched
+ * for the library: from then on nothing calls into it again, not even to free buffers or contexts.
  */
 class NightlifeCore(private val native: NlNative) : AutoCloseable {
     private val owner = Thread.currentThread()
@@ -13,6 +17,7 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     val abiMinor: Int
 
     init {
+        trapped()?.let { throw it }
         // JVM threads are foreign to the Blood runtime and must register before calling in.
         native.threadEnter()
         val version = native.abiVersion()
@@ -26,8 +31,10 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
 
     override fun close() {
         if (ctx == 0L) return
+        requireOwner()
         val handle = ctx
-        call { native.ctxFree(handle) }
+        // A trapped core keeps its memory until the process ends.
+        if (trapped() == null) call { native.ctxFree(handle) }
         ctx = 0L
     }
 
@@ -117,10 +124,17 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         return Math.toIntExact(handle { native.docBoundary(ctx, doc, para.toLong(), byteOffset.toLong(), kind, dir, it) })
     }
 
-    private inline fun call(block: () -> Int) {
+    private fun trapped(): NightlifeError.Trap? = traps[native]
+
+    private fun requireOwner() {
         if (Thread.currentThread() !== owner) {
             throw NightlifeError.WrongThread("Bridge called from a thread that does not own the context")
         }
+    }
+
+    private inline fun call(block: () -> Int) {
+        requireOwner()
+        trapped()?.let { throw it }
         check(block())
     }
 
@@ -138,18 +152,25 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
             call { native.bufCopy(ctx, buf, bytes) }
             return bytes
         } finally {
-            call { native.bufFree(ctx, buf) }
+            if (trapped() == null) call { native.bufFree(ctx, buf) }
         }
     }
 
     /** Must run directly after the native call, on the same thread. */
     private fun check(status: Int) {
-        val trap = native.lastTrapCode()
-        if (trap != 0) {
-            val message = native.lastTrapMessage().decodeToString()
-            throw NightlifeError.Trap(trap, "The document engine stopped (trap $trap): $message")
-        }
+        latchTrap()?.let { throw it }
         if (status != 0) throw NightlifeError.of(status, lastError(status))
+    }
+
+    private fun latchTrap(): NightlifeError.Trap? {
+        val code = native.lastTrapCode()
+        if (code == 0) return null
+        val message = native.lastTrapMessage().decodeToString()
+        val error = NightlifeError.Trap(
+            code, "The document engine stopped (trap $code): $message. Restart the app to continue.",
+        )
+        traps[native] = error
+        return error
     }
 
     /** Reads `nl_ctx_last_error` with raw calls so a second failure cannot recurse. */
@@ -157,20 +178,27 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         val fallback = "Engine error $status"
         if (ctx == 0L) return fallback
         val buf = LongArray(1)
-        if (native.ctxLastError(ctx, buf) != 0 || native.lastTrapCode() != 0) return fallback
+        val got = native.ctxLastError(ctx, buf)
+        if (latchTrap() != null || got != 0) return fallback
         val length = LongArray(1)
         var text = fallback
-        if (native.bufLen(ctx, buf[0], length) == 0 && native.lastTrapCode() == 0) {
-            val bytes = ByteArray(length[0].coerceIn(0, 4096).toInt())
-            if (bytes.size.toLong() == length[0] && native.bufCopy(ctx, buf[0], bytes) == 0) {
-                text = bytes.decodeToString().ifEmpty { fallback }
-            }
+        val measured = native.bufLen(ctx, buf[0], length)
+        if (latchTrap() != null) return fallback
+        if (measured == 0 && length[0] in 1..4096) {
+            val bytes = ByteArray(length[0].toInt())
+            val copied = native.bufCopy(ctx, buf[0], bytes)
+            if (latchTrap() != null) return fallback
+            if (copied == 0) text = bytes.decodeToString()
         }
         native.bufFree(ctx, buf[0])
+        latchTrap()
         return text
     }
 
     private companion object {
+        /** By library, keyed by identity. Only the owner thread of a context reads or writes it. */
+        val traps: MutableMap<NlNative, NightlifeError.Trap> = Collections.synchronizedMap(IdentityHashMap())
+
         const val CLIENT_MAJOR = 1
         const val CLIENT_MINOR = 1
         const val BOUNDARY_GRAPHEME = 1

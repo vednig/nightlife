@@ -71,11 +71,15 @@ abstract class CoreContractChecks {
 
     @Test fun trapsAreReportedNotSwallowed() {
         assumeTrue("Only the test double can be made to trap", fakeCore)
-        val doc = core.newDocument()
+        // A library of its own as far as the latch is concerned, so later tests can still call the core.
+        val trapping = NightlifeCore(object : NlNative by JniNative {})
+        val doc = trapping.newDocument()
         val trap = assertThrows(NightlifeError.Trap::class.java) {
-            core.transaction(doc) { insert(0, 0, "\u0001TRAP") }
+            trapping.transaction(doc) { insert(0, 0, "\u0001TRAP") }
         }
         assertEquals(7, trap.trapCode)
+        assertThrows(NightlifeError.Trap::class.java) { trapping.paragraphs(doc) }
+        trapping.close()
     }
 
     @Test fun aLossCausedByEditingShowsInTheReport() {

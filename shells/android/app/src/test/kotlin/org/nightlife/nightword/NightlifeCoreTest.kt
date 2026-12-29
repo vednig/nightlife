@@ -20,7 +20,9 @@ class NightlifeCoreTest {
     private var lastArgs: List<Any?> = emptyList()
     private val message = "offset is inside a UTF-8 character"
 
-    private val native = Proxy.newProxyInstance(
+    private val native = freshNative()
+
+    private fun freshNative() = Proxy.newProxyInstance(
         NlNative::class.java.classLoader, arrayOf(NlNative::class.java),
     ) { _, method, args ->
         val name = method.name
@@ -48,6 +50,28 @@ class NightlifeCoreTest {
         val error = assertThrows(NightlifeError.Trap::class.java) { core.newDocument() }
         assertEquals(7, error.trapCode)
         assertTrue(error.message!!.contains("index out of bounds"))
+    }
+
+    @Test fun afterATrapNothingCallsIntoTheCoreAgain() {
+        // Trapping in each of these would otherwise be followed by an abort, a buffer free or a context free.
+        for (point in listOf("txnInsertText", "txnCommit", "bufLen", "bufCopy", "ctxLastError")) {
+            val core = NightlifeCore(freshNative())
+            trapOn = point
+            status["docUndo"] = 6 // Makes the wrapper ask for the last error.
+            assertThrows(point, NightlifeError::class.java) {
+                when (point) {
+                    "txnInsertText", "txnCommit" -> core.transaction(1) { insert(0, 0, "x") }
+                    "ctxLastError" -> core.undo(1)
+                    else -> core.commandList()
+                }
+            }
+            assertEquals(point, calls.last())
+            val after = calls.size
+            assertThrows(NightlifeError.Trap::class.java) { core.newDocument() }
+            core.close()
+            assertEquals("$point: $calls", after, calls.size)
+            trapOn = null
+        }
     }
 
     @Test fun statusCodesCarryTheCoreMessage() {
