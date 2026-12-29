@@ -200,3 +200,13 @@ Normative requirements:
 - Budget (core only, release, Apple M4 class): txn commit + `nl_doc_layout_range` for one 1,000 pt viewport on the
   101-page perf fixture ≤ 4 ms p95, and independent of document length within 2× from 11 to 202 pages.
   End-to-end keystroke-to-paint stays ≤ 16 ms (SPEC budget).
+
+## v1.1 as shipped (core f81e2e7) — normative additions
+
+- `nl_doc_mark_saved` clears dirty only if no edit was committed after the latest `nl_doc_save_docx`; otherwise it
+  returns `NL_OK` and the document stays dirty. On a document with no prior `nl_doc_save_docx` it returns
+  `NL_E_INVALID_ARG`.
+- `page.h` comes from the document (do not hardcode 792000). `page.margins` = `{top,right,bottom,left}`;
+  `page.margin` is kept and equals the left margin. `width_milli_pt = 0` means the document's own page width.
+- `blocks[].para_after` is 0 both for a block before paragraph 0 and for one after it; place blocks by `y`.
+- `NL_BOUNDARY_WORD` stops at every UAX #29 word boundary (both sides of spaces and punctuation).
