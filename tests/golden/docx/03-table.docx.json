@@ -1,0 +1,9 @@
+{
+ "paragraphs": [
+  "Before the table.",
+  "After the table."
+ ],
+ "constructs": [
+  "w:tbl"
+ ]
+}

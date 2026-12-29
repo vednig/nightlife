@@ -1,0 +1,9 @@
+{
+ "paragraphs": [
+  "The first paragraph of a plain document.",
+  "A second one, a little longer, so that layout has to break it across more than one line when the page is narrow enough to need it.",
+  "",
+  "The end & nothing else."
+ ],
+ "constructs": []
+}

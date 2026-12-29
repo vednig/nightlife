@@ -1,0 +1,22 @@
+{
+ "paragraphs": [
+  "Heading that ends a section",
+  "Commentednext pagenonbreaking"
+ ],
+ "constructs": [
+  "xml-comment",
+  "w:sdt",
+  "w:sectPr",
+  "w:pStyle",
+  "w:numPr",
+  "w:commentReference",
+  "w:bookmarkStart",
+  "w:noBreakHyphen",
+  "mc:AlternateContent",
+  "header",
+  "comments",
+  "numbering",
+  "styles",
+  "w:trackRevisions"
+ ]
+}

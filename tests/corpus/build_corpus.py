@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Build the synthetic G1 DOCX corpus. Standard library only; every byte below is original.
+
+    python3 tests/corpus/build_corpus.py          # rewrite the corpus, goldens and manifest
+    python3 tests/corpus/build_corpus.py --check  # fail if the committed files are out of date
+
+For every readable file the script also writes tests/golden/docx/<name>.json with the paragraph
+text a reader must produce. Those expectations are written by hand here, not taken from the core.
+"""
+import hashlib
+import io
+import json
+import pathlib
+import struct
+import sys
+import zipfile
+import zlib
+
+ROOT = pathlib.Path(__file__).resolve().parent
+DOCX = ROOT / "docx"
+GOLDEN = ROOT.parent / "golden" / "docx"
+
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+CT = "http://schemas.openxmlformats.org/package/2006/content-types"
+WML = "application/vnd.openxmlformats-officedocument.wordprocessingml."
+DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+SECT = ('<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" '
+        'w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>')
+REV = 'w:author="Reviewer" w:date="2026-01-01T00:00:00Z"'
+
+
+def document(body, root_attrs=""):
+    return f'{DECL}<w:document xmlns:w="{W}" xmlns:r="{R}"{root_attrs}><w:body>{body}</w:body></w:document>'
+
+
+def para(*runs, ppr=""):
+    return f'<w:p>{ppr}{"".join(runs)}</w:p>'
+
+
+def run(text, rpr=""):
+    props = f"<w:rPr>{rpr}</w:rPr>" if rpr else ""
+    return f'<w:r>{props}<w:t xml:space="preserve">{text}</w:t></w:r>'
+
+
+def field_char(kind):
+    return f'<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>'
+
+
+def package(main_xml, parts=None, rels=(), overrides=(), defaults=(), main_type=WML + "document.main+xml", stored=()):
+    """`parts`: path -> bytes/str; `rels`: (id, type, target, external) of the main part."""
+    types = [f'<Types xmlns="{CT}">',
+             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
+             '<Default Extension="xml" ContentType="application/xml"/>']
+    types += [f'<Default Extension="{e}" ContentType="{t}"/>' for e, t in defaults]
+    types.append(f'<Override PartName="/word/document.xml" ContentType="{main_type}"/>')
+    types += [f'<Override PartName="/{p}" ContentType="{t}"/>' for p, t in overrides]
+    types.append("</Types>")
+    files = [("[Content_Types].xml", DECL + "".join(types)),
+             ("_rels/.rels", f'{DECL}<Relationships xmlns="{REL}"><Relationship Id="rId1" Type="{R}/officeDocument" '
+                             'Target="word/document.xml"/></Relationships>'),
+             ("word/document.xml", main_xml)]
+    if rels:
+        items = "".join(f'<Relationship Id="{i}" Type="{t}" Target="{g}"' + (' TargetMode="External"' if x else "") + "/>"
+                        for i, t, g, x in rels)
+        files.append(("word/_rels/document.xml.rels", f'{DECL}<Relationships xmlns="{REL}">{items}</Relationships>'))
+    files += list((parts or {}).items())
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for path, data in files:
+            info = zipfile.ZipInfo(path, (2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_STORED if path in stored else zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            z.writestr(info, data.encode() if isinstance(data, str) else data)
+    return out.getvalue()
+
+
+def png(width=8, height=8):
+    """A small solid-colour PNG."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    raw = b"".join(b"\0" + b"\x4f\x46\xe5" * width for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def table(rows):
+    cells = "".join("<w:tr>" + "".join(f'<w:tc><w:tcPr><w:tcW w:w="2880" w:type="dxa"/></w:tcPr>{para(run(c))}</w:tc>'
+                                       for c in row) + "</w:tr>" for row in rows)
+    return ('<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2880"/>'
+            f'<w:gridCol w:w="2880"/></w:tblGrid>{cells}</w:tbl>')
+
+
+def build():
+    """name -> (bytes, description, expected paragraph texts or None, expected open status, constructs)"""
+    files = {}
+
+    def add(name, data, about, paragraphs, status="NL_OK", constructs=()):
+        files[name] = (data, about, paragraphs, status, list(constructs))
+
+    lines = ["The first paragraph of a plain document.",
+             "A second one, a little longer, so that layout has to break it across more than one line when the page is "
+             "narrow enough to need it.", "", "The end &amp; nothing else."]
+    add("01-plain-text.docx", package(document("".join(para(run(x)) if x else "<w:p/>" for x in lines) + SECT)),
+        "Plain paragraphs, one of them empty, with an escaped ampersand", [x.replace("&amp;", "&") for x in lines])
+
+    add("02-formatted-runs.docx", package(document(
+        para(run("Normal, "), run("bold", "<w:b/>"), run(", "), run("italic", "<w:i/>"), run(", "),
+             run("underlined", '<w:u w:val="single"/>'), run(" and "),
+             run("all three", '<w:b/><w:i/><w:color w:val="C00000"/><w:u w:val="double"/>'), run("."))
+        + para(run("Explicitly not bold", '<w:b w:val="0"/>'),
+               "<w:r><w:tab/><w:t>after a tab</w:t><w:br/><w:t>after a break</w:t></w:r>")
+        + SECT)), "Bold, italic and underline mixed in one paragraph; tab and soft line break",
+        ["Normal, bold, italic, underlined and all three.", "Explicitly not bold\tafter a tab\x0bafter a break"],
+        constructs=["w:color"])
+
+    add("03-table.docx", package(document(
+        para(run("Before the table.")) + table([["North", "120"], ["South", "95"]]) + para(run("After the table.")) + SECT)),
+        "A 2x2 table between two paragraphs", ["Before the table.", "After the table."], constructs=["w:tbl"])
+
+    note = (f'{DECL}<w:footnotes xmlns:w="{W}"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p>'
+            '</w:footnote><w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> The note itself.'
+            "</w:t></w:r></w:p></w:footnote></w:footnotes>")
+    add("04-footnotes.docx", package(document(
+        para(run("A claim"), '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="1"/></w:r>',
+             run(" that needs a source.")) + SECT),
+        {"word/footnotes.xml": note}, [("rId1", R + "/footnotes", "footnotes.xml", False)],
+        [("word/footnotes.xml", WML + "footnotes+xml")]),
+        "A footnote reference in the middle of a sentence", ["A claim that needs a source."],
+        constructs=["w:footnoteReference", "footnotes"])
+
+    add("05-hyperlink-field.docx", package(document(
+        para(run("Visit "),
+             '<w:hyperlink r:id="rId1" w:history="1">' + run("the site", '<w:u w:val="single"/>') + "</w:hyperlink>",
+             run(" for details."))
+        + para(run("Page "), field_char("begin"), '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>',
+               field_char("separate"), run("1"), field_char("end"), run(" of the draft."))
+        + para(run("Simple: "), '<w:fldSimple w:instr=" AUTHOR ">' + run("A. Writer") + "</w:fldSimple>") + SECT),
+        rels=[("rId1", R + "/hyperlink", "https://example.com/", True)]),
+        "An external hyperlink, a complex PAGE field and a simple AUTHOR field",
+        ["Visit the site for details.", "Page 1 of the draft.", "Simple: A. Writer"],
+        constructs=["w:hyperlink", "w:fldChar", "w:instrText", "w:fldSimple"])
+
+    add("06-tracked-changes.docx", package(document(
+        para(run("The "), f'<w:del w:id="1" {REV}><w:r><w:delText>old</w:delText></w:r></w:del>',
+             f'<w:ins w:id="2" {REV}>' + run("new") + "</w:ins>", run(" wording.")) + SECT)),
+        "One tracked deletion and one tracked insertion", ["The new wording."], constructs=["w:del", "w:ins"])
+
+    dml = "http://schemas.openxmlformats.org/drawingml/2006"
+    drawing = (f'<w:r><w:drawing><wp:inline xmlns:wp="{dml}/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0">'
+               '<wp:extent cx="914400" cy="914400"/><wp:docPr id="1" name="Square"/>'
+               f'<a:graphic xmlns:a="{dml}/main"><a:graphicData uri="{dml}/picture"><pic:pic xmlns:pic="{dml}/picture">'
+               '<pic:nvPicPr><pic:cNvPr id="1" name="square.png"/><pic:cNvPicPr/></pic:nvPicPr>'
+               '<pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+               '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm>'
+               '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+               "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>")
+    add("07-image.docx", package(document(para(run("Picture: "), drawing, run(" and text after it.")) + SECT),
+        {"word/media/image1.png": png()}, [("rId1", R + "/image", "media/image1.png", False)],
+        defaults=[("png", "image/png")], stored=("word/media/image1.png",)),
+        "An inline PNG (generated, solid colour) between two runs", ["Picture:  and text after it."],
+        constructs=["w:drawing"])
+
+    uni = ["中文、日本語、한국어", "مرحبا بالعالم", "Emoji: 🙂👩\u200d👩\u200d👧🇫🇷 done", "e\u0301 (combining) and \u00e9 (precomposed)"]
+    add("08-unicode.docx", package(document("".join(para(run(x)) for x in uni) + SECT)),
+        "CJK, Arabic, emoji with ZWJ and flags, combining marks", uni)
+
+    add("09-empty.docx", package(document("<w:p/>" + SECT)), "One empty paragraph", [""])
+
+    add("10-macros.docm", package(document(para(run("This file carries a macro part.")) + SECT),
+        {"word/vbaProject.bin": b"NIGHTLIFE DUMMY VBA PART - NOT A REAL PROJECT\0" + bytes(range(256))},
+        [("rId1", "http://schemas.microsoft.com/office/2006/relationships/vbaProject", "vbaProject.bin", False)],
+        defaults=[("bin", "application/vnd.ms-office.vbaProject")],
+        main_type="application/vnd.ms-word.document.macroEnabled.main+xml"),
+        "Macro-enabled package with dummy bytes in place of a VBA project", ["This file carries a macro part."],
+        constructs=["vbaProject.bin"])
+
+    mid = ('<w:pPr><w:pStyle w:val="Heading1"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
+           '<w:sectPr><w:headerReference w:type="default" r:id="rId1"/><w:type w:val="nextPage"/>'
+           '<w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/></w:sectPr></w:pPr>')
+    alternate = ('<mc:AlternateContent><mc:Choice Requires="w14"><w:r><w:t>new</w:t></w:r></mc:Choice>'
+                 "<mc:Fallback><w:r><w:t>old</w:t></w:r></mc:Fallback></mc:AlternateContent>")
+    other = {
+        "header1": ("header", f'<w:hdr xmlns:w="{W}">{para(run("Header text"))}</w:hdr>'),
+        "comments": ("comments", f'<w:comments xmlns:w="{W}"><w:comment w:id="0" {REV} w:initials="R">{para(run("Really?"))}'
+                                 "</w:comment></w:comments>"),
+        "numbering": ("numbering", f'<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">'
+                                   '<w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>'
+                                   '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>'),
+        "styles": ("styles", f'<w:styles xmlns:w="{W}"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/>'
+                             '<w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style></w:styles>'),
+        "settings": ("settings", f'<w:settings xmlns:w="{W}"><w:trackRevisions/></w:settings>'),
+    }
+    parts = {f"word/{name}.xml": DECL + xml for name, (_, xml) in other.items()}
+    parts["customXml/item1.xml"] = "<data><kept>yes</kept></data>"
+    add("11-structure.docx", package(document(
+        "<!-- a comment between blocks -->" + para(run("Heading that ends a section"), ppr=mid)
+        + '<w:sdt><w:sdtPr><w:id w:val="7"/></w:sdtPr><w:sdtContent>' + para(run("Inside a block content control"))
+        + "</w:sdtContent></w:sdt>"
+        + para('<w:bookmarkStart w:id="0" w:name="here"/>', '<w:commentRangeStart w:id="0"/>', run("Commented"),
+               '<w:commentRangeEnd w:id="0"/>', '<w:r><w:commentReference w:id="0"/></w:r>', '<w:bookmarkEnd w:id="0"/>',
+               '<w:r><w:br w:type="page"/><w:t>next page</w:t></w:r>',
+               "<w:r><w:t>non</w:t><w:noBreakHyphen/><w:t>breaking</w:t></w:r>", alternate)
+        + SECT, ' xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+                'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" mc:Ignorable="w14"'),
+        parts, [(f"rId{i}", f"{R}/{kind}", f"{name}.xml", False) for i, (name, (kind, _)) in enumerate(other.items(), 1)],
+        [(f"word/{name}.xml", f"{WML}{kind}+xml") for name, (kind, _) in other.items()]),
+        "Two sections, header, comments, numbering, styles, content control, bookmarks, page break, AlternateContent, custom XML",
+        ["Heading that ends a section", "Commentednext pagenonbreaking"],
+        constructs=["xml-comment", "w:sdt", "w:sectPr", "w:pStyle", "w:numPr", "w:commentReference", "w:bookmarkStart",
+                    "w:noBreakHyphen", "mc:AlternateContent", "header", "comments", "numbering", "styles", "w:trackRevisions"])
+
+    bare = (para(run("Default namespace"), run(" and bold", "<w:b/>")) + SECT).replace("<w:", "<").replace("</w:", "</")
+    add("12-default-namespace.docx",
+        package(f'{DECL}<document xmlns="{W}" xmlns:q="{W}"><body>{bare.replace(" w:", " q:")}</body></document>'),
+        "WordprocessingML bound to the default namespace, attributes through another prefix", ["Default namespace and bold"])
+
+    good = files["01-plain-text.docx"][0]
+    at = good.index(b"word/document.xml") + len("word/document.xml") + 12
+    broken = bytearray(good)
+    broken[at] ^= 0xFF
+    add("90-corrupt.docx", bytes(broken), "01 with one byte of document.xml's compressed data flipped", None, "NL_E_FORMAT")
+    add("91-truncated.docx", good[: len(good) * 2 // 3], "01 cut off after two thirds", None, "NL_E_FORMAT")
+    cfb = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(504)
+    add("92-encrypted.docx", cfb + "EncryptedPackage".encode("utf-16-le") + bytes(480),
+        "Compound-file header with an EncryptedPackage stream name (not a real encrypted document)", None, "NL_E_UNSUPPORTED")
+    add("93-legacy.doc", cfb + "WordDocument".encode("utf-16-le") + bytes(488),
+        "Compound-file header with a WordDocument stream name (not a real .doc)", None, "NL_E_UNSUPPORTED")
+    add("94-not-a-zip.docx", b"This is a text file with the wrong extension.\n", "Plain text named .docx", None, "NL_E_FORMAT")
+    return files
+
+
+def outputs():
+    out = {}
+    manifest = ["# Generated by tests/corpus/build_corpus.py. Do not edit.", "version: 1",
+                "provenance: synthetic, written for this repository by build_corpus.py; no third-party content",
+                "license: same as the repository", "files:"]
+    for name, (data, about, paragraphs, status, constructs) in build().items():
+        out[DOCX / name] = data
+        manifest += [f"  - path: docx/{name}", f"    description: {json.dumps(about)}",
+                     f"    sha256: {hashlib.sha256(data).hexdigest()}", f"    bytes: {len(data)}",
+                     f"    open_status: {status}", f"    constructs: {json.dumps(constructs)}"]
+        if paragraphs is not None:
+            manifest.append(f"    golden: ../golden/docx/{name}.json")
+            golden = {"paragraphs": paragraphs, "constructs": constructs}
+            out[GOLDEN / f"{name}.json"] = (json.dumps(golden, ensure_ascii=False, indent=1) + "\n").encode()
+    out[ROOT / "manifest.yaml"] = ("\n".join(manifest) + "\n").encode()
+    return out
+
+
+def main():
+    files = outputs()
+    if "--check" in sys.argv:
+        stale = [str(p) for p, data in files.items() if not p.exists() or p.read_bytes() != data]
+        print("stale: " + ", ".join(stale) if stale else "corpus up to date")
+        return 1 if stale else 0
+    for path, data in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    print(f"wrote {len(files)} files")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

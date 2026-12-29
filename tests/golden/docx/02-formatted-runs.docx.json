@@ -1,0 +1,9 @@
+{
+ "paragraphs": [
+  "Normal, bold, italic, underlined and all three.",
+  "Explicitly not bold\tafter a tab\u000bafter a break"
+ ],
+ "constructs": [
+  "w:color"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "paragraphs": [
+  "Visit the site for details.",
+  "Page 1 of the draft.",
+  "Simple: A. Writer"
+ ],
+ "constructs": [
+  "w:hyperlink",
+  "w:fldChar",
+  "w:instrText",
+  "w:fldSimple"
+ ]
+}
