@@ -61,7 +61,12 @@
     <string name="clipboard_paste_outdated">The document or selection changed while the clipboard was being read, so nothing was pasted.</string>
     <string name="paste_waiting">Reading the clipboard…</string>
     <string name="saved_notice">Saved</string>
-    <string name="save_failed">The file could not be written. Your changes are still open. %1$s</string>
+    <string name="save_failed">The file was not saved and is as it was before. Your changes are still open and unsaved. %1$s</string>
+    <string name="save_damaged">Saving failed and the file could not be put back as it was. Your changes are still open and unsaved. You can save a copy of the earlier content to another file.</string>
+    <string name="save_earlier">Save earlier copy</string>
+    <string name="recover_title">Recover unsaved changes?</string>
+    <string name="recover_message">Recover unsaved changes to %1$s?</string>
+    <string name="recover">Recover</string>
     <string name="open_failed">The file could not be opened. %1$s</string>
     <string name="file_too_large">The file is larger than this version can open.</string>
 

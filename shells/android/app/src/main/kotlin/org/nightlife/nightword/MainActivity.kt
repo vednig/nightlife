@@ -23,6 +23,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Finishing is the user closing a document they have saved or chosen to discard. Any other stop
+     * may be the last the process hears, so the draft is brought up to date.
+     */
+    override fun onStop() {
+        super.onStop()
+        if (isFinishing) editor.dropDraft() else editor.syncDraft()
+    }
+
     /** Command shortcuts work wherever focus is; which chord means what comes from the core's registry. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && !event.isMetaPressed) {

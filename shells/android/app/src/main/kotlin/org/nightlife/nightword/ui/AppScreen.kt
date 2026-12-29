@@ -65,6 +65,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import org.nightlife.nightword.BuildConfig
 import org.nightlife.nightword.EditorViewModel
 import org.nightlife.nightword.R
@@ -162,6 +168,19 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
         }
     }
     Dialogs(vm)
+    vm.recovery?.let { RecoveryPrompt(it.name, vm::recover, vm::discardRecovery) }
+}
+
+/** Only an answer closes it: dismissing must not decide the fate of unsaved work. */
+@Composable
+private fun RecoveryPrompt(name: String?, onRecover: () -> Unit, onDiscard: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.recover_title)) },
+        text = { Text(stringResource(R.string.recover_message, name ?: stringResource(R.string.untitled))) },
+        confirmButton = { DialogButton(R.string.recover, "recover", focusedFirst(), onRecover) },
+        dismissButton = { DialogButton(R.string.discard, "recover_discard", onClick = onDiscard) },
+    )
 }
 
 /** Shown while another app is slow to hand over the clipboard's text. */
@@ -195,6 +214,12 @@ private fun FilePickers(vm: EditorViewModel) {
         pendingCreate = null
         if (uri != null) vm.write(uri, then ?: {})
     }
+    var pendingExport by remember { mutableStateOf<java.io.File?>(null) }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(DocumentIo.DOCX_MIME)) { uri ->
+        val previous = pendingExport
+        pendingExport = null
+        if (uri != null && previous != null) vm.export(uri, previous)
+    }
     val picker = vm.picker
     LaunchedEffect(picker) {
         if (picker == null) return@LaunchedEffect
@@ -205,6 +230,10 @@ private fun FilePickers(vm: EditorViewModel) {
             is EditorViewModel.Picker.Create -> {
                 pendingCreate = picker.then
                 create.launch(picker.suggestedName)
+            }
+            is EditorViewModel.Picker.Export -> {
+                pendingExport = picker.previous
+                export.launch(picker.suggestedName)
             }
         }
     }
@@ -457,6 +486,18 @@ private fun Dialogs(vm: EditorViewModel) {
             text = { Text(dialog.message) },
             confirmButton = { DialogButton(R.string.ok, "ok") { vm.dialog = null } },
         )
+        is EditorViewModel.Dialog.Damaged -> AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.error_title)) },
+            text = { Text(stringResource(R.string.save_damaged)) },
+            confirmButton = {
+                DialogButton(R.string.save_earlier, "save_earlier") {
+                    vm.dialog = null
+                    vm.picker = EditorViewModel.Picker.Export(dialog.previous, "earlier-" + (vm.fileName ?: "document.docx"))
+                }
+            },
+            dismissButton = { DialogButton(R.string.ok, "ok") { vm.dialog = null } },
+        )
         is EditorViewModel.Dialog.Dirty -> AlertDialog(
             onDismissRequest = { vm.dialog = null },
             title = { Text(stringResource(R.string.dirty_title)) },
@@ -464,7 +505,7 @@ private fun Dialogs(vm: EditorViewModel) {
                 Text(stringResource(R.string.dirty_message, vm.fileName ?: stringResource(R.string.untitled)))
             },
             confirmButton = {
-                DialogButton(R.string.save, "dirty_save") {
+                DialogButton(R.string.save, "dirty_save", focusedFirst()) {
                     vm.dialog = null
                     vm.requestSave(dialog.then)
                 }
@@ -484,7 +525,7 @@ private fun Dialogs(vm: EditorViewModel) {
             title = { Text(stringResource(R.string.loss_title)) },
             text = { Text(stringResource(R.string.loss_message)) },
             confirmButton = {
-                DialogButton(R.string.save_copy, "save_copy") {
+                DialogButton(R.string.save_copy, "save_copy", focusedFirst()) {
                     vm.dialog = null
                     vm.requestSaveAs(dialog.then)
                 }
@@ -503,6 +544,27 @@ private fun Dialogs(vm: EditorViewModel) {
 }
 
 @Composable
-private fun DialogButton(label: Int, tag: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.focusRing().testTag(tag)) { Text(stringResource(label)) }
+private fun DialogButton(label: Int, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = modifier.focusRing().testTag(tag)) { Text(stringResource(label)) }
+}
+
+/**
+ * A dialog's focus would start on its first button, which is the one that throws work away. This
+ * puts it on the button that keeps the work, so that Enter cannot lose anything.
+ */
+@Composable
+private fun focusedFirst(): Modifier {
+    val focus = remember { FocusRequester() }
+    // The request is silently lost before the dialog's window has focus, and in touch mode, which a
+    // shortcut such as Ctrl+S does not leave.
+    val window = LocalWindowInfo.current
+    val input = LocalInputModeManager.current
+    LaunchedEffect(window.isWindowFocused) {
+        if (window.isWindowFocused) {
+            withFrameNanos { }
+            input.requestInputMode(InputMode.Keyboard)
+            focus.requestFocus()
+        }
+    }
+    return Modifier.focusRequester(focus)
 }

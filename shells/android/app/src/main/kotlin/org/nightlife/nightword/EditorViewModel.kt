@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,8 +26,14 @@ import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.MAX_CLIP_CHARS
 import org.nightlife.nightword.editor.MAX_PASTE_BYTES
 import org.nightlife.nightword.editor.Paster
+import org.nightlife.nightword.editor.checkedSave
 import org.nightlife.nightword.files.DocumentIo
+import org.nightlife.nightword.files.DraftStore
+import org.nightlife.nightword.files.SaveFailed
+import org.nightlife.nightword.files.SaveTarget
+import org.nightlife.nightword.files.safeSave
 import org.nightlife.nightword.view.PlainClipboard
+import java.io.File
 import java.io.IOException
 
 /**
@@ -37,11 +45,14 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         class Dirty(val then: () -> Unit) : Dialog
         class Loss(val then: () -> Unit) : Dialog
         class Error(val message: String) : Dialog
+        /** A save failed and the file could not be put back; [previous] is what it held. */
+        class Damaged(val previous: File) : Dialog
     }
 
     sealed interface Picker {
         data object Open : Picker
         class Create(val suggestedName: String, val then: () -> Unit) : Picker
+        class Export(val previous: File, val suggestedName: String) : Picker
     }
 
     /** A paste is waiting on another app and has been for a moment. */
@@ -49,7 +60,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         private set
     private val paster = Paster(viewModelScope, Dispatchers.IO, { session }, { pasting = it }, ::showError)
 
-    private val io = DocumentIo(application.contentResolver, application.filesDir)
+    private val io = DocumentIo(application.contentResolver)
+    /** Where a save writes. Tests replace it with one that fails. */
+    var targetFor: (Uri) -> SaveTarget = io::target
+    private val backup = File(application.filesDir, "recovery/before-save.docx")
+    private val drafts = DraftStore(File(application.filesDir, "draft"))
+    private var draftJob: Job? = null
+    private var draftedRevision = -1L
+    /** Unsaved changes left by a process that ended, until the user decides about them. */
+    var recovery by mutableStateOf<DraftStore.Draft?>(null)
+        private set
     private val writeLock = Mutex()
 
     var core: NightlifeCore? = null
@@ -94,9 +114,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private val listener = EditorSession.Listener {
         tick++
         refreshDirty()
+        scheduleDraft()
     }
 
     init {
+        // Read before the blank document is installed, which would otherwise count as "nothing unsaved".
+        recovery = drafts.read()
         guard {
             val engine = NightlifeCore(JniNative)
             core = engine
@@ -114,6 +137,76 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             unwritten -> true
             // If the engine cannot say, assume there is something to lose.
             else -> runCatching { engine.isDirty(s.doc) }.getOrDefault(true)
+        }
+    }
+
+    /** Within [DRAFT_DELAY_MS] of a change, however long the typing goes on. */
+    private fun scheduleDraft() {
+        if (draftJob?.isActive == true) return
+        draftJob = viewModelScope.launch {
+            delay(DRAFT_DELAY_MS)
+            draftJob = null
+            syncDraft()
+        }
+    }
+
+    /** Makes the draft agree with the document: written if there are unsaved changes, else removed. */
+    fun syncDraft() {
+        val engine = core ?: return
+        val s = session ?: return
+        if (recovery != null) return
+        // Serialising now would change what a save in progress marks as saved.
+        if (writeLock.isLocked) return scheduleDraft()
+        refreshDirty()
+        if (!dirty) return dropDraft()
+        if (s.revision == draftedRevision) return
+        try {
+            drafts.write(engine.saveDocx(s.doc), fileName)
+            draftedRevision = s.revision
+        } catch (e: NightlifeError) {
+            Log.w(TAG, "Draft not written", e)
+        } catch (e: IOException) {
+            Log.w(TAG, "Draft not written", e)
+        }
+    }
+
+    /** For changes the user has saved or discarded. An undecided earlier draft stays. */
+    fun dropDraft() {
+        if (recovery != null) return
+        drafts.delete()
+        draftedRevision = -1
+    }
+
+    fun recover() {
+        val engine = core ?: return
+        val draft = recovery ?: return
+        recovery = null
+        try {
+            install(engine, engine.openDocx(draft.file.readBytes()), null, draft.name, unsaved = true)
+        } catch (e: NightlifeError) {
+            drafts.setAside()
+            showError(e)
+        } catch (e: IOException) {
+            drafts.setAside()
+            showError(e)
+        }
+    }
+
+    fun discardRecovery() {
+        recovery = null
+        dropDraft()
+        syncDraft()
+    }
+
+    /** Writes the content a damaged file had before to a file of the user's choosing. */
+    fun export(uri: Uri, previous: File) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { safeSave(targetFor(uri), previous.readBytes(), backup) }
+                notice = R.string.saved_notice
+            } catch (e: IOException) {
+                dialog = Dialog.Damaged(previous)
+            }
         }
     }
 
@@ -227,17 +320,19 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 val bytes: ByteArray
                 try {
                     s.finishComposing()
-                    bytes = engine.saveDocx(s.doc)
+                    bytes = engine.checkedSave(s)
                 } catch (e: NightlifeError) {
                     showError(e)
                     return@withLock
                 }
-                // Until the provider accepts the bytes the document counts as unsaved.
+                // Until the file is verified the document counts as unsaved, and the draft holds what
+                // is being written should the process end during the write.
                 unwritten = true
                 refreshDirty()
+                runCatching { drafts.write(bytes, fileName) }.onFailure { Log.w(TAG, "Draft not written", it) }
                 try {
                     val name = withContext(Dispatchers.IO) {
-                        io.write(uri, bytes)
+                        safeSave(targetFor(uri), bytes, backup)
                         io.displayName(uri)
                     }
                     if (session !== s) return@withLock
@@ -249,23 +344,22 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     fileName = name
                     notice = R.string.saved_notice
                     tick++
+                    draftedRevision = -1
+                    if (dirty) scheduleDraft() else dropDraft()
                     // Ask again if something changed meanwhile, rather than discard it.
                     unlessDirty(then)
-                } catch (e: IOException) {
-                    dialog = Dialog.Error(string(R.string.save_failed, e.message ?: ""))
-                } catch (e: SecurityException) {
-                    dialog = Dialog.Error(string(R.string.save_failed, e.message ?: ""))
-                } catch (e: UnsupportedOperationException) {
-                    dialog = Dialog.Error(string(R.string.save_failed, e.message ?: ""))
-                } catch (e: IllegalArgumentException) {
-                    dialog = Dialog.Error(string(R.string.save_failed, e.message ?: ""))
+                } catch (e: SaveFailed) {
+                    Log.w(TAG, "Save failed", e)
+                    val kept = e.keptCopy
+                    dialog = if (kept == null) Dialog.Error(string(R.string.save_failed, e.message ?: ""))
+                    else Dialog.Damaged(kept)
                 }
             }
         }
     }
 
     /** Swaps in a newly opened document; the old handle is closed only once the new one is usable. */
-    private fun install(engine: NightlifeCore, doc: Long, uri: Uri?, name: String?) {
+    private fun install(engine: NightlifeCore, doc: Long, uri: Uri?, name: String?, unsaved: Boolean = false) {
         val next: EditorSession
         val fidelity: FidelityReport
         try {
@@ -284,11 +378,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         bannerDismissed = false
         fileUri = uri
         fileName = name
-        unwritten = false
+        unwritten = unsaved
         lossAccepted = null
         refreshDirty()
         tick++
         if (old != null) guard { engine.closeDocument(old.doc) }
+        draftedRevision = -1
+        syncDraft()
     }
 
     private fun string(id: Int, vararg args: Any) = getApplication<Application>().getString(id, *args)
@@ -299,5 +395,6 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     private companion object {
         const val TAG = "NightWord"
+        const val DRAFT_DELAY_MS = 1_500L
     }
 }

@@ -17,6 +17,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -36,8 +37,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.nightlife.nightword.files.SaveTarget
 import org.nightlife.nightword.view.DocumentView
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * open → type → bold → save through the real activity. Only the system file picker is stubbed: the
@@ -57,6 +61,8 @@ class EditorUiTest {
 
     @Before fun launch() {
         Intents.init()
+        // A draft left by an earlier run would put the recovery prompt in front of the test.
+        File(context.filesDir, "draft").deleteRecursively()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
     }
@@ -96,6 +102,11 @@ class EditorUiTest {
     }
 
     private fun awaitText(expected: String) = await("text <$expected>") { text() == expected }
+
+    /** Focus arrives a moment after the dialog's window does. */
+    private fun awaitFocused(tag: String) = compose.waitUntil(TIMEOUT) {
+        runCatching { compose.onNodeWithTag(tag).assertIsFocused() }.isSuccess
+    }
 
     /** A dialog is its own window: keys sent before it has gone would go to it. */
     private fun cancelDialog() {
@@ -317,23 +328,29 @@ class EditorUiTest {
         assertEquals(readable, onView { it.pageScale }, readable / 100)
     }
 
-    @Test fun aPhoneReflowsToTheScreenAndPageViewIsOneTapAway() {
-        assumeTrue("Reflow is the default on phones only", context.resources.configuration.smallestScreenWidthDp < 600)
-        open(file("reflow.docx", Fixtures.docx(Fixtures.paragraph("word ".repeat(60)))))
-        compose.onNodeWithTag("view_mode").assertTextEquals("View: Reflow")
-        fun columnRight() = onView { view ->
-            val list = view.session!!.geometry.list
-            view.pageLeft + (list.pageWidth - list.marginRight) * view.pageScale - view.width
+    @Test fun reflowAndPageViewsAreOneTapApart() {
+        open(file("reflow.docx", Fixtures.docx(Fixtures.paragraph("A sentence that is long enough to wrap. ".repeat(12)))))
+        val phone = context.resources.configuration.smallestScreenWidthDp < 600
+        assertEquals("Reflow is the default on phones only", phone, onView { it.reflow })
+        fun checkAndShoot() {
+            compose.waitForIdle()
+            val reflow = onView { it.reflow }
+            compose.onNodeWithTag("view_mode").assertTextEquals(if (reflow) "View: Reflow" else "View: Page")
+            val (left, right, width) = onView { view ->
+                val list = view.session!!.geometry.list
+                val from = if (reflow) list.margin else 0
+                val to = if (reflow) list.pageWidth - list.marginRight else list.pageWidth
+                Triple(view.pageLeft + from * view.pageScale, view.pageLeft + to * view.pageScale, view.width)
+            }
+            // Reflow frames the text column. Page view starts with the whole page on a phone and
+            // centred on a tablet: in both, nothing is cut off.
+            assertTrue("$left..$right in $width", left >= -1f && right <= width + 1f)
+            if (!reflow) assertEquals(612_000, onView { it.session!!.geometry.list.pageWidth })
+            screenshot(if (reflow) "14-reflow" else "15-page-view")
         }
-        assertTrue("The text column is wider than the window", columnRight() <= 1f)
-        screenshot("14-reflow")
-
+        checkAndShoot()
         compose.onNodeWithTag("view_mode").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("view_mode").assertTextEquals("View: Page")
-        assertEquals(612_000, onView { it.session!!.geometry.list.pageWidth })
-        assertTrue("Page view cuts the margin", onView { it.pageLeft } >= 0f)
-        screenshot("15-page-view")
+        checkAndShoot()
     }
 
     @Test fun hardwareKeyboardTypesWithoutTouchingThePageFirst() {
@@ -389,6 +406,7 @@ class EditorUiTest {
         await("the unsaved-changes prompt") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Dirty } }
         compose.waitForIdle()
         compose.onNodeWithTag("discard").assertIsDisplayed()
+        awaitFocused("dirty_save")
         screenshot("04-dirty-prompt")
         cancelDialog()
         assertEquals("unsaved", text())
@@ -401,7 +419,8 @@ class EditorUiTest {
 
     @Test fun saveAsWritesANewFile() {
         ime { it.commitText("copy me", 1) }
-        val target = file("saved-as.docx")
+        // The system picker creates the document, empty, before the app writes it.
+        val target = file("saved-as.docx", ByteArray(0))
         answerPicker(Intent.ACTION_CREATE_DOCUMENT, target)
         key(KeyEvent.KEYCODE_F12)
         compose.waitUntil(TIMEOUT) { onActivity { it.editor.fileName == target.name && !it.editor.dirty } }
@@ -435,10 +454,13 @@ class EditorUiTest {
         val original = source.readBytes()
         open(source)
         ime { it.commitText("x", 1) }
+        // As after a tap, when buttons take no focus until something leaves touch mode.
+        instrumentation.setInTouchMode(true)
         key(KeyEvent.KEYCODE_S, ctrl)
         await("the loss warning") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Loss } }
         compose.waitForIdle()
         compose.onNodeWithTag("save_anyway").assertIsDisplayed()
+        awaitFocused("save_copy")
         screenshot("07-loss-warning")
         cancelDialog()
         assertTrue("Cancelling must leave the file alone", original.contentEquals(source.readBytes()))
@@ -458,6 +480,41 @@ class EditorUiTest {
         screenshot("08-open-error")
         compose.onNodeWithTag("ok").performClick()
         assertEquals("keep me", text())
+    }
+
+    @Test fun aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved() {
+        val source = file("fails.docx", Fixtures.docx(Fixtures.paragraph("Original")))
+        val original = source.readBytes()
+        open(source)
+        ime { it.commitText("Changed ", 1) }
+        var writes = 0
+        onActivity { activity ->
+            val real = activity.editor.targetFor
+            activity.editor.targetFor = { uri ->
+                val target = real(uri)
+                object : SaveTarget by target {
+                    // The provider takes half of the new bytes and dies; putting the old ones back works.
+                    override fun overwrite(content: InputStream) {
+                        if (writes++ > 0) return target.overwrite(content)
+                        val bytes = content.readBytes()
+                        target.overwrite(bytes.copyOf(bytes.size / 2).inputStream())
+                        throw IOException("provider stopped")
+                    }
+                }
+            }
+        }
+        key(KeyEvent.KEYCODE_S, ctrl)
+        await("the save error") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Error } }
+        screenshot("17-save-failed")
+        assertEquals("Written, then put back", 2, writes)
+        assertTrue(original.contentEquals(source.readBytes()))
+        assertTrue(onActivity { it.editor.dirty })
+        compose.onNodeWithTag("ok").performClick()
+        compose.waitForIdle()
+        await("window focus") { onActivity { it.hasWindowFocus() } }
+        key(KeyEvent.KEYCODE_S, ctrl)
+        compose.waitUntil(TIMEOUT) { onActivity { !it.editor.dirty } }
+        assertTrue(Fixtures.documentXml(source.readBytes()).contains("Changed"))
     }
 
     @Test fun documentIsExposedAsAnEditableTextNode() {

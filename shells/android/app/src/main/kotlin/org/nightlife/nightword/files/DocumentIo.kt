@@ -2,16 +2,14 @@ package org.nightlife.nightword.files
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.io.IOException
+import java.io.InputStream
 
 /** Byte-level file access through the Storage Access Framework. The core never touches files. */
-class DocumentIo(private val resolver: ContentResolver, filesDir: File) {
-    /** Holds the bytes of a save until the provider has accepted them. */
-    val recoveryFile = File(filesDir, "recovery/unwritten.docx")
-
+class DocumentIo(private val resolver: ContentResolver) {
     class TooLarge : IOException()
 
     fun read(uri: Uri): ByteArray {
@@ -30,18 +28,24 @@ class DocumentIo(private val resolver: ContentResolver, filesDir: File) {
     }
 
     /**
-     * SAF has no atomic replace: "wt" truncates and rewrites. A copy is therefore kept in private
-     * storage first and removed only after the stream has closed without error.
+     * A grant for one document gives no access to its folder, so there is no sibling to write and
+     * rename over it: the document itself is truncated and rewritten, under [safeSave].
      */
-    fun write(uri: Uri, bytes: ByteArray) {
-        recoveryFile.parentFile?.mkdirs()
-        recoveryFile.writeBytes(bytes)
-        val output = resolver.openOutputStream(uri, "wt") ?: throw IOException("The provider cannot be written")
-        output.use {
-            it.write(bytes)
-            it.flush()
+    fun target(uri: Uri): SaveTarget = object : SaveTarget {
+        override fun open(): InputStream =
+            resolver.openInputStream(uri) ?: throw IOException("The provider returned no data")
+
+        override fun overwrite(content: InputStream) {
+            val file = resolver.openFileDescriptor(uri, "wt") ?: throw IOException("The provider cannot be written")
+            ParcelFileDescriptor.AutoCloseOutputStream(file).use { out ->
+                content.copyTo(out)
+                out.flush()
+                // Not every provider honours "t", and a pipe can be neither cut short nor synced: the
+                // read-back is what decides.
+                runCatching { out.channel.truncate(out.channel.position()) }
+                runCatching { out.fd.sync() }
+            }
         }
-        recoveryFile.delete()
     }
 
     fun displayName(uri: Uri): String? {
