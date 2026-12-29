@@ -15,20 +15,26 @@ san="-fsanitize=address,undefined -fno-sanitize-recover=all"
 warn="-std=c11 -Wall -Wextra -Werror -Ibridge/include"
 corpus=tests/corpus/docx
 mkdir -p "$t"
-rm -f "$t"/*.log "$t"/*.status
+rm -f "$t"/*.log "$t"/*.status "$t"/*.ended "$t"/*.a
 
-step() { # step NAME COMMAND...
+step() { # step NAME COMMAND...   NAME.status appears only once the command has ended
     name=$1
     shift
-    if "$@" > "$t/$name.log" 2>&1; then echo ok; else echo FAILED; fi > "$t/$name.status"
+    if "$@" > "$t/$name.log" 2>&1; then echo ok; else echo FAILED; fi > "$t/$name.ended"
+    mv "$t/$name.ended" "$t/$name.status"
+}
+after() { # wait for another step, and fail if it did
+    until [ -f "$t/$1.status" ]; do sleep 0.1; done
+    grep -q '^ok' "$t/$1.status" || { echo "$1 failed"; return 1; }
 }
 core() { (cd core && blood build . --emit staticlib "$@") | tail -3; }
 
 blood_tests() { (cd core && blood test); }
 corpus_current() { python3 -I tests/corpus/build_corpus.py --check; }
+library() { core --release -o "$t/libcore.a"; }
 contract() {
     # shellcheck disable=SC2086
-    core --release -o "$t/libcore.a" &&
+    after library &&
         xcrun clang $warn bridge/tests/contract_test.c "$t/libcore.a" -o "$t/contract_test" &&
         "$t/contract_test" "$corpus" || return 1
     # shellcheck disable=SC2086
@@ -40,9 +46,9 @@ contract() {
 }
 # Widths of the core against CoreText, and files made to exhaust a reader.
 native() {
-    until [ -f "$t/contract.status" ]; do sleep 0.2; done # for libcore.a
     # shellcheck disable=SC2086
-    xcrun clang $warn -framework CoreText -framework CoreFoundation bridge/tests/native_width.c "$t/libcore.a" -o "$t/native_width" &&
+    after library &&
+        xcrun clang $warn -framework CoreText -framework CoreFoundation bridge/tests/native_width.c "$t/libcore.a" -o "$t/native_width" &&
         "$t/native_width" core/fonts &&
         xcrun clang $warn -D_DARWIN_C_SOURCE bridge/tests/limits.c "$t/libcore.a" -o "$t/limits" &&
         python3 -I tests/corpus/hostile.py "$t/hostile" && python3 -I bridge/tests/limits.py "$t/limits" "$t/hostile"
@@ -97,6 +103,7 @@ step names sh bridge/tests/names_check.sh &
 step commands python3 -I core/tools/gen_commands.py --check &
 step header_diff sh bridge/tests/header_diff.sh &
 step blood_test blood_tests &
+step library library &
 step contract contract &
 step trap_probe trap_probe &
 step fuzz fuzz &
@@ -105,7 +112,7 @@ step dylib dylib &
 step ios_sim ios_sim &
 wait
 status=0
-for name in corpus names commands header_diff blood_test contract trap_probe dylib ios_sim fuzz native; do
+for name in corpus names commands header_diff blood_test library contract trap_probe dylib ios_sim fuzz native; do
     echo "== $name: $(cat "$t/$name.status")"
     cat "$t/$name.log"
     grep -q '^ok' "$t/$name.status" || status=1
