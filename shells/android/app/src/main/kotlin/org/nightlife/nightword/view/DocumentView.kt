@@ -147,15 +147,28 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     private val contentHeight: Float
         get() {
             val list = session?.geometry?.list ?: return 0f
-            val bottom = list.margin + maxOf(
-                list.lines.lastOrNull()?.let { it.y + it.height } ?: 0,
-                list.blocks.maxOfOrNull { it.y + it.height } ?: 0,
-            )
+            val bottom = if (list.totalHeight > 0) {
+                list.totalHeight
+            } else {
+                list.margin + maxOf(
+                    list.lines.lastOrNull()?.let { it.y + it.height } ?: 0,
+                    list.blocks.maxOfOrNull { it.y + it.height } ?: 0,
+                )
+            }
             return maxOf(list.pageHeight * list.pages, bottom) * scale + 2 * topGap
         }
 
     private fun clampScroll() {
         scrollPx = scrollPx.coerceIn(0f, maxOf(0f, contentHeight - height))
+        syncViewport()
+    }
+
+    /** With range layout the session holds only the lines around what is visible. */
+    private fun syncViewport() {
+        val s = session ?: return
+        if (height == 0) return
+        val top = ((scrollPx - topGap) / scale).toInt().coerceAtLeast(0)
+        guard { if (s.setViewport(top, (height / scale).toInt())) invalidate() }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -204,7 +217,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         list.blocks.forEach { drawBlock(canvas, list, it) }
         drawComposingUnderline(canvas, s)
 
-        if (!s.hasSelection && caretVisible && hasFocus()) {
+        if (!s.hasSelection && caretVisible && hasFocus() && s.geometry.covers(s.caret)) {
             val caret = s.geometry.caret(s.caret)
             fill.color = colors.caret
             val x = px(caret.x)
@@ -288,7 +301,6 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             announceTextChange(old)
         }
         announceSelection()
-        clampScroll()
         scrollToCaret()
         restartBlink()
         invalidate()
@@ -297,6 +309,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     fun scrollToCaret() {
         val s = session ?: return
         if (height == 0) return
+        guard { s.reveal() }
         val caret = s.geometry.caret(s.caret)
         val top = topGap + caret.y * scale
         val bottom = top + caret.height * scale
@@ -376,6 +389,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     override fun computeScroll() {
         if (scroller.computeScrollOffset()) {
             scrollPx = scroller.currY.toFloat()
+            syncViewport()
             postInvalidateOnAnimation()
         }
     }
@@ -492,10 +506,10 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             if (virtualViewId == HOST_VIEW_ID) {
                 val host = AccessibilityNodeInfo.obtain(view)
                 view.onInitializeAccessibilityNodeInfo(host)
-                list.blocks.indices.forEach { host.addChild(view, it) }
+                list.blocks.forEach { host.addChild(view, it.y) }
                 return host
             }
-            val block = list.blocks.getOrNull(virtualViewId) ?: return null
+            val block = list.blocks.firstOrNull { it.y == virtualViewId } ?: return null
             val bounds = Rect().also { blockBox(list, block).roundOut(it) }
             val visible = bounds.bottom > 0 && bounds.top < height
             val onScreen = IntArray(2).also { getLocationOnScreen(it) }

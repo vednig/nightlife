@@ -23,6 +23,10 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         private set
 
     private var layoutWidth = 612_000
+    // What is on screen, and what was fetched around it (contract 1.2 only), in milli-points.
+    private var viewHeight = 800_000
+    private var windowFrom = 0L
+    private var windowTo = 1_600_000L
     private var pendingMask = 0
     private var pendingValues = 0
     private var goalX: Int? = null
@@ -87,6 +91,67 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         changed(false)
     }
 
+    // ---- the layout window (contract 1.2) ----
+
+    /** Tells the session what is on screen. True if other lines were fetched for it. */
+    fun setViewport(top: Int, height: Int): Boolean {
+        if (!core.hasLayoutRange || height <= 0) return false
+        val resized = height != viewHeight
+        viewHeight = height
+        if (!resized && top >= windowFrom && top.toLong() + height <= windowTo) return false
+        openWindow(top - height / 2L)
+        return true
+    }
+
+    /** Makes sure the lines at and around [pos] are fetched. Nothing to do with a full layout. */
+    fun reveal(pos: Pos = caret) {
+        if (!core.hasLayoutRange || shows(pos)) return
+        // The core can say which lines are at a height, not where a position is, so bisect. A window of
+        // two pages at least cannot fall wholly into a gap before the end of the document.
+        var low = 0
+        var high = geometry.list.totalHeight
+        val span = maxOf(2L * viewHeight, 2L * geometry.list.pageHeight)
+        while (!geometry.covers(pos) && low < high) {
+            val middle = low + (high - low) / 2
+            openWindow(middle.toLong(), span)
+            val first = geometry.list.lines.firstOrNull()
+            val last = geometry.list.lines.lastOrNull()
+            when {
+                first == null || last == null -> high = middle
+                pos < Pos(first.para, first.start) -> high = minOf(middle, first.y)
+                pos > Pos(last.para, last.end) -> low = last.y + last.height
+                else -> break
+            }
+        }
+        if (geometry.covers(pos)) openWindow(geometry.caret(pos).y - viewHeight.toLong())
+    }
+
+    /** Covered, with a line on either side unless the document ends there. */
+    private fun shows(pos: Pos): Boolean {
+        if (!geometry.covers(pos)) return false
+        val line = geometry.lineOf(pos)
+        return (line > 0 || windowFrom == 0L) &&
+            (line < geometry.list.lines.lastIndex || windowTo >= geometry.list.totalHeight)
+    }
+
+    private fun openWindow(from: Long, span: Long = 2L * viewHeight) {
+        windowFrom = from.coerceAtLeast(0)
+        windowTo = windowFrom + span
+        relayout()
+    }
+
+    /** [format] sees only the lines held; a toggle has to judge the whole selection. */
+    private fun formatOfSelection(): Int {
+        reveal(caret)
+        if (!core.hasLayoutRange || !hasSelection) return format
+        reveal(start)
+        val top = geometry.caret(start).y
+        reveal(end)
+        val bottom = geometry.caret(end).let { it.y + it.height }
+        val whole = core.layoutRange(doc, layoutWidth, top.toLong(), bottom.toLong())
+        return (Geometry(DisplayList.parse(whole)).formatOf(start, end) and pendingMask.inv()) or pendingValues
+    }
+
     fun select(anchor: Pos, caret: Pos = anchor) {
         finishComposing()
         moveTo(index.clamp(anchor), index.clamp(caret))
@@ -131,10 +196,12 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     }
 
     fun moveVertical(lines: Int, extend: Boolean) {
+        reveal(caret)
         val x = goalX ?: geometry.caret(caret).x
         val step = if (lines > 0) 1 else -1
         var target = caret
         repeat(kotlin.math.abs(lines)) {
+            reveal(target)
             target = geometry.vertical(target, step, x) ?: if (step > 0) index.end else Pos.START
         }
         select(if (extend) anchor else target, target)
@@ -142,6 +209,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     }
 
     fun moveLineEdge(toEnd: Boolean, extend: Boolean) {
+        reveal(caret)
         val target = if (toEnd) geometry.lineEnd(caret) else geometry.lineStart(caret)
         select(if (extend) anchor else target, target)
     }
@@ -207,7 +275,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
 
     fun toggle(bit: Int) {
         finishComposing()
-        val value = if (format and bit != 0) 0 else bit
+        val value = if (formatOfSelection() and bit != 0) 0 else bit
         if (!hasSelection) {
             pendingMask = pendingMask or bit
             pendingValues = (pendingValues and bit.inv()) or value
@@ -382,7 +450,12 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     }
 
     private fun relayout() {
-        geometry = Geometry(DisplayList.parse(core.layout(doc, layoutWidth)))
+        val json = if (core.hasLayoutRange) {
+            core.layoutRange(doc, layoutWidth, windowFrom, windowTo)
+        } else {
+            core.layout(doc, layoutWidth)
+        }
+        geometry = Geometry(DisplayList.parse(json))
     }
 
     private fun changed(textChanged: Boolean) {
@@ -391,6 +464,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
             batchedText = batchedText || textChanged
             return
         }
+        reveal(caret)
         listeners.toList().forEach { it.onEditorChanged(textChanged) }
     }
 }

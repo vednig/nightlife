@@ -32,6 +32,9 @@ interface NlNative {
     fun commandList(ctx: Long, out: LongArray): Int
     fun docMarkSaved(ctx: Long, doc: Long): Int
     fun docBoundary(ctx: Long, doc: Long, para: Long, offset: Long, kind: Int, dir: Int, out: LongArray): Int
+    /** `NL_ABI_MINOR` of the header the glue was compiled against. */
+    fun headerAbiMinor(): Int
+    fun docLayoutRange(ctx: Long, doc: Long, width: Int, yFrom: Long, yTo: Long, out: LongArray): Int
 }
 
 /** JNI implementation, backed by `app/src/main/cpp/nightlife_jni.c`. */
@@ -70,4 +73,6 @@ object JniNative : NlNative {
     external override fun commandList(ctx: Long, out: LongArray): Int
     external override fun docMarkSaved(ctx: Long, doc: Long): Int
     external override fun docBoundary(ctx: Long, doc: Long, para: Long, offset: Long, kind: Int, dir: Int, out: LongArray): Int
+    external override fun headerAbiMinor(): Int
+    external override fun docLayoutRange(ctx: Long, doc: Long, width: Int, yFrom: Long, yTo: Long, out: LongArray): Int
 }

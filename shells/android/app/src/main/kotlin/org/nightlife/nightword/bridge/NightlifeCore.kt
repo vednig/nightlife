@@ -15,6 +15,8 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     private var ctx = 0L
     val abiMajor: Int
     val abiMinor: Int
+    /** Contract 1.2, when both the library and the header the glue was built with have it. */
+    val hasLayoutRange: Boolean
 
     init {
         trapped()?.let { throw it }
@@ -24,8 +26,11 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         check(0)
         abiMajor = version ushr 16
         abiMinor = version and 0xffff
+        val built = minOf(abiMinor, native.headerAbiMinor(), CLIENT_MINOR)
+        hasLayoutRange = abiMajor == CLIENT_MAJOR && built >= 2
         val out = LongArray(1)
-        call { native.ctxNew(CLIENT_MAJOR, CLIENT_MINOR, out) }
+        // 1.1 is the least this shell works with; an older core refuses the request.
+        call { native.ctxNew(CLIENT_MAJOR, maxOf(built, 1), out) }
         ctx = out[0]
     }
 
@@ -111,6 +116,10 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
 
     fun layout(doc: Long, widthMilliPt: Int): String =
         buffer { native.docLayout(ctx, doc, widthMilliPt, it) }.decodeToString()
+
+    /** The lines and blocks that intersect [yFrom, yTo), in the coordinates of [layout]. Needs [hasLayoutRange]. */
+    fun layoutRange(doc: Long, widthMilliPt: Int, yFrom: Long, yTo: Long): String =
+        buffer { native.docLayoutRange(ctx, doc, widthMilliPt, yFrom, yTo, it) }.decodeToString()
 
     fun commandList(): String = buffer { native.commandList(ctx, it) }.decodeToString()
 
@@ -200,7 +209,7 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         val traps: MutableMap<NlNative, NightlifeError.Trap> = Collections.synchronizedMap(IdentityHashMap())
 
         const val CLIENT_MAJOR = 1
-        const val CLIENT_MINOR = 1
+        const val CLIENT_MINOR = 2
         const val BOUNDARY_GRAPHEME = 1
         const val BOUNDARY_WORD = 2
         const val DIR_PREV = 0

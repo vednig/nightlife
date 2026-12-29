@@ -279,3 +279,26 @@ Java_org_nightlife_nightword_bridge_JniNative_docBoundary(JNIEnv *env, jobject s
     (*env)->SetLongArrayRegion(env, out, 0, 1, &out_j);
     return status;
 }
+
+JNIEXPORT jint JNICALL
+Java_org_nightlife_nightword_bridge_JniNative_headerAbiMinor(JNIEnv *env, jobject self)
+{
+    return NL_ABI_MINOR;
+}
+
+/* Contract 1.2. Against an older header this is a refusal, and NightlifeCore never calls it. */
+JNIEXPORT jint JNICALL
+Java_org_nightlife_nightword_bridge_JniNative_docLayoutRange(JNIEnv *env, jobject self, jlong ctx, jlong doc, jint width,
+                                                             jlong y_from, jlong y_to, jlongArray out)
+{
+#if NL_ABI_MINOR >= 2
+    uint64_t out_v = 0;
+    int32_t status = nl_doc_layout_range((uint64_t)ctx, (uint64_t)doc, (uint32_t)width, (uint64_t)y_from,
+                                         (uint64_t)y_to, &out_v);
+    jlong out_j = (jlong)out_v;
+    (*env)->SetLongArrayRegion(env, out, 0, 1, &out_j);
+    return status;
+#else
+    return NL_E_UNSUPPORTED;
+#endif
+}

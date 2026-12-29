@@ -21,6 +21,9 @@ class Geometry(val list: DisplayList) {
         return if (found >= 0) found else list.lines.lastIndex.coerceAtLeast(0)
     }
 
+    /** Whether a line holding [pos] is among these; a range layout holds only some. */
+    fun covers(pos: Pos): Boolean = list.lines.any { it.para == pos.para && pos.byte >= it.start && pos.byte <= it.end }
+
     fun caret(pos: Pos): Caret {
         if (list.lines.isEmpty()) return Caret(list.margin, list.margin, 17_000, 0)
         val i = lineOf(pos)

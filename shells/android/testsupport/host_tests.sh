@@ -13,7 +13,6 @@ rm -rf "$out" && mkdir -p "$out"
 jni="-I$jh/include -I$jh/include/darwin"
 if [ "$kind" = fake ]; then
     inc=$here/testsupport/contract
-    [ -f "$repo/bridge/include/nightlife.h" ] && inc=$repo/bridge/include
     clang -shared -fPIC -I"$inc" -I"$here/testsupport" "$here/testsupport/nightlife_FAKE_core.c" -lz -o "$out/libnightlife_core.dylib"
 else
     inc=$repo/bridge/include

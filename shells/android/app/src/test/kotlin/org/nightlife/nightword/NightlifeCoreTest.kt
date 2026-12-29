@@ -17,6 +17,7 @@ class NightlifeCoreTest {
     private var status = HashMap<String, Int>()
     private var trapOn: String? = null
     private var trap = 0
+    private var version = 0x00010001
     private var lastArgs: List<Any?> = emptyList()
     private val message = "offset is inside a UTF-8 character"
 
@@ -29,7 +30,7 @@ class NightlifeCoreTest {
         when (name) {
             "lastTrapCode" -> trap
             "lastTrapMessage" -> "index out of bounds".toByteArray()
-            "abiVersion" -> { trap = 0; 0x00010001 }
+            "abiVersion" -> { trap = 0; version }
             else -> {
                 calls += name
                 lastArgs = args.orEmpty().toList()
@@ -97,6 +98,16 @@ class NightlifeCoreTest {
         Thread { caught = runCatching { core.newDocument() }.exceptionOrNull() }.apply { start(); join() }
         assertTrue(caught is NightlifeError.WrongThread)
         assertTrue("docNew" !in calls)
+    }
+
+    @Test fun rangeLayoutNeedsBothTheLibraryAndTheHeaderAt12() {
+        version = 0x00010002
+        status["headerAbiMinor"] = 1
+        assertTrue(!NightlifeCore(native).hasLayoutRange)
+        assertEquals("[1, 1]", lastArgs.take(2).toString())
+        status["headerAbiMinor"] = 2
+        assertTrue(NightlifeCore(native).hasLayoutRange)
+        assertEquals("[1, 2]", lastArgs.take(2).toString())
     }
 
     @Test fun theShellAsksForContract11() {

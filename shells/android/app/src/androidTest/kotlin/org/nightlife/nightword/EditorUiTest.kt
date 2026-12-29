@@ -275,7 +275,7 @@ class EditorUiTest {
             val provider = view.accessibilityNodeProvider!!
             val host = provider.createAccessibilityNodeInfo(AccessibilityNodeProvider.HOST_VIEW_ID)!!
             assertEquals(1, host.childCount)
-            assertEquals(block.label, provider.createAccessibilityNodeInfo(0)!!.contentDescription.toString())
+            assertEquals(block.label, provider.createAccessibilityNodeInfo(block.y)!!.contentDescription.toString())
         }
         screenshot("05-fidelity-banner")
         compose.onNodeWithTag("details").performClick()

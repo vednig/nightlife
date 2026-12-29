@@ -11,14 +11,15 @@ option(NL_ALLOW_FAKE "Allow the test-double core when the real library is absent
 # -PnlHeaderDir=<dir> builds against a normative header that is not yet merged into this checkout.
 set(NL_HEADER_DIR "" CACHE PATH "Directory holding the normative nightlife.h")
 
-if(NL_HEADER_DIR AND EXISTS ${NL_HEADER_DIR}/nightlife.h)
+if(NL_ALLOW_FAKE AND NOT EXISTS ${CORE_SO})
+  # The test double has its own header, which also declares what it models ahead of the core.
+  set(NL_INCLUDE ${SHELL_DIR}/testsupport/contract)
+elseif(NL_HEADER_DIR AND EXISTS ${NL_HEADER_DIR}/nightlife.h)
   set(NL_INCLUDE ${NL_HEADER_DIR})
 elseif(EXISTS ${REPO_DIR}/bridge/include/nightlife.h)
   set(NL_INCLUDE ${REPO_DIR}/bridge/include)
-elseif(NL_ALLOW_FAKE)
-  set(NL_INCLUDE ${SHELL_DIR}/testsupport/contract)
 else()
-  message(FATAL_ERROR "bridge/include/nightlife.h is missing; a release build requires the normative header.")
+  message(FATAL_ERROR "bridge/include/nightlife.h is missing; a build with the real core requires the normative header.")
 endif()
 
 add_library(nightlife_jni SHARED nightlife_jni.c)

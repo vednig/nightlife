@@ -136,6 +136,57 @@ abstract class CoreContractChecks {
         }
     }
 
+    /** Contract 1.2 exists only in the test double so far: no real core exports it. */
+    @Test fun testDoubleOnly_rangeLayoutFetchesTheViewportAndFollowsTheCaret() {
+        assumeTrue("The real core does not export nl_doc_layout_range yet", fakeCore)
+        var full = 0
+        var ranged = 0
+        val spy = object : NlNative by JniNative {
+            override fun docLayout(ctx: Long, doc: Long, width: Int, out: LongArray): Int {
+                full++
+                return JniNative.docLayout(ctx, doc, width, out)
+            }
+
+            override fun docLayoutRange(ctx: Long, doc: Long, width: Int, yFrom: Long, yTo: Long, out: LongArray): Int {
+                ranged++
+                return JniNative.docLayoutRange(ctx, doc, width, yFrom, yTo, out)
+            }
+        }
+        NightlifeCore(spy).use { spied ->
+            assertTrue(spied.hasLayoutRange)
+            val body = (0 until 300).joinToString("") { Fixtures.paragraph("line $it") }
+            val session = EditorSession(spied, spied.openDocx(Fixtures.docx(body)))
+            fun paragraphsHeld() = session.geometry.list.lines.map { it.para }
+            fun boldRuns() = Regex("<w:b\\s*/>").findAll(Fixtures.documentXml(spied.saveDocx(session.doc))).count()
+
+            session.setViewport(0, 400_000)
+            assertEquals(0, paragraphsHeld().first())
+            assertTrue("${paragraphsHeld().size} lines held", paragraphsHeld().size < 60)
+
+            session.moveDocumentEdge(toEnd = true, extend = false)
+            assertEquals(299, paragraphsHeld().last())
+            session.moveDocumentEdge(toEnd = false, extend = false)
+            assertEquals(0, paragraphsHeld().first())
+            session.select(Pos(150, 2))
+            assertTrue(session.geometry.covers(session.caret))
+            session.moveVertical(40, extend = false)
+            assertEquals(190, session.caret.para)
+            session.moveVertical(-40, extend = false)
+            assertEquals(150, session.caret.para)
+
+            // Bold the end only. Selecting all then holds nothing but bold lines, yet the toggle must bold the rest.
+            session.select(Pos(250, 0), session.index.end)
+            session.toggle(1)
+            assertEquals(50, boldRuns())
+            session.selectAll()
+            session.toggle(1)
+            assertEquals(300, boldRuns())
+
+            assertEquals(0, full)
+            assertTrue(ranged > 0)
+        }
+    }
+
     @Test fun everyG1ShortcutComesFromTheCore() {
         val registry = CommandRegistry.parse(core.commandList())
         assertTrue(registry.conflicts.isEmpty())

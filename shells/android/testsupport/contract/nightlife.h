@@ -1,4 +1,7 @@
 /*
+ * TEST DOUBLE HEADER, not normative: the v1.1 header of core f81e2e7, plus the v1.2 nl_doc_layout_range
+ * declaration transcribed from docs/BRIDGE.md, which no real core exports yet.
+ *
  * Nightlife core — C ABI v1.1. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
  * bridge/tests/header_diff.sh checks these prototypes against the ones the Blood compiler emits.
  *
@@ -30,7 +33,7 @@ extern "C" {
 #endif
 
 #define NL_ABI_MAJOR 1
-#define NL_ABI_MINOR 1
+#define NL_ABI_MINOR 2
 
 #define NL_OK 0
 #define NL_E_INVALID_HANDLE 1
@@ -86,6 +89,10 @@ int32_t nl_doc_save_docx(uint64_t ctx, uint64_t doc, uint64_t *out_buf);
  * clean state; edits made after that save keep the document dirty. NL_E_INVALID_ARG if the document
  * was never saved. */
 int32_t nl_doc_mark_saved(uint64_t ctx, uint64_t doc);
+
+/* v1.2: nl_doc_layout restricted to what intersects [y_from, y_to); adds "total_h" and "rev". */
+int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt, uint64_t y_from, uint64_t y_to,
+                            uint64_t *out_buf);
 /* Also discards the document's open transaction, if any. */
 int32_t nl_doc_close(uint64_t ctx, uint64_t doc);
 

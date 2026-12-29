@@ -14,6 +14,8 @@ data class DisplayList(
     val blocks: List<Block> = emptyList(),
     /** [margin] is the left one. */
     val marginRight: Int = margin,
+    /** Height of the whole document; 0 if the core does not say (full layouts before 1.2). */
+    val totalHeight: Int = 0,
 ) {
     data class Block(val kind: String, val y: Int, val height: Int, val label: String)
 
@@ -89,6 +91,7 @@ data class DisplayList(
             return DisplayList(
                 page.getInt("w"), page.getInt("h"), page.getInt("margin"), lines, root.optInt("pages", 1).coerceAtLeast(1),
                 blocks, page.optJSONObject("margins")?.optInt("right", page.getInt("margin")) ?: page.getInt("margin"),
+                root.optInt("total_h", 0),
             )
         }
     }

@@ -185,11 +185,11 @@ static uint64_t buf_new(uint64_t ctx, Str s) {
 
 /* ---------- context and buffers ---------- */
 
-uint32_t nl_abi_version(void) { trap_code = 0; return 0x00010001; }
+uint32_t nl_abi_version(void) { trap_code = 0; return 0x00010002; }
 
 int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) {
     trap_code = 0;
-    if (major != 1 || minor > 1) return NL_E_VERSION;
+    if (major != 1 || minor > 2) return NL_E_VERSION;
     Ctx *c = calloc(1, sizeof *c);
     c->thread = pthread_self();
     *out = handle_new(H_CTX, 0, c);
@@ -738,7 +738,9 @@ static void json_text(Str *s, const uint8_t *t, size_t n) {
     }
 }
 
-static void emit_line(Str *s, const Para *p, size_t para, size_t a, size_t b, uint32_t y, uint32_t margin, int *first) {
+static void emit_line(Str *s, const Para *p, size_t para, size_t a, size_t b, uint32_t y, uint32_t margin, int *first,
+                      uint64_t from, uint64_t to) {
+    if (y >= to || y + LINE_H <= from) return;
     str_printf(s, "%s{\"para\":%zu,\"y\":%u,\"baseline\":%u,\"h\":%d,\"runs\":[", *first ? "" : ",", para, y, y + BASELINE, LINE_H);
     *first = 0;
     uint32_t x = margin;
@@ -768,9 +770,11 @@ static void emit_line(Str *s, const Para *p, size_t para, size_t a, size_t b, ui
     str_puts(s, "]}");
 }
 
-int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width, uint64_t *out) {
+static int32_t layout(uint64_t ctx, uint64_t doc, uint32_t width, uint64_t from, uint64_t to, uint64_t *out) {
     CTX(c);
     DOC(d);
+    if (width == 0) width = 612000;
+    if (from > to) return fail(c, NL_E_INVALID_ARG, "The range is reversed");
     if (width < 36000) return fail(c, NL_E_RANGE, "Page width is too small");
     uint32_t margin = width / 8 < MARGIN ? width / 8 : MARGIN;
     uint32_t column = width - 2 * margin, y = MARGIN;
@@ -791,15 +795,24 @@ int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width, uint64_t *out)
                 k += utf8_len(p->text[k]);
             }
             if (k < p->n && last_space > start) k = last_space;
-            emit_line(&s, p, i, start, k, y, margin, &first);
+            emit_line(&s, p, i, start, k, y, margin, &first, from, to);
             y += LINE_H;
             start = k;
         } while (start < p->n);
         y += 6000;
     }
-    str_puts(&s, "]}");
+    str_printf(&s, "],\"total_h\":%u,\"rev\":%llu,\"pages\":%u}", y + MARGIN, (unsigned long long)d->edits,
+               (y + MARGIN + PAGE_H - 1) / PAGE_H);
     *out = buf_new(ctx, s);
     return NL_OK;
+}
+
+int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width, uint64_t *out) {
+    return layout(ctx, doc, width, 0, UINT64_MAX, out);
+}
+
+int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width, uint64_t from, uint64_t to, uint64_t *out) {
+    return layout(ctx, doc, width, from, to, out);
 }
 
 int32_t nl_command_list(uint64_t ctx, uint64_t *out) {
