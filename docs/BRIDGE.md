@@ -174,3 +174,29 @@ int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t byte
 
 `unsupported[].handling` adds `"placeholder-rendered"`. The banner text shells show must say the construct is
 **visible as a placeholder and preserved on save**, not merely "preserved".
+
+---
+
+# Contract v1.2 (G1 round-1 performance fix) — additive
+
+`nl_abi_version()` = `0x00010002`. Source: PERF-001 (performance critic, reports/round-1/performance.json): a
+keystroke on 101 pages cost 24.9 ms median / 37.0 ms p95 in core alone, because every call re-lays out the whole
+document and serialises a 3.6 MB display list.
+
+```c
+int32_t nl_doc_layout_range(uint64_t ctx, uint64_t doc, uint32_t width_milli_pt,
+                            uint64_t y_from, uint64_t y_to, uint64_t *out_buf);
+/* Same JSON as nl_doc_layout, but "lines" and "blocks" hold only the entries whose [y, y+h) intersects
+   [y_from, y_to), in the same absolute stacked-canvas coordinates. Adds "total_h" (milli-pt height of the whole
+   document) and "rev" (u64 layout revision; changes whenever any line moves). "pages" stays the full count.
+   y_from > y_to -> NL_E_ARG. Ranges past the end return empty arrays, not an error. */
+```
+
+Normative requirements:
+- Core keeps layout per paragraph. An edit re-breaks only the paragraphs it touched; following paragraphs are shifted,
+  not re-broken, unless pagination moves them across a page boundary (then only their y changes).
+- `nl_doc_layout` (full) stays, for tests and printing; shells MUST use `nl_doc_layout_range` with their viewport
+  (plus at most one viewport of overscan) on every edit and scroll.
+- Budget (core only, release, Apple M4 class): txn commit + `nl_doc_layout_range` for one 1,000 pt viewport on the
+  101-page perf fixture ≤ 4 ms p95, and independent of document length within 2× from 11 to 202 pages.
+  End-to-end keystroke-to-paint stays ≤ 16 ms (SPEC budget).

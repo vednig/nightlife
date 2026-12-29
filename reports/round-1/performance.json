@@ -1,0 +1,76 @@
+{
+  "critic": "performance",
+  "round": 1,
+  "target": "t3/docx-core-bridge-slice@c24b8ab",
+  "score": 55,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "PERF-001",
+      "severity": "blocker",
+      "area": "keystroke-to-paint (SPEC §9, B-05)",
+      "evidence": "core/layout/layout.blood:34-58 (display_list lays out every block of the document on every call, no cache or range); core/bridge/exports.blood:96 (nl_buf_copy copies byte by byte); measured on t3/docx-core-bridge-slice@c24b8ab with a C harness over the release staticlib",
+      "expected": "Keystroke-to-paint <= 16 ms (p95) on a 100-page DOCX. The core is only part of that path, so core work must be well below 16 ms.",
+      "actual": "101-page fixture, n=500, 1-min load gated below 8: txn begin+insert+commit 0.01 ms; nl_doc_layout median 20.3 / p95 30.6 ms; copying the 3,587,411-byte display list median 4.4 / p95 5.6 ms; total median 24.9 / p95 37.0 ms (CPU time 24.8 / 33.6). The same layout+copy work after undo/redo in the earlier pass, the fastest seen: 21.2-21.3 median, 21.8-22.7 p95. Fresh process (n=25): layout alone 17.9 / 19.4 ms. No sample set on 100 pages was within budget. The 75-page (50k-word) fixture also misses: 16.2 / 18.8 ms in its fastest pass, 21.5 / 31.6 in the other. 202 pages: 43.3 / 86.4 ms. One 1 MB paragraph: about 77 ms. 100k short paragraphs: about 127 ms. For scale only, NSJSONSerialization of the 101-page display list takes another 41.1 / 42.9 ms (n=30); the shells' own parsers were not measured.",
+      "repro": "Generate a DOCX that lays out to >= 100 pages (about 67k words, mixed bold/italic runs). Open it, then repeat: nl_txn_begin, nl_txn_insert_text 1 byte mid-document, nl_txn_commit, nl_doc_layout(612000), nl_buf_len, nl_buf_copy, nl_buf_free. Time each call with CLOCK_UPTIME_RAW.",
+      "required_fix": "Make keystroke cost independent of document length: cache line breaks and page positions per paragraph and relayout only from the edited block; let the shell fetch only changed or visible lines/pages (ABI v1.1 range or delta call); replace the full JSON display list (BRIDGE.md already plans a binary form for G2); copy buffers in bulk.",
+      "acceptance_test": "On the >= 100-page fixture, 500 mid-document keystrokes (begin, insert, commit, layout/delta, copy) on a release build have p95 well under 16 ms, leaving room for shell decode and paint (suggest core p95 <= 8 ms), and 200-page p95 is no more than 1.2x the 100-page p95. Then measure input-to-presented-frame in a shell."
+    },
+    {
+      "id": "PERF-002",
+      "severity": "major",
+      "area": "DOCX open, pathological input",
+      "evidence": "core/codecs/docx/facts.blood:22-30 (note() does a linear search of all facts for every construct); sample(1) of the open shows the time in that comparison loop and memcmp",
+      "expected": "Open time grows about linearly with input size; a 227 KB file does not block the UI thread for seconds (open is synchronous in G1, DR-0003 §4).",
+      "actual": "One paragraph holding N distinct unknown elements <w:x0/>..<w:xN/>: nl_doc_open_docx CPU 46 ms (N=5k), 202 ms (10k), 578 ms (20k), 2,540 ms (40k), 14,302 ms (100k; 15.1 s wall, 226,860-byte file). Control with 100k copies of one name: 19.5 ms. The 100-page open budget does not cover this file, but the growth is quadratic.",
+      "repro": "Zip a minimal package whose word/document.xml body is <w:p>, then ''.join(f'<w:x{i}/>' for i in range(100000)), then <w:r><w:t>a</w:t></w:r></w:p>; time nl_doc_open_docx.",
+      "required_fix": "Index facts by (construct, handling, location) in a map, and cap the number of distinct fact entries (aggregate the rest as 'other').",
+      "acceptance_test": "The 100k-distinct-names file opens in under 200 ms and doubling N no more than about doubles the time."
+    },
+    {
+      "id": "PERF-003",
+      "severity": "minor",
+      "area": "edit latency, pathological paragraph",
+      "evidence": "core/model/paragraph.blood:27-32 (tidy clones the accumulated text for each merged run)",
+      "expected": "The first edit of a paragraph is linear in its length.",
+      "actual": "Paragraph of N identical runs, first nl_txn_insert_text (CPU): 1.8 ms (N=5k), 6.3 ms (10k), 27.8 ms (20k), 187.6 ms (40k). Later edits 0.03 ms. Control with 40k runs that cannot merge: 3.7 ms.",
+      "repro": "word/document.xml = one <w:p> with 40000 copies of <w:r><w:t xml:space=\"preserve\">ab </w:t></w:r>; open, then time one 1-byte insert.",
+      "required_fix": "Append into the last merged item's string in place (move it out of the vector) rather than cloning it per run.",
+      "acceptance_test": "First insert on the 40k-run paragraph takes under 10 ms."
+    },
+    {
+      "id": "PERF-004",
+      "severity": "minor",
+      "area": "perf regression coverage",
+      "evidence": "docs/BENCHMARKS.md:30 (fixtures in tests/corpus/perf/ are 'not created yet'); bridge/BUILD_RESULTS.md 'Speed' is a single run on 76 pages of plain text",
+      "expected": "A seeded perf fixture generator and timing harness are checked in, so budget results are reproducible and regressions are caught.",
+      "actual": "Neither exists. Every row in BENCHMARKS.md is still 'unmeasured'. The one quoted 'typing one letter 0.01 ms' is the model edit only; the layout each keystroke also needs was 17.2 ms in the same note.",
+      "repro": "git ls-tree -r --name-only c24b8ab tests/corpus | grep -i perf   (no output)",
+      "required_fix": "Add the fixture generator and a 20+-run median/p95 harness, including keystroke (edit + layout + copy), and record results in BENCHMARKS.md.",
+      "acceptance_test": "A checked-in command regenerates the fixtures and prints B-02, B-05 (core part) and B-07 with hardware and commit."
+    },
+    {
+      "id": "PERF-005",
+      "severity": "nit",
+      "area": "budgets that could not be run",
+      "evidence": "docs/BENCHMARKS.md:38-47 and docs/decisions/DR-0003-scope-interpretations.md §5",
+      "expected": "Every SPEC §9 budget is measured, or reported as not measured.",
+      "actual": "CANNOT_RUN: cold start <= reference+10% (no shell cold-start harness in the target, reference apps not installed); idle memory <= reference+15% (no reference app; only core-process memory measured); 60 fps scroll (no shell in the target); end-to-end open-to-painted and keystroke-to-paint (no shell in the target); mobile cold start and battery (no physical device); Windows, Linux, Android and iOS timings; any minimum-spec hardware. Open and save results below are core-only and are not a pass of the end-to-end budgets.",
+      "repro": "cmd: git ls-tree --name-only c24b8ab   (no shells/ directory)",
+      "required_fix": "Measure these once shells, reference builds and devices exist.",
+      "acceptance_test": "Each row in docs/BENCHMARKS.md has a measured value or a current CANNOT_RUN reason."
+    }
+  ],
+  "novel_probes": [
+    "METHOD: commit c24b8ab1dfd16b442cf2d1dc802ff21ddb5c99eeef80105a7d41d0fb3569bfc1, clean clone; Blood 0.0.26; `blood build . --release --target macos-arm64 --emit staticlib` with BLOOD_CPU=generic (as bridge/build_all.sh ships), libcore.a sha256 d76015f579ce881a...; C harness, clang -O2, QOS_CLASS_USER_INTERACTIVE, CLOCK_UPTIME_RAW wall plus thread CPU time. Mac16,12, Apple M4, 10 cores, 16 GiB, macOS 15.8.3 (24H241). DEVIATIONS: on battery (BENCHMARKS.md asks for mains); shared machine, 1-min load peaked above 400 during the session. Large-fixture runs were repeated with each fixture starting below load 8 (5/15-min averages still 25-55), so p95 and max carry contention. p95 = nearest rank. Warm = 1 discarded iteration then 50 measured in one process (keystrokes 500). Cold = 25 fresh processes after 1 discarded; OS file cache NOT purged (needs root), so cold means a cold process only. Save = nl_doc_save_docx + buffer copy, and for 'to rename' also write, F_FULLFSYNC, rename.",
+    "FIXTURES: Python zipfile, seeded; styles.xml, rsid/proofErr/lang run markup, ~10% bold and ~10% italic runs, a 4x6 table every 40 paragraphs, one 128px PNG per 10 pages. p100: 67,200 words, core reports 101 pages, 4,824 lines, 997 paragraphs, 722,690 bytes (document.xml 1.24 MB), sha256 c26c07257d758160... . The core lays out neither tables nor images, so a 50,000-word file (about 100 Word pages) reports only 75 core pages. Saved output reopened with the same paragraph count.",
+    "OPEN, 101 pages, open+layout+copy, median/p95 ms (budget 1000, no paint): warm n=50 27.5/31.5; fresh process n=25 28.2/29.7 (46.0/84.6 in the contended pass); nl_doc_open_docx alone 5.8/6.8. Core portion within budget.",
+    "SAVE, 101 pages, edited document, median/p95 ms (budget 800): to buffer 11.6/14.2 warm; to rename with F_FULLFSYNC 16.9/19.5 warm, 16.5/27.4 fresh process. Unedited save 1.2/1.4. Core portion within budget.",
+    "UNDO/REDO, 101 pages: nl_doc_undo/redo themselves <=0.01 ms p95; undo of a paragraph split 0.23/0.42 ms. With the relayout a shell must do: 21.2/22.7 ms in the fastest pass, 33.9/94.2 (undo) and 33.7/83.7 (redo) in the gated pass. Enter (split) + layout: 21.4/23.4 and 35.8/63.9. No SPEC budget for undo; the cost is layout (PERF-001).",
+    "MEMORY, /usr/bin/time -l, open + one layout, 3 runs, peak RSS: context with an empty document 2.1 MB; 11 pages ~5 MB; 51 pages ~15 MB; 101 pages 28.1-31.8 MB (peak footprint ~16 MB); 202 pages ~59 MB. Core process only, not idle app memory.",
+    "SOAK (leak probe): phys_footprint over 200 open-layout-close cycles, 1000 keystroke+layout, then 200 edit+save. 101 pages: 4.8 -> 13.9 -> 18.2 MB, flat from keystroke 250 to the end. 202 pages: 14.5 -> 27.2 -> ~32 MB, drifting within 31-36 MB. Open-close cycles alone crept from 12.2 to 13.9 MB (101 pages) and 21.2 to 27.2 MB (202 pages) between cycle 50 and 200; not traced. No leak of practical size seen. Peak RSS of ~165 MB (101 pages) and ~277 MB (202 pages) in the benchmark loops is a high-water mark, not retained growth in this soak.",
+    "SCALING, pages 11/51/101/202 (median ms, gated or quiet pass): open 0.5/2.7/5.8/12.5; layout 1.6/8.7/17.7-20.3/34.9; keystroke total 2.0/10.5/24.9/43.3; edited save to buffer 1.0/5.2/11.6/31.1. Layout and open are linear in size; save is slightly above linear from 101 to 202 pages. No quadratic behaviour in page count. The problem is that per-keystroke work is O(document).",
+    "PATHOLOGICAL: one 1 MB paragraph (with and without spaces), 100k one-letter paragraphs: no crash or trap; open+layout CPU 80-180 ms, keystroke layout ~62-89 ms CPU (PERF-001).",
+    "PATHOLOGICAL: N distinct unknown element names and N identical mergeable runs, each with a same-size control; both grow quadratically (PERF-002, PERF-003)."
+  ]
+}
