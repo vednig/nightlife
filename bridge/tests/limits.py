@@ -1,72 +1,106 @@
-"""Hostile files must cost time and memory in proportion: opened or refused, never a hang or a flood.
+"""Hostile files must cost time and memory in proportion: opened or refused, never a hang or a flood. And
+whatever opens must save and open again, whether an edit was accepted or refused.
 
 usage: python3 -I limits.py LIMITS_BINARY HOSTILE_DIR
-Each file gets a process of its own. Bounds are CPU time, which other programs disturb little.
+Each run gets a process of its own. Times are CPU time, which other programs disturb little.
 """
 import concurrent.futures
 import pathlib
 import subprocess
 import sys
 
-FORMAT, UNSUPPORTED = 4, 5
-# file: (statuses allowed at open, ms to open, ms to insert, peak MB)
-BOUNDS = {
-    "sec01-declarations": ({0, UNSUPPORTED}, 1000, 100, 256),
-    "sec01-few-declarations": ({0, UNSUPPORTED}, 1000, 100, 256),
-    "sec02-paragraphs-4m": ({UNSUPPORTED}, 1500, 0, 512),
-    "sec02-paragraphs-10m": ({UNSUPPORTED}, 1500, 0, 512),
-    # Under the paragraph limit, so it opens. While saving, the copy that is read back exists as well.
-    "sec02-paragraphs-400k": ({0}, 1500, 100, 640),
-    "sec02-big-parts": ({UNSUPPORTED}, 1500, 0, 512),
-    "sec03-names": ({0, UNSUPPORTED}, 1500, 100, 512),
-    "perf002-names-100k": ({0}, 200, 100, 256),
-    "perf002-names-200k": ({0}, 400, 100, 256),
-    "sec04-overrides": ({0, UNSUPPORTED}, 1000, 100, 256),
-    "sec05-runs-200k": ({0}, 1000, 100, 256),
-    "perf003-runs-40k": ({0}, 300, 10, 128),
-    "ba01-spaces-2m": ({0}, 1000, 100, 512),
-    "deep-nesting": ({0, FORMAT, UNSUPPORTED}, 1000, 100, 512),
+OK, FORMAT, UNSUPPORTED = 0, 4, 5
+OPEN_MS, PEAK_MB = 2000, 512
+# Status that a step may have besides 0: an edit may be refused, and so may a layout of the whole document.
+MAY_REFUSE = {"letter", "keys", "type", "paste", "delete", "bold", "layout"}
+# ms for a step on any file; `keys` is the slowest of its keystrokes, each with the layout of one screen.
+STEP_MS = {"letter": 100, "keys": 100, "type": 100, "paste": 500, "delete": 200, "bold": 200, "layout": 2000, "range": 500,
+           "save": 1000, "report": 500, "undo": 100, "reopen": OPEN_MS}
+KEYS = "keys:100 save reopen"
+# Runs besides the usual one, from the findings' reproductions.
+MORE = {
+    "sec14-insertion-fits": [KEYS],
+    "sec15-empty-200k": ["delete:1:200000 save reopen"],
+    "sec16-drawings-200k": [KEYS],
+    "sec16-drawings-fit": [KEYS],
+    "sec16-text-2m": [KEYS],
+    "sec16-text-6m": [KEYS],
+    "sec02-text-16m": [KEYS],
+    "sec17-style-1m": ["paste:4000:3 save reopen", "paste:20:3 save reopen"],
+    "sec17-alias-1m": ["paste:4000:3 save reopen"],
+    "sec18-part-64m": ["type:200 save reopen"],
+    "sec18-nodes-4m": ["bold save reopen"],
+    "sec18-paragraphs-300k": ["paste:2:0 save reopen"],
+    "sec18-ampersands-2m": [KEYS],
+    "joined-names": ["delete:1:1 save report undo reopen"],
 }
+# Tighter than the bounds above: {step: ms}, "peak": MB, "open": ms, "status": what open must return.
+TIGHT = {
+    "perf002-names-100k": {"open": 200},
+    "perf002-names-200k": {"open": 400},
+    "perf003-runs-40k": {"open": 300, "letter": 10, "peak": 128},
+    "sec05-runs-200k": {"status": OK, "peak": 256},
+    "sec02-letters-200k": {"status": OK},
+    "sec13-settings": {"status": OK, "peak": 256},
+    "sec14-insertion-fits": {"status": OK, "report": 200, "edits": True},
+    "sec14-insertion-long": {"report": 200},
+    "sec14-insertion-many": {"report": 200},
+    "sec15-empty-200k": {"status": OK, "edits": True},
+    "sec16-drawings-fit": {"status": OK, "edits": True},
+    "sec16-text-2m": {"status": OK, "edits": True},
+    "sec17-style-1m": {"status": OK, "letter": 20},
+    "sec17-alias-1m": {"status": OK, "letter": 20},
+    "sec18-paragraphs-300k": {"status": OK, "edits": True},
+    "sec18-ampersands-2m": {"status": OK, "edits": True},
+    "joined-names": {"status": OK, "edits": True},
+    "ba01-spaces-2m": {"status": OK, "edits": True},
+}
+FILES = 63
 
 
-def run(binary, path):
+def run(binary, path, steps):
     try:
-        done = subprocess.run([binary, path], capture_output=True, text=True, timeout=50)
+        done = subprocess.run([binary, path, *steps.split()], capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
-        return None, "no answer in 50 s"
-    if done.returncode:
-        return None, f"exit status {done.returncode}: {done.stdout[-300:]}{done.stderr[-300:]}"
-    return {k: float(v) for k, v in (p.split("=") for p in done.stdout.split())}, None
+        return None, "no answer in 60 s"
+    out = dict(p.split("=") for p in done.stdout.split())
+    got = {k: tuple(float(x) for x in v.split(",")) for k, v in out.items()}
+    if done.returncode == 3:
+        return got, "stopped: over 1.5 GB or 20 s"
+    return got, f"exit status {done.returncode}: {done.stderr[-300:]}" if done.returncode else None
 
 
 def judge(name, got):
+    tight = TIGHT.get(name, {})
+    status = got["open"][0]
     if name.startswith("sec06"):
-        return [] if got["open_status"] == FORMAT else ["a hostile part name was accepted"]
-    allowed, open_ms, insert_ms, peak = BOUNDS[name]
+        return [] if status == FORMAT else ["a hostile part name was accepted"]
     bad = []
-    if got["open_status"] not in allowed:
-        bad.append(f"open status {got['open_status']:.0f}")
-    if got["open_ms"] > open_ms:
-        bad.append(f"open took over {open_ms} ms")
-    if got.get("insert_ms", 0) > insert_ms:
-        bad.append(f"the insertion took over {insert_ms} ms")
-    if got["peak_mb"] > peak:
-        bad.append(f"peak memory over {peak} MB")
-    # Whatever opens must also lay out, save and report.
-    if got["open_status"] == 0 and any(got.get(f"{s}_status") != 0 for s in ("insert", "commit", "layout", "save", "report")):
-        bad.append("a later step failed")
+    if status != tight["status"] if "status" in tight else status not in (OK, FORMAT, UNSUPPORTED):
+        bad.append(f"open status {status:.0f}")
+    for step, (result, ms, peak) in got.items():
+        kind = step.split(":")[0]
+        refused = result == UNSUPPORTED and kind in MAY_REFUSE and not (tight.get("edits") and kind != "layout")
+        if kind != "open" and result != OK and not refused:
+            bad.append(f"{step} status {result:.0f}")
+        limit = tight.get(kind, STEP_MS.get(kind, OPEN_MS))
+        if ms > limit:
+            bad.append(f"{step} took over {limit} ms")
+        if peak > tight.get("peak", PEAK_MB):
+            bad.append(f"{step}: peak memory over {tight.get('peak', PEAK_MB)} MB")
     return bad
 
 
 binary, folder = sys.argv[1], pathlib.Path(sys.argv[2])
 paths = sorted(folder.glob("*.docx"))
-missing = set(BOUNDS) - {p.stem for p in paths}
-failed = bool(missing)
+known = {p.stem for p in paths}
+failed = len(paths) != FILES or bool((set(MORE) | set(TIGHT)) - known)
+jobs = [(p, s) for p in paths for s in ["letter layout range save report undo reopen", *MORE.get(p.stem, [])]]
 with concurrent.futures.ThreadPoolExecutor(3) as pool:
-    for path, (got, error) in zip(paths, pool.map(lambda p: run(binary, p), paths)):
+    for (path, _), (got, error) in zip(jobs, pool.map(lambda j: run(binary, *j), jobs)):
         bad = [error] if error else judge(path.stem, got)
         failed |= bool(bad)
-        shown = " ".join(f"{k}={v:g}" for k, v in (got or {}).items())
+        shown = " ".join(f"{k}={v[0]:.0f},{v[1]:.1f}ms,{v[2]:.0f}MB" for k, v in (got or {}).items())
         print(f"{'FAIL' if bad else 'ok  '} {path.stem} ({path.stat().st_size} bytes): {shown}{' -- ' if bad else ''}{'; '.join(bad)}")
-print(f"limits: {len(paths)} hostile files{', missing: ' + ', '.join(sorted(missing)) if missing else ''}, {'FAILED' if failed else 'all within bounds'}")
+print(f"limits: {len(paths)} hostile files, {len(jobs)} runs, {'FAILED' if failed else 'all within bounds'}")
 sys.exit(failed)

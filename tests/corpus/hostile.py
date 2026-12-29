@@ -18,18 +18,25 @@ RELS = (
 )
 
 
-def package(body, extra=(), overrides=""):
+SETTINGS = "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"
+
+
+def document(body):
+    return f'<w:document xmlns:w="{W}"><w:body>{body}</w:body></w:document>'
+
+
+def package(body, extra=(), overrides="", main=None, part="word/document.xml"):
     types = (
         f'<Types xmlns="{CT}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-        f'<Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="{MAIN}"/>'
+        f'<Default Extension="xml" ContentType="application/xml"/><Override PartName="/{part}" ContentType="{MAIN}"/>'
         f"{overrides}</Types>"
     )
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in [
             ("[Content_Types].xml", types),
-            ("_rels/.rels", RELS),
-            ("word/document.xml", f'<w:document xmlns:w="{W}"><w:body>{body}</w:body></w:document>'),
+            ("_rels/.rels", RELS.replace("word/document.xml", part)),
+            (part, main or document(body)),
             *extra,
         ]:
             info = zipfile.ZipInfo("x", (2024, 1, 1, 0, 0, 0))
@@ -62,8 +69,59 @@ def files():
     yield "ba01-spaces-2m", package('<w:p><w:r><w:t xml:space="preserve">a' + " " * 2_000_000 + "</w:t></w:r></w:p>")
     yield "deep-nesting", package("<w:p>" + "<w:ins>" * 200_000 + "</w:ins>" * 200_000 + "</w:p>")
     for i, name in enumerate(["../../evil", "/abs/evil2", "word\\..\\..\\evil3", "word/Document.xml", "word/./document.xml",
-                              "word//document.xml", "word/a%2fb.xml", "word/evil."]):
+                              "word//document.xml", "word/a%2fb.xml", "word/evil.",
+                              "word/.. /x", "word/x\n.xml", "C:/evil", "word/" + "n" * 300]):
         yield f"sec06-name-{i}", package(text, [(name, "x")])
+    # reports/round-2/security-ip-core.json
+    for name, size, children in [("sec11-prefix-100k", 100_000, "<x/>" * 100_000), ("sec11-prefix-10k", 10_000, "<x/>" * 20_000),
+                                 ("sec11-prefix-tabs", 3000, None)]:
+        q = "q" * size
+        inner = children or f"<{q}:t>" + "\t" * 1_000_000 + f"</{q}:t>"
+        yield name, package("", main=f'<{q}:document xmlns:{q}="{W}"><{q}:body><{q}:p><{q}:r>{inner}</{q}:r></{q}:p></{q}:body></{q}:document>')
+    for name, size, piece, count in [("sec12-comments-20k", 200_000, "<!---->", 20_000), ("sec12-comments-10k", 100_000, "<!---->", 10_000),
+                                     ("sec12-instructions-10k", 100_000, "<?x?>", 10_000)]:
+        yield name, package(f'<w:p><w:r><w:rPr><w:rStyle w:val="{"s" * size}"/></w:rPr>{piece * count}<w:t>a</w:t></w:r></w:p>')
+    for name, size in [("sec04-type-8m", 8_000_000), ("sec04-type-60m", 60_000_000)]:
+        yield name, package("<w:p/>", [(f"e/{i}.bin", b"") for i in range(19_990)], f'<Default Extension="bin" ContentType="{"q" * size}"/>')
+    for name, part in [("sec13-long-name-settings", "word/" + "s" * 65_000 + ".xml"), ("sec13-settings", "word/settings.xml")]:
+        yield name, package("<w:p/>", [(part, "<x>" + "<trackRevisions/>" * 3_900_000 + "</x>")], f'<Override PartName="/{part}" ContentType="{SETTINGS}"/>')
+    for name, part in [("sec13-long-name-blocks", "word/" + "m" * 60_000 + ".xml"), ("sec13-blocks", "word/main.xml")]:
+        yield name, package("<x/>" * 3_900_000 + "<w:p/>", part=part)
+    styled = '<w:r><w:rPr><w:b/></w:rPr><w:t>' + "a" * 400 + "</w:t></w:r><w:r><w:t>" + "a" * 400 + "</w:t></w:r>"
+    yield "sec14-insertion-long", package(f'<w:p><w:ins w:id="1">{styled * 20_000}</w:ins></w:p>')
+    yield "sec14-insertion-many", package('<w:p><w:ins w:id="1">' + styled.replace("a" * 400, "aaaa") * 200_000 + "</w:ins></w:p>")
+    # As much of it as one paragraph may hold.
+    yield "sec14-insertion-fits", package('<w:p><w:ins w:id="1">' + styled.replace("a" * 400, "aaaa") * 5_000 + "</w:ins></w:p>")
+    yield "sec15-empty-200k", package(text + "<w:p/>" * 200_000)
+    yield "sec02-proof-4m", package("<w:p>" + "<w:proofErr/>" * 3_999_900 + "<w:r><w:t>a</w:t></w:r></w:p>")
+    yield "sec02-tables-3900k", package("<w:tbl/>" * 3_900_000)
+    yield "sec02-letters-500k", package(text * 500_000)
+    yield "sec02-letters-200k", package(text * 200_000)
+    yield "sec02-text-16m", package("<w:p><w:r><w:t>" + "a" * 16_777_216 + "</w:t></w:r></w:p>")
+    yield "sec02-drawings-1m", package("<w:p>" + "<w:r><w:drawing/></w:r>" * 1_000_000 + "</w:p>")
+    yield "sec02-anchors-2m", package("<w:p><w:r>" + "<w:sym/>" * 2_000_000 + "</w:r></w:p>")
+    drawing = '<w:r><w:drawing><a n="0123456789012345678901234567890123456789"/></w:drawing></w:r>'
+    yield "sec16-drawings-200k", package(f"<w:p>{drawing * 200_000}<w:r><w:t>a</w:t></w:r></w:p>")
+    yield "sec16-drawings-fit", package(f"<w:p>{drawing * 8_000}<w:r><w:t>a</w:t></w:r></w:p>")
+    yield "sec16-text-6m", package("<w:p><w:r><w:t>" + "a" * 6_000_000 + "</w:t></w:r></w:p>")
+    yield "sec16-text-2m", package("<w:p><w:r><w:t>" + "a" * 2_000_000 + "</w:t></w:r></w:p>")
+    word = "<w:r><w:t>abcdef</w:t></w:r>"
+    yield "sec17-style-1m", package(f'<w:p><w:pPr><w:pStyle w:val="{"s" * 1_000_000}"/></w:pPr>{word}</w:p>')
+    yield "sec17-alias-1m", package(
+        f'<w:p><w:sdt><w:sdtPr><w:alias w:val="{"s" * 1_000_000}"/></w:sdtPr><w:sdtContent>{word}</w:sdtContent></w:sdt></w:p>')
+    frame = len(document(text))
+    yield "sec18-part-64m", package(text + "<!--" + "c" * (67_108_864 - frame - 7) + "-->")
+    yield "sec18-nodes-4m", package("<w:p><w:r><w:t>ab</w:t></w:r>" + "<w:proofErr/>" * 3_999_970 + "</w:p>")
+    yield "sec18-paragraphs-500k", package("<w:p/>" * 500_000)
+    yield "sec18-paragraphs-300k", package("<w:p/>" * 300_000)
+    # Longer when written than in memory.
+    yield "sec18-ampersands-2m", package("<w:p><w:r><w:t>" + "&#38;" * 2_000_000 + "</w:t></w:r></w:p>")
+    # Scanning costs that grow with the square of something.
+    yield "nested-names", package("<w:p>" + "".join(f'<a xmlns:p{i}="u">' for i in range(20_000)) + "<w:x/>" + "</a>" * 20_000 + "<w:r><w:t>a</w:t></w:r></w:p>")
+    # Joined with the paragraph before, every run may have to declare what the containers declared.
+    chain = "".join(f'<w:ins xmlns:p{i}="urn:{i}">' for i in range(30))
+    yield "joined-names", package(f'{text}<w:p xmlns:z="urn:z">{chain}{"<w:r><p1:x/><w:t>a</w:t></w:r>" * 4_000}{"</w:ins>" * 30}</w:p>')
+    yield "root-names", package(text, main=f'<w:document xmlns:w="{W}"' + "".join(f' xmlns:q{i}="{W}"' for i in range(100_000)) + f"><w:body>{text}</w:body></w:document>")
 
 
 if __name__ == "__main__":
