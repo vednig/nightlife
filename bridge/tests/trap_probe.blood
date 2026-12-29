@@ -1,0 +1,13 @@
+/// Test only. run_tests.sh builds a scratch copy of the core with this file added, so the contract
+/// test can see a real trap inside a context. The shipped library does not contain it.
+namespace nightlife.bridge
+
+@export("nl_test_trap")
+pub fn nl_test_trap(ctx: u64, index: u64) -> i32 {
+    run(ctx, { mut s => Result<u64, Fault>.Ok(out_of_bounds(s, index)) }).code
+}
+
+priv fn out_of_bounds(s: State, index: u64) -> u64 {
+    let v: Vec<u64> = [s.issued]
+    v[index]
+}

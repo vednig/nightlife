@@ -1,0 +1,426 @@
+/* Contract test for docs/BRIDGE.md v1.0: every function, its error paths, and trap reporting.
+ * usage: contract_test <corpus dir>   (tests/corpus/docx) */
+#include "nightlife.h"
+
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int checks, failures;
+
+/* Every call must leave the trap record clear, whatever status it returns. */
+#define EXPECT(call, want)                                                                              \
+    do {                                                                                                \
+        int32_t got_ = nl_check(call);                                                                  \
+        checks++;                                                                                       \
+        if (got_ != (want)) {                                                                           \
+            failures++;                                                                                 \
+            printf("FAIL %s:%d  %s = %d, want %d (trap %d)\n", __FILE__, __LINE__, #call, got_, (want), \
+                   blood_last_trap_code());                                                             \
+        }                                                                                               \
+    } while (0)
+#define TRUE(cond)                                                       \
+    do {                                                                 \
+        checks++;                                                        \
+        if (!(cond)) {                                                   \
+            failures++;                                                  \
+            printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);       \
+        }                                                                \
+    } while (0)
+
+static const uint64_t MADE_UP[] = {0, 1, 42, 0x1234567890abcdefULL, UINT64_MAX};
+#define FOR_BAD(h) for (size_t i_ = 0, once_ = 1; i_ < 5; i_++, once_ = 1) for (uint64_t h = MADE_UP[i_]; once_; once_ = 0)
+
+static const uint8_t *B(const char *s) { return (const uint8_t *)s; }
+
+/* Buffer contents as a NUL-terminated string; frees the buffer handle. */
+static char *text_of(uint64_t ctx, uint64_t buf, size_t *len_out) {
+    uint64_t len = 0;
+    EXPECT(nl_buf_len(ctx, buf, &len), NL_OK);
+    char *s = malloc(len + 1);
+    EXPECT(nl_buf_copy(ctx, buf, (uint8_t *)s, len), NL_OK);
+    s[len] = 0;
+    EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    if (len_out) *len_out = len;
+    return s;
+}
+
+static int para_is(uint64_t ctx, uint64_t doc, uint64_t para, const char *want) {
+    uint64_t buf = 0;
+    EXPECT(nl_doc_paragraph_text(ctx, doc, para, &buf), NL_OK);
+    char *s = text_of(ctx, buf, NULL);
+    int same = strcmp(s, want) == 0;
+    if (!same) printf("  paragraph %llu is \"%s\", want \"%s\"\n", (unsigned long long)para, s, want);
+    free(s);
+    return same;
+}
+
+static int last_error_has(uint64_t ctx, const char *part) {
+    uint64_t buf = 0;
+    EXPECT(nl_ctx_last_error(ctx, &buf), NL_OK);
+    char *s = text_of(ctx, buf, NULL);
+    int has = strstr(s, part) != NULL;
+    if (!has) printf("  last error is \"%s\", want \"%s\"\n", s, part);
+    free(s);
+    return has;
+}
+
+static uint8_t *read_file(const char *dir, const char *name, size_t *len) {
+    char path[4096];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) { printf("cannot open %s\n", path); exit(2); }
+    fseek(f, 0, SEEK_END);
+    *len = (size_t)ftell(f);
+    rewind(f);
+    uint8_t *d = malloc(*len + 1);
+    if (fread(d, 1, *len, f) != *len) exit(2);
+    fclose(f);
+    return d;
+}
+
+static void test_version_and_context(void) {
+    uint64_t ctx = 7;
+    TRUE(nl_abi_version() == 0x00010000u);
+    TRUE(blood_last_trap_code() == 0);
+    EXPECT(nl_ctx_new(2, 0, &ctx), NL_E_VERSION);
+    TRUE(ctx == 0);
+    EXPECT(nl_ctx_new(0, 0, &ctx), NL_E_VERSION);
+    EXPECT(nl_ctx_new(1, 1, &ctx), NL_E_VERSION);
+    EXPECT(nl_ctx_new(1, 0, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_ctx_new(1, 0, &ctx), NL_OK);
+    TRUE(ctx != 0);
+    FOR_BAD(h) EXPECT(nl_ctx_free(h), NL_E_INVALID_HANDLE);
+    uint64_t doc = 0, buf = 0;
+    EXPECT(nl_doc_new(ctx, &doc), NL_OK);
+    TRUE(last_error_has(ctx, ""));
+    EXPECT(nl_doc_close(ctx, 99), NL_E_INVALID_HANDLE);
+    TRUE(last_error_has(ctx, "not an open document"));
+    EXPECT(nl_ctx_last_error(ctx, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_ctx_free(ctx), NL_OK);
+    EXPECT(nl_ctx_free(ctx), NL_E_INVALID_HANDLE); /* double free */
+    EXPECT(nl_ctx_last_error(ctx, &buf), NL_E_INVALID_HANDLE);
+    EXPECT(nl_doc_close(ctx, doc), NL_E_INVALID_HANDLE); /* children went with it */
+}
+
+static void test_buffers(uint64_t ctx) {
+    uint64_t buf = 0, len = 0;
+    uint8_t dst[8192];
+    EXPECT(nl_command_list(ctx, &buf), NL_OK);
+    EXPECT(nl_buf_len(ctx, buf, &len), NL_OK);
+    TRUE(len > 100 && len < sizeof dst);
+    EXPECT(nl_buf_len(ctx, buf, NULL), NL_E_INVALID_ARG);
+    memset(dst, 0xAA, sizeof dst);
+    EXPECT(nl_buf_copy(ctx, buf, dst, len - 1), NL_E_RANGE);
+    TRUE(dst[0] == 0xAA);
+    EXPECT(nl_buf_copy(ctx, buf, NULL, len), NL_E_INVALID_ARG);
+    EXPECT(nl_buf_copy(ctx, buf, dst, len + 1), NL_OK);
+    TRUE(dst[0] == '{' && dst[len] == 0xAA);
+    FOR_BAD(h) {
+        EXPECT(nl_buf_len(ctx, h, &len), NL_E_INVALID_HANDLE);
+        EXPECT(nl_buf_copy(ctx, h, dst, sizeof dst), NL_E_INVALID_HANDLE);
+        EXPECT(nl_buf_free(ctx, h), NL_E_INVALID_HANDLE);
+    }
+    EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    EXPECT(nl_buf_free(ctx, buf), NL_E_INVALID_HANDLE); /* double free */
+    EXPECT(nl_buf_len(ctx, buf, &len), NL_E_INVALID_HANDLE);
+}
+
+static void test_handles_are_typed_and_scoped(uint64_t ctx) {
+    uint64_t other = 0, doc = 0, buf = 0, n = 0, foreign = 0;
+    EXPECT(nl_ctx_new(1, 0, &other), NL_OK);
+    EXPECT(nl_doc_new(ctx, &doc), NL_OK);
+    EXPECT(nl_doc_new(other, &foreign), NL_OK);
+    TRUE(doc != foreign);
+    EXPECT(nl_doc_paragraph_count(ctx, foreign, &n), NL_E_INVALID_HANDLE);
+    EXPECT(nl_doc_paragraph_count(other, doc, &n), NL_E_INVALID_HANDLE);
+    EXPECT(nl_command_list(ctx, &buf), NL_OK);
+    EXPECT(nl_doc_close(ctx, buf), NL_E_INVALID_HANDLE);
+    EXPECT(nl_buf_free(ctx, doc), NL_E_INVALID_HANDLE);
+    EXPECT(nl_txn_commit(ctx, doc), NL_E_INVALID_HANDLE);
+    EXPECT(nl_doc_paragraph_count(doc, doc, &n), NL_E_INVALID_HANDLE);
+    EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    EXPECT(nl_ctx_free(other), NL_OK);
+}
+
+static void test_documents(uint64_t ctx, const char *corpus) {
+    uint64_t doc = 5, buf = 5, n = 0;
+    uint32_t dirty = 9, did = 9;
+    size_t len = 0, len2 = 0;
+    EXPECT(nl_doc_new(ctx, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_new(ctx, &doc), NL_OK);
+    EXPECT(nl_doc_paragraph_count(ctx, doc, &n), NL_OK);
+    TRUE(n == 1);
+    EXPECT(nl_doc_paragraph_count(ctx, doc, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_paragraph_text(ctx, doc, 1, &buf), NL_E_RANGE);
+    TRUE(buf == 0);
+    EXPECT(nl_doc_paragraph_text(ctx, doc, UINT64_MAX, &buf), NL_E_RANGE);
+    EXPECT(nl_doc_paragraph_text(ctx, doc, 0, NULL), NL_E_INVALID_ARG);
+    TRUE(para_is(ctx, doc, 0, ""));
+    EXPECT(nl_doc_is_dirty(ctx, doc, &dirty), NL_OK);
+    TRUE(dirty == 0);
+    EXPECT(nl_doc_is_dirty(ctx, doc, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_undo(ctx, doc, &did), NL_OK);
+    TRUE(did == 0);
+    EXPECT(nl_doc_redo(ctx, doc, &did), NL_OK);
+    TRUE(did == 0);
+    EXPECT(nl_doc_undo(ctx, doc, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_redo(ctx, doc, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_fidelity_report(ctx, doc, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_save_docx(ctx, doc, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_layout(ctx, doc, 612000, NULL), NL_E_INVALID_ARG);
+    FOR_BAD(h) {
+        EXPECT(nl_doc_paragraph_count(ctx, h, &n), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_paragraph_text(ctx, h, 0, &buf), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_fidelity_report(ctx, h, &buf), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_is_dirty(ctx, h, &dirty), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_save_docx(ctx, h, &buf), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_undo(ctx, h, &did), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_redo(ctx, h, &did), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_layout(ctx, h, 612000, &buf), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_close(ctx, h), NL_E_INVALID_HANDLE);
+        EXPECT(nl_doc_new(h, &n), NL_E_INVALID_HANDLE);
+        EXPECT(nl_command_list(h, &n), NL_E_INVALID_HANDLE);
+    }
+
+    /* New document -> save -> reopen, twice, with identical bytes. */
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+    char *a = text_of(ctx, buf, &len);
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+    char *b = text_of(ctx, buf, &len2);
+    TRUE(len == len2 && memcmp(a, b, len) == 0 && memcmp(a, "PK", 2) == 0);
+    uint64_t again = 0;
+    EXPECT(nl_doc_open_docx(ctx, (uint8_t *)a, len, &again), NL_OK);
+    EXPECT(nl_doc_close(ctx, again), NL_OK);
+    free(a);
+    free(b);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    EXPECT(nl_doc_close(ctx, doc), NL_E_INVALID_HANDLE); /* double close */
+
+    /* Input checks. */
+    EXPECT(nl_doc_open_docx(ctx, NULL, 0, &doc), NL_E_FORMAT);
+    TRUE(doc == 0);
+    EXPECT(nl_doc_open_docx(ctx, NULL, 10, &doc), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_open_docx(ctx, B("PK"), 2, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_doc_open_docx(ctx, B("garbage"), 7, &doc), NL_E_FORMAT);
+    const struct { const char *name; int32_t status; const char *why; } bad[] = {
+        {"90-corrupt.docx", NL_E_FORMAT, "damaged"},         {"91-truncated.docx", NL_E_FORMAT, "damaged"},
+        {"92-encrypted.docx", NL_E_UNSUPPORTED, "encrypted"}, {"93-legacy.doc", NL_E_UNSUPPORTED, "legacy"},
+        {"94-not-a-zip.docx", NL_E_FORMAT, "damaged"}};
+    for (size_t i = 0; i < 5; i++) {
+        uint8_t *d = read_file(corpus, bad[i].name, &len);
+        EXPECT(nl_doc_open_docx(ctx, d, len, &doc), bad[i].status);
+        TRUE(last_error_has(ctx, bad[i].why));
+        free(d);
+    }
+
+    /* A real file: fidelity report and an edit that keeps the table. */
+    uint8_t *d = read_file(corpus, "03-table.docx", &len);
+    EXPECT(nl_doc_open_docx(ctx, d, len, &doc), NL_OK);
+    memset(d, 0, len); /* the core copied it */
+    free(d);
+    EXPECT(nl_doc_fidelity_report(ctx, doc, &buf), NL_OK);
+    a = text_of(ctx, buf, NULL);
+    TRUE(strstr(a, "\"construct\":\"w:tbl\",\"count\":1,\"handling\":\"preserved-verbatim\"") != NULL);
+    TRUE(strstr(a, "\"content_loss\":false") != NULL);
+    free(a);
+    uint64_t txn = 0;
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("Edited. "), 8), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+    a = text_of(ctx, buf, &len);
+    EXPECT(nl_doc_open_docx(ctx, (uint8_t *)a, len, &again), NL_OK);
+    free(a);
+    TRUE(para_is(ctx, again, 0, "Edited. Before the table."));
+    EXPECT(nl_doc_fidelity_report(ctx, again, &buf), NL_OK);
+    a = text_of(ctx, buf, NULL);
+    TRUE(strstr(a, "\"construct\":\"w:tbl\",\"count\":1") != NULL);
+    free(a);
+    EXPECT(nl_doc_close(ctx, again), NL_OK);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+}
+
+static void test_transactions(uint64_t ctx) {
+    uint64_t doc = 0, txn = 0, second = 7, buf = 0, n = 0;
+    uint32_t dirty = 0, did = 0;
+    EXPECT(nl_doc_new(ctx, &doc), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, &second), NL_E_TXN_STATE);
+    TRUE(second == 0);
+    EXPECT(nl_doc_undo(ctx, doc, &did), NL_E_TXN_STATE);
+    EXPECT(nl_doc_redo(ctx, doc, &did), NL_E_TXN_STATE);
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_E_TXN_STATE);
+    FOR_BAD(h) {
+        EXPECT(nl_txn_begin(ctx, h, &second), NL_E_INVALID_HANDLE);
+        EXPECT(nl_txn_insert_text(ctx, h, 0, 0, B("x"), 1), NL_E_INVALID_HANDLE);
+        EXPECT(nl_txn_delete_text(ctx, h, 0, 0, 1), NL_E_INVALID_HANDLE);
+        EXPECT(nl_txn_set_format(ctx, h, 0, 0, 1, 1, 1), NL_E_INVALID_HANDLE);
+        EXPECT(nl_txn_commit(ctx, h), NL_E_INVALID_HANDLE);
+        EXPECT(nl_txn_abort(ctx, h), NL_E_INVALID_HANDLE);
+    }
+
+    /* Insert: UTF-8, boundaries, ranges, control characters, paragraph splits. */
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("h\xc3\xa9llo"), 6), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("\xff\xfe"), 2), NL_E_UTF8);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("\xc3"), 1), NL_E_UTF8);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("\xed\xa0\x80"), 3), NL_E_UTF8); /* surrogate */
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 2, B("x"), 1), NL_E_RANGE);           /* inside é */
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 7, B("x"), 1), NL_E_RANGE);
+    EXPECT(nl_txn_insert_text(ctx, txn, 1, 0, B("x"), 1), NL_E_RANGE);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, UINT64_MAX, B("x"), 1), NL_E_RANGE);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, NULL, 1), NL_E_INVALID_ARG);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, NULL, 0), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("a\0b"), 3), NL_E_INVALID_ARG);
+    TRUE(para_is(ctx, doc, 0, "h\xc3\xa9llo")); /* failures changed nothing */
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 3, B("1\n2"), 3), NL_OK);
+    EXPECT(nl_doc_paragraph_count(ctx, doc, &n), NL_OK);
+    TRUE(n == 2 && para_is(ctx, doc, 0, "h\xc3\xa9" "1") && para_is(ctx, doc, 1, "2llo"));
+
+    /* Delete: inside, boundary, joining, past the end. */
+    EXPECT(nl_txn_delete_text(ctx, txn, 0, 2, 1), NL_E_RANGE);
+    EXPECT(nl_txn_delete_text(ctx, txn, 0, 0, 2), NL_E_RANGE);
+    EXPECT(nl_txn_delete_text(ctx, txn, 1, 0, 5), NL_E_RANGE);
+    EXPECT(nl_txn_delete_text(ctx, txn, 0, 0, UINT64_MAX), NL_E_RANGE);
+    EXPECT(nl_txn_delete_text(ctx, txn, 0, 3, 3), NL_OK); /* "1", the break, "2" */
+    TRUE(para_is(ctx, doc, 0, "h\xc3\xa9llo"));
+
+    /* Format. */
+    EXPECT(nl_txn_set_format(ctx, txn, 0, 0, 3, NL_FORMAT_BOLD, NL_FORMAT_BOLD), NL_OK);
+    EXPECT(nl_txn_set_format(ctx, txn, 0, 0, 2, 1, 1), NL_E_RANGE);
+    EXPECT(nl_txn_set_format(ctx, txn, 0, 0, 7, 1, 1), NL_E_RANGE);
+    EXPECT(nl_txn_set_format(ctx, txn, 0, 0, 3, 8, 8), NL_E_INVALID_ARG);
+
+    EXPECT(nl_doc_is_dirty(ctx, doc, &dirty), NL_OK);
+    TRUE(dirty == 1);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_E_TXN_STATE);
+    EXPECT(nl_txn_abort(ctx, txn), NL_E_TXN_STATE);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("x"), 1), NL_E_TXN_STATE);
+    EXPECT(nl_txn_delete_text(ctx, txn, 0, 0, 1), NL_E_TXN_STATE);
+    EXPECT(nl_txn_set_format(ctx, txn, 0, 0, 1, 1, 1), NL_E_TXN_STATE);
+
+    /* Abort restores; one commit is one undo step. */
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("gone\n"), 5), NL_OK);
+    EXPECT(nl_txn_abort(ctx, txn), NL_OK);
+    EXPECT(nl_txn_abort(ctx, txn), NL_E_TXN_STATE);
+    TRUE(para_is(ctx, doc, 0, "h\xc3\xa9llo"));
+    EXPECT(nl_doc_undo(ctx, doc, &did), NL_OK);
+    TRUE(did == 1 && para_is(ctx, doc, 0, ""));
+    EXPECT(nl_doc_is_dirty(ctx, doc, &dirty), NL_OK);
+    TRUE(dirty == 0);
+    EXPECT(nl_doc_undo(ctx, doc, &did), NL_OK);
+    TRUE(did == 0);
+    EXPECT(nl_doc_redo(ctx, doc, &did), NL_OK);
+    TRUE(did == 1 && para_is(ctx, doc, 0, "h\xc3\xa9llo"));
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+    EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    EXPECT(nl_doc_is_dirty(ctx, doc, &dirty), NL_OK);
+    TRUE(dirty == 0);
+
+    /* Closing the document ends its transaction. */
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_E_TXN_STATE);
+}
+
+static void test_layout_and_commands(uint64_t ctx) {
+    uint64_t doc = 0, txn = 0, buf = 0;
+    EXPECT(nl_doc_new(ctx, &doc), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("Hello"), 5), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_layout(ctx, doc, 0, &buf), NL_E_RANGE);
+    EXPECT(nl_doc_layout(ctx, doc, 35999, &buf), NL_E_RANGE);
+    EXPECT(nl_doc_layout(ctx, doc, UINT32_MAX, &buf), NL_E_RANGE);
+    EXPECT(nl_doc_layout(ctx, doc, 612000, &buf), NL_OK);
+    char *a = text_of(ctx, buf, NULL);
+    TRUE(strcmp(a, "{\"v\":1,\"page\":{\"w\":612000,\"h\":792000,\"margin\":72000},\"pages\":1,\"lines\":[{\"para\":0,\"y\":72000,"
+                   "\"baseline\":82474,\"h\":13428,\"runs\":[{\"x\":72000,\"w\":23176,\"text\":\"Hello\",\"byte_start\":0,"
+                   "\"font\":\"Carlito\",\"size\":11000,\"b\":0,\"i\":0,\"u\":0,\"advances\":[6854,5473,2524,2524,5801]}]}],"
+                   "\"caret_stops\":\"advances\"}") == 0);
+    EXPECT(nl_doc_layout(ctx, doc, 612000, &buf), NL_OK);
+    char *b = text_of(ctx, buf, NULL);
+    TRUE(strcmp(a, b) == 0);
+    free(a);
+    free(b);
+    EXPECT(nl_command_list(ctx, NULL), NL_E_INVALID_ARG);
+    EXPECT(nl_command_list(ctx, &buf), NL_OK);
+    a = text_of(ctx, buf, NULL);
+    TRUE(strstr(a, "\"id\":\"format.bold\"") && strstr(a, "Ctrl+B") && strstr(a, "Cmd+B"));
+    free(a);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+}
+
+static uint64_t shared_ctx;
+
+static void *other_thread(void *entered) {
+    uint64_t doc = 0;
+    if (entered) blood_thread_enter();
+    EXPECT(nl_doc_new(shared_ctx, &doc), NL_E_THREAD);
+    EXPECT(nl_ctx_free(shared_ctx), NL_E_THREAD);
+    EXPECT(nl_ctx_free(12345), NL_E_INVALID_HANDLE);
+    /* A thread can have a context of its own. */
+    uint64_t own = 0;
+    EXPECT(nl_ctx_new(1, 0, &own), NL_OK);
+    EXPECT(nl_doc_new(own, &doc), NL_OK);
+    EXPECT(nl_ctx_free(own), NL_OK);
+    if (entered) blood_thread_leave();
+    return NULL;
+}
+
+static void test_threads(uint64_t ctx) {
+    shared_ctx = ctx;
+    for (int entered = 0; entered < 2; entered++) {
+        pthread_t t;
+        pthread_create(&t, NULL, other_thread, entered ? &shared_ctx : NULL);
+        pthread_join(t, NULL);
+    }
+    uint64_t doc = 0; /* still ours, still working */
+    EXPECT(nl_doc_new(ctx, &doc), NL_OK);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+}
+
+#ifdef NL_TRAP_PROBE
+int32_t nl_test_trap(uint64_t ctx, uint64_t index);
+
+static void test_trap(void) {
+    uint64_t ctx = 0, sound = 0, doc = 0;
+    EXPECT(nl_ctx_new(1, 0, &ctx), NL_OK);
+    EXPECT(nl_ctx_new(1, 0, &sound), NL_OK);
+    EXPECT(nl_test_trap(ctx, 0), NL_OK);
+    int32_t raw = nl_test_trap(ctx, 5);
+    TRUE(raw == 0 && blood_last_trap_code() != 0 && blood_last_trap_msg() != NULL);
+    TRUE(nl_check(raw) == NL_E_TRAP);
+    printf("trap probe: status %d, trap code %d, message \"%s\"\n", raw, blood_last_trap_code(), blood_last_trap_msg());
+    EXPECT(nl_doc_new(ctx, &doc), NL_E_INTERNAL); /* the context is lost, and says so */
+    EXPECT(nl_ctx_free(ctx), NL_OK);
+    EXPECT(nl_ctx_free(ctx), NL_E_INVALID_HANDLE);
+    EXPECT(nl_doc_new(sound, &doc), NL_OK); /* others are not affected */
+    EXPECT(nl_ctx_free(sound), NL_OK);
+}
+#endif
+
+int main(int argc, char **argv) {
+    const char *corpus = argc > 1 ? argv[1] : "tests/corpus/docx";
+    uint64_t ctx = 0;
+    setvbuf(stdout, NULL, _IONBF, 0);
+    test_version_and_context();
+    EXPECT(nl_ctx_new(NL_ABI_MAJOR, NL_ABI_MINOR, &ctx), NL_OK);
+    test_buffers(ctx);
+    test_handles_are_typed_and_scoped(ctx);
+    test_documents(ctx, corpus);
+    test_transactions(ctx);
+    test_layout_and_commands(ctx);
+    test_threads(ctx);
+    EXPECT(nl_ctx_free(ctx), NL_OK);
+#ifdef NL_TRAP_PROBE
+    test_trap();
+#endif
+    printf("contract_test: %d checks, %d failures\n", checks, failures);
+    return failures != 0;
+}
