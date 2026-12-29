@@ -36,7 +36,8 @@ final class WordDocument: NSDocument {
 
     override func data(ofType typeName: String) throws -> Data {
         try MainActor.assumeIsolated {
-            editor.commitMarked()
+            // The editor has shown why; saving without the word would hide that it is missing.
+            guard editor.commitMarked() else { throw CocoaError(.userCancelled) }
             return try editor.document.saveDocx()
         }
     }

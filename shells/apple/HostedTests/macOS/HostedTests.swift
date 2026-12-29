@@ -328,6 +328,28 @@ final class HostedTests: XCTestCase {
         XCTAssertNil(window.attachedSheet)
     }
 
+    /// The word being composed stays on screen, its message appears once, and a save doesn't leave the word out.
+    func testRefusedCompositionStaysAndStopsASave() throws {
+        try XCTSkipIf(Engine.isTestDouble, "the double has no limits")
+        let document = try open(fixture("huge-paragraph.docx")), window = try window(document), canvas = try canvas(document)
+        let none = NSRange(location: NSNotFound, length: 0)
+        canvas.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: none)
+        canvas.insertText("日本", replacementRange: none)
+        wait("the message") { window.attachedSheet != nil }
+        window.endSheet(try XCTUnwrap(window.attachedSheet))
+        window.makeFirstResponder(nil)
+        pause(0.5)
+        XCTAssertNil(window.attachedSheet, "losing the focus must not bring the message up again")
+        XCTAssertEqual(document.editor?.marked?.text, "日本")
+        XCTAssertThrowsError(try document.data(ofType: "org.openxmlformats.wordprocessingml.document")) {
+            XCTAssertEqual(($0 as? CocoaError)?.code, .userCancelled)
+        }
+        wait("the message for the save") { window.attachedSheet != nil }
+        window.endSheet(try XCTUnwrap(window.attachedSheet))
+        XCTAssertEqual(document.editor?.marked?.text, "日本")
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
     func testMenuBarMirrorsTheRegistry() throws {
         _ = try newDocument()
         let registry = try XCTUnwrap(Engine.registry), bar = try XCTUnwrap(NSApp.mainMenu)

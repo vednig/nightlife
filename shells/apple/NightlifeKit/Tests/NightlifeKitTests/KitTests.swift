@@ -506,6 +506,40 @@ final class KitTests: XCTestCase {
         XCTAssertEqual(errors.count, 0)
     }
 
+    /// A word being composed isn't lost when the core won't take it, however the composition ends.
+    func testRefusedEditKeepsTheComposition() throws {
+        guard ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] != "fake" else { throw XCTSkip("the double has no limits") }
+        let editor = try open("huge-paragraph.docx")
+        var errors = 0
+        editor.onError = { _ in errors += 1 }
+        let caret = TextPosition(para: 0, byte: 5)
+        editor.select(anchor: caret, head: caret)
+        editor.setMarked("にほ", selection: NSRange(location: 2, length: 0))
+        editor.insert("日本")
+        XCTAssertEqual(editor.marked?.text, "日本")
+        XCTAssertEqual(errors, 1)
+        XCTAssertFalse(editor.commitMarked(retry: false))
+        XCTAssertEqual(errors, 1, "the alert taking the focus doesn't bring up another")
+        let ways: [(String, () -> Void)] = [
+            ("move", { editor.move(.documentEnd) }), ("select", { editor.selectAll() }), ("bold", { editor.toggle(.bold) }),
+            ("undo", { editor.undo() }), ("replace", { editor.insert("日本", replacingInputRange: editor.markedRange!) }),
+        ]
+        for (index, way) in ways.enumerated() {
+            way.1()
+            XCTAssertEqual(editor.marked?.text, "日本", way.0)
+            XCTAssertEqual(editor.head, caret, way.0)
+            XCTAssertEqual(errors, index + 2, way.0)
+        }
+        XCTAssertFalse(try editor.document.isDirty())
+        editor.deleteBackward()
+        XCTAssertNil(editor.marked)
+        editor.move(.documentEnd)
+        editor.setMarked("に", selection: NSRange(location: 1, length: 0))
+        XCTAssertTrue(editor.commitMarked())
+        XCTAssertEqual(try editor.document.paragraphText(1), "After it.に")
+        XCTAssertEqual(errors, ways.count + 1)
+    }
+
     /// Contract: one nl_txn_delete_text for the whole range, each paragraph break counted as one byte.
     func testDeletingAcrossParagraphsIsOneCall() throws {
         let editor = try EditorController(document: core.newDocument())

@@ -404,7 +404,7 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate {
     }
 
     override func resignFirstResponder() -> Bool {
-        editor.commitMarked()
+        editor.commitMarked(retry: false)
         defer { setNeedsDisplay() }
         return super.resignFirstResponder()
     }
@@ -458,7 +458,7 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate {
         byKeyboard { editor.setMarked(text ?? "", selection: selectedRange) }
     }
 
-    func unmarkText() { byKeyboard { editor.commitMarked() } }
+    func unmarkText() { byKeyboard { editor.commitMarked(retry: false) } }
 
     var beginningOfDocument: UITextPosition { Position(0) }
     var endOfDocument: UITextPosition { Position(editor.inputLength) }

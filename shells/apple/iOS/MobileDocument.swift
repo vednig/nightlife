@@ -130,8 +130,9 @@ final class MobileDocument: ObservableObject {
             pendingLoss = asCopy
             return
         }
+        // The editor has shown why; saving without the word would hide that it is missing.
+        guard editor.commitMarked() else { return }
         do {
-            editor.commitMarked()
             let data = try editor.document.saveDocx()
             guard let url, !asCopy else {
                 // The export picker moves this file to where the user chooses.
@@ -211,7 +212,7 @@ final class MobileDocument: ObservableObject {
     func keepDraft() {
         do {
             guard isEdited, let editor else { return try removeDraft() }
-            editor.commitMarked()
+            editor.commitMarked(retry: false) // if refused, the draft keeps everything else
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try editor.document.saveDocx().write(to: Self.draft, options: .atomic)
         } catch { report(error) }

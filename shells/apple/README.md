@@ -38,8 +38,8 @@ The app needs a v1.3 core (`nl_ctx_new` refuses an older one) and `nightlife.h`;
 
 | Suite | Real v1.3 core (652d4a5) | Test double |
 |---|---|---|
-| Kit, 37 tests | 35 pass, 2 skipped (they need a core that fails on request) | 34 pass, 2 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 |
-| macOS hosted, 18 tests | 18 pass | Not run on this core version |
+| Kit, 38 tests | 36 pass, 2 skipped (they need a core that fails on request) | 34 pass, 3 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 |
+| macOS hosted, 19 tests | 19 pass | Not run on this core version |
 | iOS in-app, 3 tests; iOS UI, 13 tests | **Not run yet**; they compile | Not run |
 
 The iOS UI tests last ran on core 0513a15, before Reflow (logs `ui-0513a15-*` in `reports/g1/ios`): each of the 11 that
@@ -56,6 +56,8 @@ How the shell uses the core:
 - **Text units:** characters and words come from `nl_doc_boundary`. Option-Right goes to the next word end and
   Option-Left to the previous word start; crossing into another paragraph is a step of its own.
 - **Refused edits:** when the core returns `NL_E_UNSUPPORTED` for an edit, its message is shown and nothing changes.
+  A word being composed stays on screen, underlined, until the core takes it or it is changed or deleted. Until then,
+  moving, formatting, undoing and saving stop and show the message again. An iOS draft is saved without the word.
 - **Deleting a selection** is one `nl_txn_delete_text`, whatever number of paragraphs it covers.
 - **Traps:** every call that uses a context goes through `Core.call`, which reads the trap record at once. Only a trap
   marks the context as lost, and the only call made on it afterwards is `nl_ctx_free`. `NL_E_INTERNAL` without a trap
@@ -63,7 +65,7 @@ How the shell uses the core:
 - **Error text** comes from `nl_ctx_last_error` or `nl_status_text`, as the header says for each status.
 - **Accents:** text is composed (NFC) for drawing only; caret stops keep the core's advances for the original text.
 
-Keystroke to paint in a Debug build on the real core: 0.7 ms for 7 lines, 5.4 ms for 3,300 lines (budget 16 ms). It was
+Keystroke to paint in a Debug build on the real core: 0.6 ms for 7 lines, 4.8 ms for 3,300 lines (budget 16 ms). It was
 70 ms with the v1.1 core. Release was not measured.
 
 ## Which core

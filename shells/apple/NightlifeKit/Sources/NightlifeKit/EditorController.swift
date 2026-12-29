@@ -55,6 +55,8 @@ public final class EditorController: ObservableObject {
         public var text: String
         /// Selection inside the composition, UTF-16.
         public var selection: NSRange
+        /// The core would not take it. It stays on screen until it is changed, deleted or accepted.
+        public var refused = false
     }
 
     private var visible: Range<Int>
@@ -213,7 +215,7 @@ public final class EditorController: ObservableObject {
     public var documentEnd: TextPosition { TextPosition(para: paragraphs.count - 1, byte: paragraphs[paragraphs.count - 1].utf8.count) }
 
     public func select(anchor newAnchor: TextPosition, head newHead: TextPosition) {
-        commitMarked()
+        guard commitMarked() else { return }
         place(anchor: clamp(newAnchor), head: clamp(newHead))
         goalX = nil
     }
@@ -454,7 +456,7 @@ public final class EditorController: ObservableObject {
     // MARK: Navigation
 
     public func move(_ movement: Movement, extend: Bool = false) {
-        commitMarked()
+        guard commitMarked() else { return }
         if !extend, hasSelection, movement == .left || movement == .right {
             let target = movement == .left ? selectionStart : selectionEnd
             goalX = nil
@@ -664,13 +666,15 @@ public final class EditorController: ObservableObject {
     // MARK: Editing — each entry point is exactly one transaction
 
     public func insert(_ text: String) {
-        let hadMarked = marked != nil
-        marked = nil
         let text = Self.acceptable(text)
         guard !text.isEmpty else {
+            let hadMarked = marked != nil
+            marked = nil
             if hasSelection { deleteSelection() } else if hadMarked { onTextDidChange?() }
             return
         }
+        // A composition stays until the core has taken the text, or a refused edit would lose the word.
+        if marked != nil { marked = Marked(text: text, selection: NSRange(location: text.utf16.count, length: 0)) }
         replace(from: selectionStart, to: selectionEnd, with: text)
     }
 
@@ -685,6 +689,7 @@ public final class EditorController: ObservableObject {
     }
 
     public func insert(_ text: String, replacingInputRange range: NSRange) {
+        if range == markedRange { return insert(text) }
         let start = position(atInputOffset: range.location), end = position(atInputOffset: NSMaxRange(range))
         marked = nil
         place(anchor: start, head: end)
@@ -757,7 +762,7 @@ public final class EditorController: ObservableObject {
     }
 
     public func toggle(_ attribute: TextFormat) {
-        commitMarked()
+        guard commitMarked() else { return }
         let values: TextFormat = format.contains(attribute) ? [] : attribute
         guard hasSelection else {
             let next = format.symmetricDifference(attribute)
@@ -786,7 +791,7 @@ public final class EditorController: ObservableObject {
     public func redo() -> Bool { history(.redo) { try self.document.redo() } }
 
     private func history(_ kind: ChangeKind, _ body: @escaping () throws -> Bool) -> Bool {
-        commitMarked()
+        guard commitMarked() else { return false }
         let did = mutate(kind, text: .unknown, caret: nil, body)
         switch (kind, did) {
         case (.undo, true): canRedo = true
@@ -803,6 +808,7 @@ public final class EditorController: ObservableObject {
             guard try body() else { return false }
             onTextWillChange?()
             onSelectionWillChange?()
+            marked = nil
             try refresh(text)
             let target = caret?()
             anchor = clamp(target ?? anchor)
@@ -823,7 +829,9 @@ public final class EditorController: ObservableObject {
             try? refresh(.unknown)
             anchor = clamp(anchor)
             head = clamp(head)
+            if document.core.trap != nil { marked = nil } else { marked?.refused = true }
             onTextDidChange?()
+            onSelectionDidChange?()
             if let refused = error as? NightlifeError, case .unsupported = refused { onError?(EditRefused(reason: refused)) } else { onError?(error) }
             return false
         }
@@ -833,7 +841,10 @@ public final class EditorController: ObservableObject {
 
     /// Shows a composition at the caret. It stays outside the document until it is committed.
     public func setMarked(_ text: String, selection: NSRange) {
-        if marked == nil, hasSelection, !text.isEmpty { deleteSelection() }
+        if marked == nil, hasSelection, !text.isEmpty {
+            deleteSelection()
+            guard !hasSelection else { return } // refused
+        }
         onTextWillChange?()
         onSelectionWillChange?()
         let length = text.utf16.count
@@ -844,9 +855,14 @@ public final class EditorController: ObservableObject {
         onSelectionDidChange?()
     }
 
-    public func commitMarked() {
-        guard let text = marked?.text else { return }
-        insert(text)
+    /// Returns false when the core refuses the text. The composition is then still there, and whatever
+    /// needed it out of the way must not go on. Calls the system makes by itself, such as when the
+    /// error's own alert takes the focus, pass `retry: false`, or each would bring up the next alert.
+    @discardableResult
+    public func commitMarked(retry: Bool = true) -> Bool {
+        guard let marked else { return true }
+        if retry || !marked.refused { insert(marked.text) }
+        return self.marked == nil
     }
 
     // MARK: Pasteboard text

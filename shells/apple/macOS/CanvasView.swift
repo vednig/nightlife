@@ -193,7 +193,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
     }
 
     override func resignFirstResponder() -> Bool {
-        editor.commitMarked()
+        editor.commitMarked(retry: false)
         inputContext?.discardMarkedText()
         DispatchQueue.main.async { [weak self] in self?.focusChanged() }
         return super.resignFirstResponder()
@@ -330,7 +330,7 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         editor.setMarked(Self.plain(string), selection: selectedRange)
     }
 
-    func unmarkText() { editor.commitMarked() }
+    func unmarkText() { editor.commitMarked(retry: false) }
     func selectedRange() -> NSRange { editor.inputSelection }
     func markedRange() -> NSRange { editor.markedRange ?? NSRange(location: NSNotFound, length: 0) }
     func hasMarkedText() -> Bool { editor.marked != nil }
