@@ -49,7 +49,7 @@ def validate_expected(v, expected):
         seed = expected.get("seeded_defect_id")
         req = expected.get("required_severity")
         matches = [f for f in v.get("findings", []) if isinstance(f, dict) and (f.get("id") == seed or f.get("severity") == req)]
-        if not matches: errors.append(f"known-bad fixture: no finding at required severity {req!r} (seed {seed!r} missed)")
+        if not matches: errors.append(f"known-bad fixture: no finding at required severity {req!r}")
         if v.get("verdict") == "PASS": errors.append("known-bad fixture must not receive PASS")
     elif "known-good" in target:
         if expected.get("known_good_must_have_zero_blockers") and any(f.get("severity") == "blocker" for f in v.get("findings", []) if isinstance(f, dict)):

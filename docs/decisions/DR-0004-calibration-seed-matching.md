@@ -13,3 +13,6 @@ Decision: the mechanical gate is now ≥1 finding at the required severity, and 
 PASS. The orchestrator then reads the finding and confirms it describes the seeded defect, recording the
 result in `reports/calibration/SUMMARY.md`. No threshold is lowered: the known-good zero-blocker rule is
 unchanged. `round: 0` is allowed for calibration.
+
+Addendum: the validator's failure message no longer prints the seed id, which leaked it (reported by the
+core-model calibration critic). Future calibrations spawn known-bad and known-good reviews as separate agents.
