@@ -312,14 +312,16 @@ int32_t nl_doc_redo(uint64_t h, uint64_t doc, uint32_t *did) {
 int32_t nl_doc_layout(uint64_t h, uint64_t doc, uint32_t width, uint64_t *out) {
     CTX(h); DOC(doc);
     const int margin = width < 500000 ? 24000 : 72000, right = (int)width - margin;
+    const int page = 792000; int pages = 1;
     std::string o = "{\"v\":1,\"page\":{\"w\":" + std::to_string(width) + ",\"h\":792000,\"margin\":" + std::to_string(margin) + "},\"lines\":[";
     int y = margin; bool first = true;
     for (size_t p = 0; p < d.m.size(); p++) {
         const Para &t = d.m[p]; size_t i = 0; uint64_t byte = 0;
         do {
             int x = margin; size_t j = i, brk = 0;
-            while (j < t.size()) { int a = advance(t[j]); if (x + a > right && j > i && t[j].s != " ") break; x += a; j++; if (t[j - 1].s == " ") brk = j; }
+            while (j < t.size()) { int a = advance(t[j]); if (x + a > right && j > i && t[j].s != " ") break; x += a; j++; if (t[j - 1].s == " ") brk = j; if (t[j - 1].s == "\v") { brk = j; break; } }
             if (j < t.size() && brk > i) j = brk;
+            if (y + 14000 > pages * page - margin) y = pages++ * page + margin;
             o += std::string(first ? "" : ",") + "{\"para\":" + std::to_string(p) + ",\"y\":" + std::to_string(y) + ",\"baseline\":" + std::to_string(y + 10500) + ",\"h\":14000,\"runs\":[";
             first = false; x = margin;
             for (size_t a = i; a < j;) {
@@ -334,20 +336,21 @@ int32_t nl_doc_layout(uint64_t h, uint64_t doc, uint32_t width, uint64_t *out) {
         } while (i < t.size());
         y += 6000;
     }
-    return give(c, o + "]}", out);
+    return give(c, o + "],\"pages\":" + std::to_string(pages) + "}", out);
 }
 
 int32_t nl_command_list(uint64_t h, uint64_t *out) {
     CTX(h);
-    return give(c, R"([{"command_id":"file.new","label":"New","shortcut_win":"Ctrl+N","shortcut_mac":"Cmd+N"},
-{"command_id":"file.open","label":"Open","shortcut_win":"Ctrl+O","shortcut_mac":"Cmd+O"},
-{"command_id":"file.save","label":"Save","shortcut_win":"Ctrl+S","shortcut_mac":"Cmd+S"},
-{"command_id":"file.save_as","label":"Save As","shortcut_win":"F12","shortcut_mac":"Cmd+Shift+S"},
-{"command_id":"edit.undo","label":"Undo","shortcut_win":"Ctrl+Z","shortcut_mac":"Cmd+Z"},
-{"command_id":"edit.redo","label":"Redo","shortcut_win":"Ctrl+Y","shortcut_mac":"Cmd+Shift+Z"},
-{"command_id":"format.bold","label":"Bold","shortcut_win":"Ctrl+B","shortcut_mac":"Cmd+B"},
-{"command_id":"format.italic","label":"Italic","shortcut_win":"Ctrl+I","shortcut_mac":"Cmd+I"},
-{"command_id":"format.underline","label":"Underline","shortcut_win":"Ctrl+U","shortcut_mac":"Cmd+U"}])", out);
+    return give(c, R"({"v":1,"commands":[{"id":"file.new","label":"New","shortcut":{"apple":"Cmd+N"}},
+{"id":"file.open","label":"Open","shortcut":{"apple":"Cmd+O"}},
+{"id":"file.save","label":"Save","shortcut":{"apple":"Cmd+S"}},
+{"id":"file.save_as","label":"Save As","shortcut":{"apple":"Shift+Cmd+S"}},
+{"id":"file.close","label":"Close","shortcut":{"apple":"Cmd+W"}},
+{"id":"edit.undo","label":"Undo","shortcut":{"apple":"Cmd+Z"}},
+{"id":"edit.redo","label":"Redo","shortcut":{"apple":"Shift+Cmd+Z"}},
+{"id":"format.bold","label":"Bold","shortcut":{"apple":"Cmd+B"}},
+{"id":"format.italic","label":"Italic","shortcut":{"apple":"Cmd+I"}},
+{"id":"format.underline","label":"Underline","shortcut":{"apple":"Cmd+U"}}]})", out);
 }
 
 }  // extern "C"

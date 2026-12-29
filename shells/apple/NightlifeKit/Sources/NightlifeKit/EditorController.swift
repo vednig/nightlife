@@ -17,14 +17,16 @@ public final class EditorController: ObservableObject {
     public enum Movement { case left, right, up, down, wordLeft, wordRight, lineStart, lineEnd, documentStart, documentEnd }
     public enum ChangeKind { case edit, undo, redo }
 
+    // Published values drive the SwiftUI chrome. The canvas is told about everything else through the
+    // callbacks below, so typing does not re-evaluate the ribbon and layout can run during a view update.
     public let document: Document
-    @Published public private(set) var displayList: DisplayList
-    @Published public private(set) var anchor = TextPosition(para: 0, byte: 0)
-    @Published public private(set) var head = TextPosition(para: 0, byte: 0)
+    public private(set) var displayList: DisplayList
+    public private(set) var anchor = TextPosition(para: 0, byte: 0)
+    public private(set) var head = TextPosition(para: 0, byte: 0)
     @Published public private(set) var format: TextFormat = []
     @Published public private(set) var canUndo = false
     @Published public private(set) var canRedo = false
-    @Published public private(set) var marked: Marked?
+    public private(set) var marked: Marked?
     @Published public private(set) var report: FidelityReport
 
     /// Told about each document change, so the platform document can track its dirty state.
@@ -84,7 +86,8 @@ public final class EditorController: ObservableObject {
     private func refresh() throws {
         displayList = try document.layout(widthMilliPoints: width)
         try reloadText()
-        report = try document.fidelityReport()
+        let latest = try document.fidelityReport()
+        if latest != report { report = latest }
     }
 
     // MARK: Selection
@@ -108,7 +111,7 @@ public final class EditorController: ObservableObject {
         anchor = newAnchor
         head = newHead
         pendingFormat = nil
-        format = formatAtSelection()
+        updateFormat()
         onSelectionDidChange?()
     }
 
@@ -122,6 +125,11 @@ public final class EditorController: ObservableObject {
         var index = text.utf8.index(text.utf8.startIndex, offsetBy: p.byte)
         while index.samePosition(in: text.unicodeScalars) == nil { index = text.utf8.index(before: index) }
         return TextPosition(para: p.para, byte: text.utf8.distance(from: text.utf8.startIndex, to: index))
+    }
+
+    private func updateFormat() {
+        let latest = formatAtSelection()
+        if latest != format { format = latest }
     }
 
     private func formatAtSelection() -> TextFormat {
@@ -383,12 +391,22 @@ public final class EditorController: ObservableObject {
     public func insert(_ text: String) {
         let hadMarked = marked != nil
         marked = nil
-        let text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let text = Self.acceptable(text)
         guard !text.isEmpty else {
             if hasSelection { deleteSelection() } else if hadMarked { onTextDidChange?() }
             return
         }
         replace(from: selectionStart, to: selectionEnd, with: text)
+    }
+
+    /// Pasted text in the form the bridge takes: '\n' between paragraphs, U+000B for soft breaks, and
+    /// none of the control characters it rejects.
+    private static func acceptable(_ text: String) -> String {
+        let text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\u{2029}", with: "\n").replacingOccurrences(of: "\u{2028}", with: "\u{0B}")
+        return String(String.UnicodeScalarView(text.unicodeScalars.filter {
+            $0.properties.generalCategory != .control || $0 == "\n" || $0 == "\t" || $0 == "\u{0B}"
+        }))
     }
 
     public func insert(_ text: String, replacingInputRange range: NSRange) {
@@ -515,10 +533,10 @@ public final class EditorController: ObservableObject {
             head = clamp(target ?? head)
             pendingFormat = nil
             goalX = nil
-            format = formatAtSelection()
+            updateFormat()
             if kind == .edit {
-                canUndo = true
-                canRedo = false
+                if !canUndo { canUndo = true }
+                if canRedo { canRedo = false }
             }
             onTextDidChange?()
             onSelectionDidChange?()

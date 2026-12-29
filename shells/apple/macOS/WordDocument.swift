@@ -111,11 +111,35 @@ final class WordDocument: NSDocument {
         case .open: NSDocumentController.shared.openDocument(nil)
         case .save: save(nil)
         case .saveAs: saveAs(nil)
+        case .close: windowForSheet?.performClose(nil)
         default: runEditorCommand(id, on: editor)
         }
     }
 
     func showInfo() { (windowControllers.first as? DocumentWindowController)?.state.showsInfo = true }
+}
+
+/// Resolves the registry's shortcuts before the menu bar sees them. SwiftUI refreshes menu items only
+/// when a menu opens, so until then a key equivalent would meet whatever state the item last had.
+final class DocumentWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, attachedSheet == nil, let document = windowController?.document as? WordDocument,
+              let id = CommandID.allCases.first(where: { Engine.registry?.shortcut($0)?.matches(event) ?? false })
+        else { return super.performKeyEquivalent(with: event) }
+        document.run(id)
+        return true
+    }
+}
+
+private extension Shortcut {
+    func matches(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard flags.contains(.command) == command, flags.contains(.shift) == shift,
+              flags.contains(.option) == option, flags.contains(.control) == control else { return false }
+        // The second form gives the Latin letter on keyboards such as Russian or Greek.
+        return [event.charactersIgnoringModifiers, event.characters(byApplyingModifiers: .command)]
+            .contains { $0?.lowercased() == String(key) }
+    }
 }
 
 final class WindowState: ObservableObject {
@@ -134,9 +158,9 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate {
     private static let formatItem = NSToolbarItem.Identifier("format")
 
     convenience init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 760),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: true)
+        let window = DocumentWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 760),
+                                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                    backing: .buffered, defer: true)
         window.minSize = NSSize(width: 460, height: 360)
         window.toolbarStyle = .unified
         window.tabbingMode = .automatic

@@ -118,7 +118,7 @@ struct DocumentCommands: Commands {
             }
         }
         CommandGroup(replacing: .saveItem) {
-            Button("Close") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+            item(.close) { NSApp.keyWindow?.performClose(nil) }
             item(.save) { menu.document?.save(nil) }.disabled(menu.document == nil)
             item(.saveAs, suffix: "…") { menu.document?.saveAs(nil) }.disabled(menu.document == nil)
             Divider()

@@ -13,5 +13,5 @@ esac
 xcodegen generate --quiet
 exec xcodebuild -project NightWord.xcodeproj -scheme "$scheme" -configuration "$config" \
     -destination "$destination" -derivedDataPath build/xcode \
-    MODULE_CACHE_DIR="$HOME/Library/Developer/Xcode/DerivedData/ModuleCache.noindex" \
+    MODULE_CACHE_DIR="$PWD/build/ModuleCache.noindex" \
     COMPILER_INDEX_STORE_ENABLE=NO "$action"

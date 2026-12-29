@@ -11,5 +11,5 @@ esac
 export NL_CORE_UNDER_TEST="${1:-real}"
 exec xcrun swift test --package-path NightlifeKit --scratch-path "build/kit-${1:-real}" \
     --disable-index-store -debug-info-format none \
-    -Xswiftc -module-cache-path -Xswiftc "$HOME/Library/Developer/Xcode/DerivedData/ModuleCache.noindex" \
+    -Xswiftc -module-cache-path -Xswiftc "$PWD/build/ModuleCache.noindex" \
     -Xlinker "-L$dir" -Xlinker "-l$lib" $extra

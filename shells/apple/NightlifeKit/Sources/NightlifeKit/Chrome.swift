@@ -15,6 +15,7 @@ extension CommandID {
         case .open: return "folder"
         case .save: return "square.and.arrow.down"
         case .saveAs: return "square.and.arrow.down.on.square"
+        case .close: return "xmark"
         case .undo: return "arrow.uturn.backward"
         case .redo: return "arrow.uturn.forward"
         case .bold: return "bold"
@@ -38,7 +39,7 @@ extension CommandID {
 public extension CommandRegistry {
     func label(_ id: CommandID) -> String { self[id]?.label ?? id.rawValue }
 
-    func shortcut(_ id: CommandID) -> Shortcut? { self[id].flatMap { Shortcut($0.shortcutMac) } }
+    func shortcut(_ id: CommandID) -> Shortcut? { self[id].flatMap { $0.shortcut?.apple.flatMap(Shortcut.init) } }
 
     /// "Bold (⌘B)", for tooltips.
     func hint(_ id: CommandID) -> String {

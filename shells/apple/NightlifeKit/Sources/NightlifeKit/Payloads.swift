@@ -99,6 +99,8 @@ public struct DisplayList: Decodable, Equatable, Sendable {
 
     public let v: Int
     public let page: Page
+    /// Pages are stacked without gaps: page n starts at y = n × page.h.
+    public let pages: Int
     public let lines: [Line]
 
     init(json: Data) throws {
@@ -108,31 +110,29 @@ public struct DisplayList: Decodable, Equatable, Sendable {
         }
     }
 
-    /// Height of the drawn sheet: at least a page, and always enough for the last line plus margin.
-    public var sheetHeight: Int { max(page.h, (lines.last.map { $0.y + $0.h } ?? 0) + page.margin) }
+    public var sheetHeight: Int { max(1, pages) * page.h }
 }
 
 /// The shared command and shortcut registry (`nl_command_list`).
 public struct CommandRegistry: Sendable {
-    public struct Command: Sendable, Equatable {
+    public struct Command: Decodable, Equatable, Sendable {
+        public struct Chords: Decodable, Equatable, Sendable { public let apple: String? }
         public let id: String
         public let label: String
-        public let shortcutMac: String
+        public let shortcut: Chords?
     }
+
+    private struct Payload: Decodable { let v: Int; let commands: [Command] }
 
     public let commands: [Command]
     private let byID: [String: Command]
 
-    /// Accepts either a bare array or an object with a `commands` array, and `id` or `command_id`
-    /// as the key: BRIDGE.md only says "JSON (subset of commands.tsv)".
     init(json: Data) throws {
-        let root = try JSONSerialization.jsonObject(with: json)
-        let rows = (root as? [[String: Any]]) ?? ((root as? [String: Any])?["commands"] as? [[String: Any]])
-        guard let rows else { throw NightlifeError.internal("The command registry isn’t in a known shape.") }
-        commands = rows.compactMap { row in
-            guard let id = (row["command_id"] ?? row["id"]) as? String else { return nil }
-            return Command(id: id, label: row["label"] as? String ?? id, shortcutMac: row["shortcut_mac"] as? String ?? "-")
+        let payload = try JSONDecoder().decode(Payload.self, from: json)
+        guard payload.v == 1 else {
+            throw NightlifeError.version("The engine sent command list version \(payload.v); the app reads version 1.")
         }
+        commands = payload.commands
         byID = Dictionary(commands.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -145,6 +145,7 @@ public enum CommandID: String, CaseIterable, Sendable {
     case open = "file.open"
     case save = "file.save"
     case saveAs = "file.save_as"
+    case close = "file.close"
     case undo = "edit.undo"
     case redo = "edit.redo"
     case bold = "format.bold"

@@ -71,6 +71,8 @@ public final class Core {
 
     let ctx: UInt64
 
+    /// False when built against the fallback transcription of the contract (see shim.h).
+    public static let usesNormativeHeader = NL_APPLE_NORMATIVE_HEADER == 1
     public static var abiVersion: UInt32 { nl_abi_version() }
 
     public init() throws {

@@ -76,6 +76,10 @@ public struct PageRenderer {
         let sheet = CGRect(origin: .zero, size: sheetSize)
         context.setFillColor(theme.sheet)
         context.fill(sheet)
+        context.setFillColor(theme.sheetEdge)
+        for page in 1..<max(2, displayList.pages) where page < displayList.pages {
+            context.fill(CGRect(x: 0, y: CGFloat(page * displayList.page.h) / 1000 - 0.5, width: sheet.width, height: 1))
+        }
         context.setStrokeColor(focused ? theme.accent : theme.sheetEdge)
         context.setLineWidth(focused ? 2 : 1)
         // Outside the sheet, so the ring is measured against the canvas and never covers text.
@@ -107,27 +111,40 @@ public struct PageRenderer {
 
     private func draw(_ run: DisplayList.Run, baseline: Int, in context: CGContext) {
         let font = FontBook.font(for: run)
-        let x = CGFloat(run.x) / 1000, y = CGFloat(baseline) / 1000
+        let y = CGFloat(baseline) / 1000
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
 
-        // Glyphs go at the core's own advances, so drawing and caret stops cannot drift apart.
-        var characters = Array(run.text.utf16)
-        var glyphs = [CGGlyph](repeating: 0, count: characters.count)
-        if characters.count == run.advances.count, CTFontGetGlyphsForCharacters(font, &characters, &glyphs, characters.count) {
-            var pen = run.x
-            var positions = run.advances.map { advance -> CGPoint in
-                defer { pen += advance }
-                // Glyph positions are in text space, which the text matrix flips.
-                return CGPoint(x: CGFloat(pen) / 1000, y: -y)
-            }
-            CTFontDrawGlyphs(font, &glyphs, &positions, glyphs.count, context)
-        } else {
-            // Characters Carlito lacks: let CoreText substitute a system font. G1 has no shaping in
-            // the core, so its advances for these are not those of the substitute.
-            context.textPosition = CGPoint(x: x, y: y)
-            CTLineDraw(Self.line(run.text, font: font, color: theme.text), context)
+        // Glyphs go at the core's own advances, one per scalar, with no kerning or ligatures, so
+        // drawing and caret stops cannot drift apart.
+        var glyphs: [CGGlyph] = [], positions: [CGPoint] = []
+        var foreign: (text: String, x: Int)? // characters Carlito lacks
+        var pen = run.x
+        func drawForeign() {
+            guard let pending = foreign else { return }
+            // CoreText substitutes a system font. The core measures such characters without shaping, so
+            // the substitute's widths can differ from the caret stops (documented G1 limit).
+            context.textPosition = CGPoint(x: CGFloat(pending.x) / 1000, y: y)
+            CTLineDraw(Self.line(pending.text, font: font, color: theme.text), context)
+            foreign = nil
         }
-        if run.u != 0 { underline(from: x, width: CGFloat(run.w) / 1000, baseline: y, font: font, in: context) }
+        for (scalar, advance) in zip(run.text.unicodeScalars, run.advances) {
+            defer { pen += advance }
+            if scalar.properties.generalCategory == .control { drawForeign(); continue } // tabs, soft breaks
+            var units = Array(String(scalar).utf16), found = [CGGlyph](repeating: 0, count: units.count)
+            if CTFontGetGlyphsForCharacters(font, &units, &found, units.count) {
+                drawForeign()
+                glyphs.append(found[0])
+                // Glyph positions are in text space, which the text matrix flips.
+                positions.append(CGPoint(x: CGFloat(pen) / 1000, y: -y))
+            } else if foreign == nil {
+                foreign = (String(scalar), pen)
+            } else {
+                foreign?.text.unicodeScalars.append(scalar)
+            }
+        }
+        drawForeign()
+        if !glyphs.isEmpty { CTFontDrawGlyphs(font, &glyphs, &positions, glyphs.count, context) }
+        if run.u != 0 { underline(from: CGFloat(run.x) / 1000, width: CGFloat(run.w) / 1000, baseline: y, font: font, in: context) }
     }
 
     private func underline(from x: CGFloat, width: CGFloat, baseline: CGFloat, font: CTFont, in context: CGContext) {

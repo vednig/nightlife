@@ -239,7 +239,8 @@ final class CanvasView: NSView, NSTextInputClient, NSUserInterfaceValidations {
         case #selector(deleteWordForward(_:)): editor.delete(.wordRight)
         case #selector(deleteToBeginningOfLine(_:)): editor.delete(.lineStart)
         case #selector(deleteToEndOfLine(_:)): editor.delete(.lineEnd)
-        case #selector(insertNewline(_:)), #selector(insertLineBreak(_:)): editor.insert("\n")
+        case #selector(insertNewline(_:)): editor.insert("\n")
+        case #selector(insertLineBreak(_:)): editor.insert("\u{0B}") // the core's soft line break
         case #selector(insertTab(_:)): editor.insert("\t")
         case #selector(insertBacktab(_:)): window?.selectPreviousKeyView(nil)
         case #selector(scrollPageUp(_:)): enclosingScrollView?.pageUp(nil)

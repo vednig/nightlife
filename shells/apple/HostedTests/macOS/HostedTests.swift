@@ -10,14 +10,19 @@ import XCTest
 final class HostedTests: XCTestCase {
     private var folder: URL!
 
-    override func setUp() async throws {
+    override func setUpWithError() throws {
         continueAfterFailure = false
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        NSApp.activate(ignoringOtherApps: true)
+        // macOS lets a launched-by-tool app come forward only when something else opens it, so ask
+        // scripts/test-app.sh to do that.
+        if !NSApp.isActive {
+            FileHandle.standardError.write(Data("ACTIVATE\n".utf8))
+            wait("the app is active") { NSApp.isActive }
+        }
     }
 
-    override func tearDown() async throws {
+    override func tearDownWithError() throws {
         for document in NSDocumentController.shared.documents {
             document.updateChangeCount(.changeCleared)
             document.windowControllers.forEach { if let sheet = $0.window?.attachedSheet { $0.window?.endSheet(sheet) } }
@@ -30,11 +35,21 @@ final class HostedTests: XCTestCase {
 
     private func wait(_ what: String, _ limit: TimeInterval = 5, until condition: () -> Bool) {
         let deadline = Date(timeIntervalSinceNow: limit)
-        while !condition(), Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        while !condition(), Date() < deadline { pause(0.02) }
         XCTAssertTrue(condition(), what)
     }
 
-    private func pause(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
+    /// Lets AppKit work. Hardware input is discarded, so someone using the Mac can't disturb a test;
+    /// the tests' own events bypass the queue.
+    private func pause(_ seconds: TimeInterval) {
+        let deadline = Date(timeIntervalSinceNow: seconds)
+        while let event = NSApp.nextEvent(matching: .any, until: deadline, inMode: .default, dequeue: true) {
+            switch event.type {
+            case .appKitDefined, .systemDefined, .applicationDefined, .periodic: NSApp.sendEvent(event)
+            default: break
+            }
+        }
+    }
 
     private func fixture(_ name: String) throws -> URL {
         let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures/\(name)", withExtension: nil))
@@ -49,7 +64,8 @@ final class HostedTests: XCTestCase {
             result = document.map(Result.success) ?? .failure(error ?? CocoaError(.fileReadUnknown))
         }
         wait("open finished") { result != nil }
-        return try ready(XCTUnwrap(try result?.get() as? WordDocument))
+        let document = try XCTUnwrap(result).get()
+        return try ready(XCTUnwrap(document as? WordDocument))
     }
 
     private func newDocument() throws -> WordDocument {
@@ -128,6 +144,29 @@ final class HostedTests: XCTestCase {
     }
 
     // MARK: Tests
+
+    func testMenuCommandsFollowTheFrontDocument() throws {
+        let document = try newDocument()
+        XCTAssertTrue(NSApp.mainWindow === (try window(document)), "main window")
+        XCTAssertTrue(MenuModel.shared.document === document, "menu model")
+        try press("a")
+        try press("a", .command)
+        try press("b", .command)
+        XCTAssertEqual(document.editor.format, [.bold], "works although no menu has been opened")
+        // Opening a menu asks its delegate to refresh it.
+        let bar = try XCTUnwrap(NSApp.mainMenu)
+        func item(_ menu: String, _ title: String) throws -> NSMenuItem {
+            let submenu = try XCTUnwrap(bar.item(withTitle: menu)?.submenu)
+            submenu.delegate?.menuNeedsUpdate?(submenu)
+            pause(0.1)
+            return try XCTUnwrap(submenu.items.first { $0.title == title }, title)
+        }
+        XCTAssertTrue(try item("File", "Save").isEnabled)
+        XCTAssertTrue(try item("Edit", "Undo").isEnabled)
+        XCTAssertFalse(try item("Edit", "Redo").isEnabled)
+        XCTAssertEqual(try item("Format", "Bold").state, .on)
+        XCTAssertEqual(try item("Format", "Italic").state, .off)
+    }
 
     func testOpenTypeBoldUndoSaveAsReopen() throws {
         let document = try open(fixture("sample.docx"))
@@ -355,7 +394,7 @@ final class HostedTests: XCTestCase {
         for (name, count) in [("sample.docx", 20), ("long.docx", 5)] {
             let document = try open(fixture(name)), canvas = try canvas(document)
             canvas.displayIfNeeded()
-            let time = try ContinuousClock().measure {
+            let time = ContinuousClock().measure {
                 for _ in 0..<count {
                     canvas.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
                     canvas.displayIfNeeded()

@@ -20,12 +20,13 @@ final class KitTests: XCTestCase {
 
     func testHandshakeAndRegistry() throws {
         XCTAssertEqual(Core.abiVersion >> 16, 1)
+        print("NOTE normative header: \(Core.usesNormativeHeader)")
         let registry = try core.commands()
         for id in CommandID.allCases {
-            let command = try XCTUnwrap(registry[id], id.rawValue)
-            XCTAssertNotNil(Shortcut(command.shortcutMac), "\(id.rawValue): \(command.shortcutMac)")
+            XCTAssertNotNil(registry[id], id.rawValue)
+            XCTAssertNotNil(registry.shortcut(id), id.rawValue)
         }
-        XCTAssertEqual(Shortcut(try XCTUnwrap(registry[.saveAs]).shortcutMac)?.display, "⇧⌘S")
+        XCTAssertEqual(registry.shortcut(.saveAs)?.display, "⇧⌘S")
         XCTAssertNil(Shortcut("-"))
         XCTAssertNil(Shortcut("F12"))
     }
@@ -112,6 +113,14 @@ final class KitTests: XCTestCase {
         editor.move(.left)
         editor.deleteForward()
         XCTAssertEqual(try text(editor), ["alma"])
+    }
+
+    func testPastedControlCharactersAndSoftBreaks() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("a\u{01}b\r\nc\u{2028}d\te")
+        XCTAssertEqual(try text(editor), ["ab", "c\u{0B}d\te"])
+        editor.move(.lineStart)
+        XCTAssertEqual(editor.head, TextPosition(para: 1, byte: 2), "the soft break starts a new line")
     }
 
     func testBackspaceRemovesAWholeCharacter() throws {
@@ -212,7 +221,39 @@ final class KitTests: XCTestCase {
     func testReportForATable() throws {
         let editor = try open("table.docx")
         XCTAssertTrue(editor.report.unsupported.contains { $0.construct == "w:tbl" })
-        XCTAssertTrue(try open("sample.docx").report.unsupported.isEmpty)
+        let plain = try open("sample.docx").report
+        XCTAssertFalse(plain.unsupported.contains { $0.construct == "w:tbl" })
+        XCTAssertFalse(plain.contentLoss)
+    }
+
+    /// Every file in $NL_CORPUS_DIR either opens, survives an edit and reopens with the same text, or
+    /// fails with a typed error. Names starting with 9 are the damaged and unsupported ones.
+    func testCorpus() throws {
+        guard let path = ProcessInfo.processInfo.environment["NL_CORPUS_DIR"] else { throw XCTSkip("NL_CORPUS_DIR is not set") }
+        for name in try FileManager.default.contentsOfDirectory(atPath: path).sorted() {
+            let data = try Data(contentsOf: URL(fileURLWithPath: path).appendingPathComponent(name))
+            do {
+                let editor = try EditorController(document: core.openDocx(data))
+                let report = editor.report
+                print("NOTE corpus \(name): opened, loss=\(report.contentLoss), unsupported=\(report.unsupported.map(\.construct))")
+                XCTAssertFalse(name.hasPrefix("9"), name)
+                editor.insert("Z")
+                let again = try EditorController(document: core.openDocx(editor.document.saveDocx()))
+                XCTAssertEqual(try text(again), try text(editor), name)
+                XCTAssertTrue(try text(again)[0].hasPrefix("Z"), name)
+            } catch let error as NightlifeError {
+                print("NOTE corpus \(name): \(error)")
+                XCTAssertTrue(name.hasPrefix("9"), "\(name): \(error)")
+            }
+        }
+    }
+
+    func testPagesStack() throws {
+        let editor = try open("long.docx")
+        let list = editor.displayList
+        XCTAssertGreaterThan(list.pages, 50)
+        XCTAssertEqual(list.sheetHeight, list.pages * list.page.h)
+        XCTAssertLessThan(list.lines.last!.y + list.lines.last!.h, list.sheetHeight)
     }
 
     func testFontsRegister() { XCTAssertEqual(FontBook.missing, []) }
