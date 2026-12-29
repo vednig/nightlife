@@ -221,3 +221,12 @@ Normative requirements:
   say "DOCX document", never a trademark (SPEC IP guardrail).
 - **After a trap (core 0513a15, normative):** every later call on a trapped context returns `NL_E_TRAP`; `NL_E_INTERNAL`
   never means a lost context. Shells still make no calls after a trap except `nl_ctx_free`.
+
+# Contract v1.3 (proposed, additive — not yet implemented)
+
+```c
+#define NL_BOUNDARY_WORD_START 3  /* NEXT: next word start > offset; PREV: previous word start < offset */
+#define NL_BOUNDARY_WORD_END   4  /* NEXT: next word end > offset;   PREV: previous word end < offset   */
+```
+"Word" = a UAX #29 segment containing at least one letter or digit. Lets Ctrl/Option+Arrow skip whitespace and
+punctuation without shells inspecting text. Source: Apple shell report (Option-arrow stopped on both sides of spaces).
