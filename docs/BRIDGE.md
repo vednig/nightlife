@@ -219,3 +219,25 @@ Normative requirements:
   leaves the context and the document valid; shells MUST NOT replace the document or run trap recovery on it.
 - **User-visible strings:** core messages (`nl_status_text`, `nl_ctx_last_error`) must not name third-party products;
   say "DOCX document", never a trademark (SPEC IP guardrail).
+
+## Builder notes for shells (core v1.2)
+
+What the core assumes about drawing, and what it does not do (LR-001, LR-008):
+
+- **Kerning and ligatures off.** Widths are sums of the advances in the bundled Carlito fonts. Draw each run with both turned
+  off, else lines end up to 3.6 % away from where the core put them.
+- **Compose before drawing.** Normalise a run's `text` to NFC for the text engine. Carlito has no combining marks, so an engine
+  that gets a decomposed accent takes it from another font, and wider. Offsets and `caret_stops` still count the bytes of the text the
+  core gave.
+- **Pages are stacked.** `y` runs down through all pages without gaps: page *n* (from 0) covers `n * page.h` to
+  `(n + 1) * page.h`, and `pages` is their number.
+- **No shaping, no bidirectional text.** Arabic, Hebrew and Indic text is measured character by character and placed from left to
+  right. The fidelity report lists it as `complex-script-text`; characters Carlito lacks are listed as `estimated-width-text`.
+- **Soft hyphens** take no room and are no place to break a line.
+- **Limits.** A file of 256 MiB, 256 MiB unpacked, 64 MiB per part, 4,000,000 XML nodes, 16 MiB of text and 500,000 paragraphs open; more is
+  `NL_E_UNSUPPORTED`. Insertions may grow a document to 8 MiB of text and 250,000 paragraphs.
+- **After a trap** every further call on that context returns `NL_E_TRAP`, also when that call itself did not trap. No other status means
+  that a context is lost. `nl_ctx_free` still works.
+- **Free a context on its own thread, before that thread ends.** Afterwards every thread gets `NL_E_THREAD` for it. Each context takes one
+  thread-specific key of the system, of which Android has 128 per process.
+- **`nl_command_list`** is generated from `docs/registry/commands.tsv` by `core/tools/gen_commands.py`.
