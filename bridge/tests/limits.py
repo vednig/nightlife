@@ -12,10 +12,10 @@ import sys
 OK, FORMAT, UNSUPPORTED = 0, 4, 5
 OPEN_MS, PEAK_MB = 2000, 512
 # Status that a step may have besides 0: an edit may be refused, and so may a layout of the whole document.
-MAY_REFUSE = {"letter", "keys", "type", "paste", "delete", "bold", "layout"}
+MAY_REFUSE = {"letter", "keys", "type", "paste", "delete", "bold", "layout", "enter", "clear"}
 # ms for a step on any file; `keys` is the slowest of its keystrokes, each with the layout of one screen.
 STEP_MS = {"letter": 100, "keys": 100, "type": 100, "paste": 500, "delete": 200, "bold": 200, "layout": 2000, "range": 500,
-           "save": 1000, "report": 500, "undo": 100, "reopen": OPEN_MS}
+           "save": 1000, "report": 500, "undo": 100, "reopen": OPEN_MS, "enter": 200, "clear": 500, "halve": 200}
 KEYS = "keys:100 save reopen"
 # Runs besides the usual one, from the findings' reproductions.
 MORE = {
@@ -32,6 +32,12 @@ MORE = {
     "sec18-nodes-4m": ["bold save reopen"],
     "sec18-paragraphs-300k": ["paste:2:0 save reopen"],
     "sec18-ampersands-2m": [KEYS],
+    "sec21-fat-runs": ["bold", "delete:0:1", "paste:1:1", "enter:1", "clear save reopen"],
+    "sec21-fat-paragraphs": ["bold delete:0:1 enter:1 save reopen", "clear letter save reopen"],
+    "sec21-fat-fits": ["bold undo delete:0:1 undo enter:1 undo paste:1:1 undo clear letter save reopen"],
+    "sec23-proof-5000": ["clear letter keys:100 save reopen", "clear undo save reopen"],
+    "sec23-pictures-1800": ["clear letter keys:100 save reopen", "clear undo save reopen"],
+    "sec24-text-7m": ["enter:2000000 enter:1000 enter:1 save reopen", "enter:3000000 save reopen", "halve save reopen"],
     "joined-names": ["delete:1:1 save report undo reopen"],
 }
 # Tighter than the bounds above: {step: ms}, "peak": MB, "open": ms, "status": what open must return.
@@ -52,10 +58,17 @@ TIGHT = {
     "sec17-alias-1m": {"status": OK, "letter": 20},
     "sec18-paragraphs-300k": {"status": OK, "edits": True},
     "sec18-ampersands-2m": {"status": OK, "edits": True},
+    "sec21-fat-runs": {"status": OK},
+    "sec21-fat-paragraphs": {"status": OK},
+    "sec21-fat-fits": {"status": OK, "edits": True},
+    "sec22-scopes": {"status": UNSUPPORTED, "peak": 450},
+    "sec23-proof-5000": {"status": OK, "edits": True, "peak": 128},
+    "sec23-pictures-1800": {"status": OK, "edits": True, "peak": 128},
+    "sec24-text-7m": {"status": OK, "peak": 200},
     "joined-names": {"status": OK, "edits": True},
     "ba01-spaces-2m": {"status": OK, "edits": True},
 }
-FILES = 63
+FILES = 70
 
 
 def run(binary, path, steps):

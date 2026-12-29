@@ -116,6 +116,23 @@ def files():
     yield "sec18-paragraphs-300k", package("<w:p/>" * 300_000)
     # Longer when written than in memory.
     yield "sec18-ampersands-2m", package("<w:p><w:r><w:t>" + "&#38;" * 2_000_000 + "</w:t></w:r></w:p>")
+    # reports/round-3/security-ip-core.json
+    fat = '<w:r><w:rPr><w:rStyle w:val="' + "s" * 100_000 + '"/></w:rPr>' + "<w:sym/>" * 10 + "<w:t>abcd</w:t></w:r>"
+    yield "sec21-fat-runs", package(f"<w:p>{fat * 245}</w:p>")
+    yield "sec21-fat-paragraphs", package(f"<w:p>{fat}</w:p>" * 245)
+    # The same without anything that saving has to repeat.
+    lean = "".join(fat.replace("<w:sym/>", "").replace("sss", f"{i:03}", 1) for i in range(245))
+    yield "sec21-fat-fits", package(f"<w:p>{lean}</w:p>")
+    yield "sec22-scopes", package("".join(
+        "<w:p><w:hyperlink" + "".join(f' xmlns:p{k}="{i}"' for k in range(32)) + "></w:hyperlink></w:p>" for i in range(110_000)))
+    wrong = ('<w:proofErr w:type="spellStart"/><w:r w:rsidR="00A1B2C3"><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr>'
+             '<w:t>wrod</w:t></w:r><w:proofErr w:type="spellEnd"/>')
+    line = '<w:r><w:t xml:space="preserve"> and some ordinary sentence text that fills the line. </w:t></w:r>'
+    yield "sec23-proof-5000", package(
+        f'<w:p w:rsidR="00A1B2C3"><w:pPr><w:pStyle w:val="Normal"/></w:pPr>{line}{wrong}{line}{wrong}{line}</w:p>' * 5000)
+    picture = '<w:r><w:drawing><x:inline xmlns:x="urn:x"><x:docPr descr="' + "alt text. " * 150 + '"/></x:inline></w:drawing></w:r>'
+    yield "sec23-pictures-1800", package(f"<w:p>{picture}{line}</w:p>" * 1800)
+    yield "sec24-text-7m", package("<w:p><w:r><w:t>" + "a" * 7_000_000 + "</w:t></w:r></w:p>")
     # Scanning costs that grow with the square of something.
     yield "nested-names", package("<w:p>" + "".join(f'<a xmlns:p{i}="u">' for i in range(20_000)) + "<w:x/>" + "</a>" * 20_000 + "<w:r><w:t>a</w:t></w:r></w:p>")
     # Joined with the paragraph before, every run may have to declare what the containers declared.

@@ -210,7 +210,7 @@ priv enum Edit {
     Grow
     /// Only starts new paragraphs.
     Split
-    /// Only takes away. Nothing but the names that joined paragraphs would have to repeat can stop it.
+    /// Only takes text away.
     Delete
 }
 
@@ -222,7 +222,8 @@ priv fn Document.room(d: Document) -> u64 {
 }
 
 /// Replace `count` blocks as `with` says, unless the document would become too large to be saved and opened
-/// again. Older steps are forgotten if the history would take too much.
+/// again. Taking text away can do that too: what an edit touches is written anew, and may be longer than it was.
+/// Older steps are forgotten if the history would take too much.
 priv fn Document.replace(mut d: Document, at: u64, count: u64, move with: Recipe, kind: Edit) fails { EditError } {
     let taken = std.mem.replace(mut d.open, .None)
     let .Some(step) = move taken else { fail .NoOpenTxn }
@@ -241,7 +242,7 @@ priv fn Document.replace(mut d: Document, at: u64, count: u64, move with: Recipe
         // Nothing changed after all.
         if !known && !d.changes.all { let _ = d.changes.list.try_pop(); let _ = d.changes.list.try_pop() }
         d.open = .Some(move step)
-        if kind == .Delete { fail .Tangled }
+        if now.out >= NEVER { fail .Tangled }
         fail if too_large { EditError.TooLarge } else { EditError.NoRoom }
     }
     let Delta { old, .. } = move back

@@ -14,6 +14,8 @@ pub fn Weight.total(w: Weight) -> u64 { w.held + 2 * w.out + NODE * w.nodes }
 pub fn Weight.plus(a: Weight, b: Weight) -> Weight { Weight { held: a.held + b.held, out: a.out + b.out, nodes: a.nodes + b.nodes } }
 pub fn Weight.minus(a: Weight, b: Weight) -> Weight { Weight { held: a.held - b.held, out: a.out - b.out, nodes: a.nodes - b.nodes } }
 
+const MAX_OUT: u64 = 67_108_864
+
 /// The one budget of a document. Opening, every edit and the history are charged to it, so what opens or
 /// is accepted as an edit can also be saved and opened again.
 @derive(Copy)
@@ -24,7 +26,7 @@ pub struct Limits {
     /// ones open, and can be split and deleted from.
     pub paragraph: u64 = 3_145_728
     /// Longest file the blocks may be written to.
-    pub out: u64 = 67_108_864
+    pub out: u64 = MAX_OUT
     /// Most `held` that undo and redo keep. The last step always stays.
     pub history: u64 = 67_108_864
 }
@@ -99,6 +101,10 @@ const NEVER: u64 = 1_099_511_627_776
 /// What `p` costs once it is written and read again. Never too low, so that whatever fits the limits
 /// also opens again.
 pub fn weigh(p: Paragraph, c: Costs) -> Weight {
+    let least: u64 = 0
+    for it in p.inlines { if it is .Open { raw, .. } | .Close { raw, .. } | .Opaque { raw, .. } { least += raw.len() } }
+    // No document may hold it, so nobody needs to know more.
+    if least > MAX_OUT { return Weight { held: p.held(), out: least } }
     let own = c.of(p.scope)
     // Properties and section break may each have to undo the paragraph's declarations.
     let extra = if p.scope == 0 { 0 } else { 4 * own.text + 2 * SCOPE }
