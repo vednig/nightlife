@@ -3,7 +3,14 @@ package org.nightlife.nightword.editor
 import org.json.JSONObject
 
 /** Display list v1 (docs/BRIDGE.md). All coordinates are integer milli-points. */
-data class DisplayList(val pageWidth: Int, val pageHeight: Int, val margin: Int, val lines: List<Line>) {
+data class DisplayList(
+    val pageWidth: Int,
+    val pageHeight: Int,
+    val margin: Int,
+    val lines: List<Line>,
+    /** Pages are stacked without gaps: page `n` starts at `n * pageHeight`. */
+    val pages: Int = 1,
+) {
     class Run(
         val x: Int,
         val width: Int,
@@ -67,7 +74,9 @@ data class DisplayList(val pageWidth: Int, val pageHeight: Int, val margin: Int,
                 val end = runs.lastOrNull()?.byteEnd ?: start
                 lines += Line(para, line.getInt("y"), line.getInt("baseline"), line.getInt("h"), runs, start, end)
             }
-            return DisplayList(page.getInt("w"), page.getInt("h"), page.getInt("margin"), lines)
+            return DisplayList(
+                page.getInt("w"), page.getInt("h"), page.getInt("margin"), lines, root.optInt("pages", 1).coerceAtLeast(1),
+            )
         }
     }
 }

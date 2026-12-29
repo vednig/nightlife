@@ -126,6 +126,7 @@ typedef struct {
     Model undo[UNDO_DEPTH], redo[UNDO_DEPTH];
     int nundo, nredo;
     uint32_t dirty, tables;
+    int touched;
     uint64_t open_txn;
 } Doc;
 
@@ -535,6 +536,7 @@ int32_t nl_txn_begin(uint64_t ctx, uint64_t doc, uint64_t *out) {
     Txn *t = malloc(sizeof *t);
     t->doc = doc;
     d->pre = model_copy(&d->model);
+    d->touched = 0;
     d->open_txn = handle_new(H_TXN, ctx, t);
     *out = d->open_txn;
     return NL_OK;
@@ -570,6 +572,7 @@ int32_t nl_txn_insert_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t o
     uint8_t fmt = 0;
     if (d->model.p[at].n) fmt = d->model.p[at].fmt[off ? off - 1 : 0];
     size_t pos = off, start = 0;
+    if (len) d->touched = 1;
     for (size_t i = 0; i <= len; i++) {
         if (i < len && text[i] != '\n') continue;
         para_insert(&d->model.p[at], pos, text + start, NULL, fmt, i - start);
@@ -591,6 +594,7 @@ int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t o
     CTX(c);
     TXN(d);
     if (para >= d->model.n || !boundary(&d->model.p[para], off)) return fail(c, NL_E_RANGE, "Delete position out of range");
+    if (len) d->touched = 1;
     while (len > 0) {
         Para *p = &d->model.p[para];
         if (off < p->n) {
@@ -612,7 +616,11 @@ int32_t nl_txn_set_format(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t of
     CTX(c);
     TXN(d);
     if (para >= d->model.n || off + len > d->model.p[para].n) return fail(c, NL_E_RANGE, "Format range out of range");
-    for (size_t i = off; i < off + len; i++) d->model.p[para].fmt[i] = (d->model.p[para].fmt[i] & ~mask) | (values & mask);
+    for (size_t i = off; i < off + len; i++) {
+        uint8_t next = (d->model.p[para].fmt[i] & ~mask) | (values & mask);
+        if (next != d->model.p[para].fmt[i]) d->touched = 1;
+        d->model.p[para].fmt[i] = next;
+    }
     return NL_OK;
 }
 
@@ -628,7 +636,9 @@ static void push(Model *stack, int *n, Model m) {
 static int32_t txn_end(uint64_t ctx, uint64_t txn, int commit) {
     CTX(c);
     TXN(d);
-    if (commit) {
+    if (commit && !d->touched) {
+        model_free(&d->pre);
+    } else if (commit) {
         push(d->undo, &d->nundo, d->pre);
         for (int i = 0; i < d->nredo; i++) model_free(&d->redo[i]);
         d->nredo = 0;
@@ -692,10 +702,14 @@ static void json_text(Str *s, const uint8_t *t, size_t n) {
     }
 }
 
-static void emit_line(Str *s, const Para *p, size_t para, size_t a, size_t b, uint32_t y, int *first) {
+static void emit_line(Str *s, const Para *p, size_t para, size_t a, size_t b, uint32_t y, uint32_t margin, int *first) {
     str_printf(s, "%s{\"para\":%zu,\"y\":%u,\"baseline\":%u,\"h\":%d,\"runs\":[", *first ? "" : ",", para, y, y + BASELINE, LINE_H);
     *first = 0;
-    uint32_t x = MARGIN;
+    uint32_t x = margin;
+    if (a >= b) {
+        str_printf(s, "{\"x\":%u,\"w\":0,\"text\":\"\",\"byte_start\":%zu,\"font\":\"Carlito\",\"size\":%d,\"b\":0,\"i\":0,\"u\":0,\"advances\":[]}",
+                   x, a, FONT_SIZE);
+    }
     for (size_t i = a; i < b;) {
         size_t j = i + utf8_len(p->text[i]);
         while (j < b && p->fmt[j] == p->fmt[i]) j += utf8_len(p->text[j]);
@@ -721,10 +735,11 @@ static void emit_line(Str *s, const Para *p, size_t para, size_t a, size_t b, ui
 int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width, uint64_t *out) {
     CTX(c);
     DOC(d);
-    if (width <= 2 * MARGIN + FONT_SIZE) width = 2 * MARGIN + 4 * FONT_SIZE;
-    uint32_t column = width - 2 * MARGIN, y = MARGIN;
+    if (width < 36000) return fail(c, NL_E_RANGE, "Page width is too small");
+    uint32_t margin = width / 8 < MARGIN ? width / 8 : MARGIN;
+    uint32_t column = width - 2 * margin, y = MARGIN;
     Str s = {0};
-    str_printf(&s, "{\"v\":1,\"page\":{\"w\":%u,\"h\":%d,\"margin\":%d},\"lines\":[", width, PAGE_H, MARGIN);
+    str_printf(&s, "{\"v\":1,\"page\":{\"w\":%u,\"h\":%d,\"margin\":%d},\"lines\":[", width, PAGE_H, margin);
     int first = 1;
     for (size_t i = 0; i < d->model.n; i++) {
         const Para *p = &d->model.p[i];
@@ -740,7 +755,7 @@ int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width, uint64_t *out)
                 k += utf8_len(p->text[k]);
             }
             if (k < p->n && last_space > start) k = last_space;
-            emit_line(&s, p, i, start, k, y, &first);
+            emit_line(&s, p, i, start, k, y, margin, &first);
             y += LINE_H;
             start = k;
         } while (start < p->n);
@@ -754,18 +769,20 @@ int32_t nl_doc_layout(uint64_t ctx, uint64_t doc, uint32_t width, uint64_t *out)
 int32_t nl_command_list(uint64_t ctx, uint64_t *out) {
     CTX(c);
     static const char *cmds[][3] = {
-        {"file.new", "New", "Ctrl+N"},       {"file.open", "Open", "Ctrl+O"},
-        {"file.save", "Save", "Ctrl+S"},     {"file.save_as", "Save As", "F12"},
-        {"edit.undo", "Undo", "Ctrl+Z"},     {"edit.redo", "Redo", "Ctrl+Y"},
-        {"edit.select_all", "Select All", "Ctrl+A"},
-        {"format.bold", "Bold", "Ctrl+B"},   {"format.italic", "Italic", "Ctrl+I"},
-        {"format.underline", "Underline", "Ctrl+U"},
+        {"file.new", "New", "N"},          {"file.open", "Open", "O"},       {"file.save", "Save", "S"},
+        {"file.save_as", "Save As", "F12"}, {"file.close", "Close", "W"},    {"edit.undo", "Undo", "Z"},
+        {"edit.redo", "Redo", "Y"},        {"edit.cut", "Cut", "X"},         {"edit.copy", "Copy", "C"},
+        {"edit.paste", "Paste", "V"},      {"edit.select_all", "Select All", "A"},
+        {"format.bold", "Bold", "B"},      {"format.italic", "Italic", "I"}, {"format.underline", "Underline", "U"},
     };
     Str s = {0};
-    str_puts(&s, "[");
-    for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++)
-        str_printf(&s, "%s{\"command_id\":\"%s\",\"label\":\"%s\",\"shortcut_win\":\"%s\"}", i ? "," : "", cmds[i][0], cmds[i][1], cmds[i][2]);
-    str_puts(&s, "]");
+    str_puts(&s, "{\"v\":1,\"commands\":[");
+    for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) {
+        const char *mod = strlen(cmds[i][2]) == 1 ? "Ctrl+" : "";
+        str_printf(&s, "%s{\"id\":\"%s\",\"label\":\"%s\",\"shortcut\":{\"default\":\"%s%s\",\"apple\":\"\"},\"owner\":\"fake\"}",
+                   i ? "," : "", cmds[i][0], cmds[i][1], mod, cmds[i][2]);
+    }
+    str_puts(&s, "]}");
     *out = buf_new(ctx, s);
     return NL_OK;
 }

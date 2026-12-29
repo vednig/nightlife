@@ -22,10 +22,6 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
     var caret = Pos.START
         private set
 
-    /** Bumped on every change to the document itself. */
-    var revision = 0L
-        private set
-
     private var layoutWidth = 612_000
     private var pendingMask = 0
     private var pendingValues = 0
@@ -356,10 +352,7 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
         }
     }
 
-    private fun mutated() {
-        revision++
-        reload()
-    }
+    private fun mutated() = reload()
 
     private fun reload() {
         index = TextIndex(core.paragraphs(doc))

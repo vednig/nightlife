@@ -118,10 +118,15 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         val fontScale = resources.configuration.fontScale.coerceIn(1f, 2f)
         val pxPerPoint = BASE_DP_PER_POINT * fontScale * density
         scale = pxPerPoint / 1000f
-        val margin = s.geometry.list.margin
-        val visible = ((width - 16 * density) / scale).toInt()
-        val wanted = minOf(FULL_PAGE, visible + 2 * margin).coerceAtLeast(2 * margin + 72_000)
-        guard { s.setLayoutWidth(wanted) }
+        val visible = ((width - 16 * density) / scale).toInt().coerceAtLeast(MIN_COLUMN)
+        guard {
+            // Margins are the core's choice and may shrink with the page, so ask, read them, and
+            // correct once if the text column would still be wider than the window.
+            s.setLayoutWidth(minOf(FULL_PAGE, visible + 2 * s.geometry.list.margin))
+            val list = s.geometry.list
+            val column = list.pageWidth - 2 * list.margin
+            if (column > visible) s.setLayoutWidth((visible.toLong() * list.pageWidth / column).toInt())
+        }
         originX = (width - s.geometry.list.pageWidth * scale) / 2f
         clampScroll()
         invalidate()
@@ -131,7 +136,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         get() {
             val list = session?.geometry?.list ?: return 0f
             val bottom = list.lines.lastOrNull()?.let { it.y + it.height + list.margin } ?: 0
-            return maxOf(list.pageHeight, bottom) * scale + 2 * topGap
+            return maxOf(list.pageHeight * list.pages, bottom) * scale + 2 * topGap
         }
 
     private fun clampScroll() {
@@ -152,6 +157,10 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         fill.strokeWidth = density
         fill.color = colors.pageEdge
         canvas.drawRect(originX, top, originX + list.pageWidth * scale, pageBottom, fill)
+        for (page in 1 until list.pages) {
+            val y = py(page * list.pageHeight)
+            canvas.drawLine(originX, y, originX + list.pageWidth * scale, y, fill)
+        }
         fill.style = Paint.Style.FILL
 
         fill.color = colors.selection
@@ -454,6 +463,11 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_NEXT_AT_MOVEMENT_GRANULARITY)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE)
+        if (s.hasSelection) {
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_COPY)
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CUT)
+        }
         for ((actionId, label) in CUSTOM_ACTIONS) {
             info.addAction(AccessibilityNodeInfo.AccessibilityAction(actionId, context.getString(label)))
         }
@@ -477,6 +491,9 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
                 showKeyboard()
                 true
             }
+            AccessibilityNodeInfo.ACTION_COPY -> guard { PlainClipboard.copy(context, s) }
+            AccessibilityNodeInfo.ACTION_CUT -> guard { PlainClipboard.cut(context, s) }
+            AccessibilityNodeInfo.ACTION_PASTE -> guard { PlainClipboard.paste(context, s) }
             R.id.a11y_bold -> guard { s.toggle(1) }
             R.id.a11y_italic -> guard { s.toggle(2) }
             R.id.a11y_underline -> guard { s.toggle(4) }
@@ -581,6 +598,7 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
             AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH,
         )
         const val FULL_PAGE = 612_000
+        const val MIN_COLUMN = 72_000
 
         /** One typographic point drawn as 4/3 dp, the usual 100% document zoom. */
         const val BASE_DP_PER_POINT = 4f / 3f

@@ -118,7 +118,10 @@ class NlInputConnection(private val view: DocumentView) : BaseInputConnection(vi
 
     override fun performContextMenuAction(id: Int): Boolean = when (id) {
         android.R.id.selectAll -> edit { it.selectAll() }
-        else -> false // Clipboard commands are a later phase (registry milestone G2).
+        android.R.id.copy -> edit { PlainClipboard.copy(view.context, it) }
+        android.R.id.cut -> edit { PlainClipboard.cut(view.context, it) }
+        android.R.id.paste, android.R.id.pasteAsPlainText -> edit { PlainClipboard.paste(view.context, it) }
+        else -> false
     }
 
     override fun performEditorAction(actionCode: Int): Boolean = edit { it.insert("\n") }

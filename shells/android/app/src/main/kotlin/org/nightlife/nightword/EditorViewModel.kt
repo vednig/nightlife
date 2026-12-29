@@ -64,12 +64,17 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     var picker by mutableStateOf<Picker?>(null)
     var notice by mutableStateOf<Int?>(null)
 
-    private var savedRevision = 0L
-
-    /** Set when the core has serialised (and so forgotten it was dirty) but the file was not written. */
-    private var unwritten by mutableStateOf(false)
+    /** Set when the core has serialised (and so marked itself clean) but the file was not written. */
+    private var unwritten = false
     private var lossAcceptedFor: Uri? = null
-    private val listener = EditorSession.Listener { tick++ }
+
+    var dirty by mutableStateOf(false)
+        private set
+
+    private val listener = EditorSession.Listener {
+        tick++
+        refreshDirty()
+    }
 
     init {
         guard {
@@ -81,15 +86,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    val dirty: Boolean
-        get() {
-            tick // Recompose when the document changes.
-            val s = session ?: return false
-            if (unwritten) return true
-            var result = false
-            guard { result = s.revision != savedRevision && core!!.isDirty(s.doc) }
-            return result
+    private fun refreshDirty() {
+        val s = session
+        val engine = core
+        dirty = when {
+            s == null || engine == null -> false
+            unwritten -> true
+            // If the engine cannot say, assume there is something to lose.
+            else -> runCatching { engine.isDirty(s.doc) }.getOrDefault(true)
         }
+    }
 
     /** Reports an engine failure in a dialog instead of crashing. */
     fun guard(block: () -> Unit): Boolean = try {
@@ -163,17 +169,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val engine = core ?: return
         val s = session ?: return
         val bytes: ByteArray
-        val revision: Long
         try {
             s.finishComposing()
             bytes = engine.saveDocx(s.doc)
-            revision = s.revision
         } catch (e: NightlifeError) {
             showError(e)
             return
         }
         // Until the provider accepts the bytes the document counts as unsaved.
         unwritten = true
+        refreshDirty()
         viewModelScope.launch {
             writeLock.withLock {
                 try {
@@ -183,7 +188,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     if (session !== s) return@withLock
                     unwritten = false
-                    savedRevision = revision
+                    refreshDirty()
                     fileUri = uri
                     fileName = name
                     notice = R.string.saved_notice
@@ -223,7 +228,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         fileName = name
         unwritten = false
         lossAcceptedFor = null
-        savedRevision = next.revision
+        refreshDirty()
         tick++
         if (old != null) guard { engine.closeDocument(old.doc) }
     }

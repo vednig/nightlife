@@ -10,6 +10,7 @@ import org.nightlife.nightword.commands.CommandRegistry
 import org.nightlife.nightword.commands.KeyChord
 import org.nightlife.nightword.ui.AppScreen
 import org.nightlife.nightword.ui.NightWordTheme
+import org.nightlife.nightword.view.PlainClipboard
 
 class MainActivity : ComponentActivity() {
     val editor: EditorViewModel by viewModels()
@@ -43,12 +44,16 @@ class MainActivity : ComponentActivity() {
             CommandRegistry.OPEN -> editor.requestOpen()
             CommandRegistry.SAVE -> editor.requestSave()
             CommandRegistry.SAVE_AS -> editor.requestSaveAs()
+            CommandRegistry.CLOSE -> editor.unlessDirty(::finish)
             else -> editor.guard {
                 val s = editor.session ?: return@guard
                 when (command) {
                     CommandRegistry.UNDO -> s.undo()
                     CommandRegistry.REDO -> s.redo()
                     CommandRegistry.SELECT_ALL -> s.selectAll()
+                    CommandRegistry.CUT -> PlainClipboard.cut(this, s)
+                    CommandRegistry.COPY -> PlainClipboard.copy(this, s)
+                    CommandRegistry.PASTE -> PlainClipboard.paste(this, s)
                     CommandRegistry.BOLD -> s.toggle(1)
                     CommandRegistry.ITALIC -> s.toggle(2)
                     CommandRegistry.UNDERLINE -> s.toggle(4)
