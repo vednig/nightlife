@@ -311,10 +311,14 @@ final class MobileEditFlowTests: XCTestCase {
             XCTAssertEqual(app.navigationBars.buttons.matching(NSPredicate(format: "label == %@", label)).count, 0)
         }
         attach("25-one-undo")
-        app.typeKey("z", modifierFlags: .command)
-        wait(for: [expectation(for: NSPredicate { _, _ in self.text == "a" }, evaluatedWith: nil)], timeout: 5)
-        app.typeKey("z", modifierFlags: [.command, .shift])
-        wait(for: [expectation(for: NSPredicate { _, _ in self.text == "ab" }, evaluatedWith: nil)], timeout: 5)
+        // The simulator drops chords sent before its hardware keyboard has sent a plain key.
+        app.typeKey(.rightArrow, modifierFlags: [])
+        sleep(1)
+        for (flags, expected) in [(XCUIElement.KeyModifierFlags.command, "a"), ([.command, .shift], "ab")] {
+            app.typeKey("z", modifierFlags: flags)
+            sleep(2) // long enough for a second step, if two controls took the chord
+            XCTAssertEqual(text, expected)
+        }
     }
 
     func testUnsavedChangesPrompt() {

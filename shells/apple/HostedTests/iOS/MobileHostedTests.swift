@@ -1,3 +1,4 @@
+import CNightlifeCore
 import NightlifeKit
 import XCTest
 @testable import NightWordMobile
@@ -41,6 +42,12 @@ final class MobileHostedTests: XCTestCase {
         editor.displayList.lines.compactMap { line in
             line.runs.last.map { CGFloat($0.x + $0.w - ($0.text.last == " " ? $0.advances.last! : 0)) / 1000 }
         }.map { scroll.canvas.onPage(CGRect(x: $0, y: 0, width: 0, height: 0)).minX }.max() ?? 0
+    }
+
+    /// Puts the version of the core inside the app in the log, and finds a library that doesn't fit its header.
+    func testCoreMatchesItsHeader() {
+        print("NOTE core ABI \(Core.abiVersion >> 16).\(Core.abiVersion & 0xffff), built for \(NL_ABI_MAJOR).\(NL_ABI_MINOR)")
+        XCTAssertEqual(Core.abiVersion, UInt32(NL_ABI_MAJOR) << 16 | UInt32(NL_ABI_MINOR))
     }
 
     func testReflowFitsTheScreenAndTypingKeepsTheWidth() throws {

@@ -212,6 +212,16 @@ private final class Tokenizer: UITextInputStringTokenizer {
     }
 }
 
+/// Lets the system undo and redo in the core, which keeps the history: ⌘Z and ⇧⌘Z, which the system's Edit menu takes
+/// before any button's shortcut, the three-finger gestures, and the buttons above the iPad's keyboard.
+private final class CoreHistory: UndoManager {
+    weak var editor: EditorController?
+    override var canUndo: Bool { editor?.canUndo ?? false }
+    override var canRedo: Bool { editor?.canRedo ?? false }
+    override func undo() { editor?.undo() }
+    override func redo() { editor?.redo() }
+}
+
 /// The page on iOS. Full UITextInput: the system supplies caret, handles, loupe, edit menu and
 /// input methods through UITextInteraction. Offsets are UTF-16 in the text the input method sees.
 final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEditMenuInteractionDelegate {
@@ -222,6 +232,8 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEd
     private var fromKeyboard = false
     private var noticePending = false
     weak var inputDelegate: UITextInputDelegate?
+    private let history = CoreHistory()
+    override var undoManager: UndoManager? { history }
     lazy var tokenizer: UITextInputTokenizer = Tokenizer(canvas: self, editor: editor)
     var markedTextStyle: [NSAttributedString.Key: Any]?
 
@@ -233,6 +245,7 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEd
     init(editor: EditorController) {
         self.editor = editor
         super.init(frame: .zero)
+        history.editor = editor
         surface.canvas = self
         let interaction = UITextInteraction(for: .editable)
         interaction.textInput = self
