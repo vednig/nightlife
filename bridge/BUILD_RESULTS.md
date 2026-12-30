@@ -1,6 +1,6 @@
 # Core build and test results
 
-Measured on 2026-12-30 at commit `779a1bc`, on macOS 15.8.3 arm64 (Apple M4) with Blood 0.0.26. The output blocks are what
+Measured on 2026-12-30 at commit `0897050`, on macOS 15.8.3 arm64 (Apple M4) with Blood 0.0.26. The output blocks are what
 `bridge/build_all.sh`, `bridge/tests/run_tests.sh`, `bridge/tests/android.sh` and `bridge/tests/perf/run.sh` printed, without the checkout path,
 linker warnings and the line for each hostile file.
 
@@ -21,45 +21,45 @@ linker warnings and the line for each hostile file.
 The iOS objects are built for iOS 17.4, so an app with an older deployment target gets linker warnings.
 
 ```
-== macos-arm64: OK (1 s)
+== macos-arm64: OK (18 s)
 ok: built nightlife_core -> bridge/out/macos-arm64/libnightlife_core.a
 bridge/out/macos-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-== macos-x64: OK (2 s)
+== macos-x64: OK (16 s)
 ok: built nightlife_core -> bridge/out/macos-x64/libnightlife_core.dylib
 bridge/out/macos-x64/libnightlife_core.dylib: Mach-O 64-bit dynamically linked shared library x86_64
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
 @rpath/libnightlife_core.dylib
-== ios-arm64: OK (1 s)
+== ios-arm64: OK (21 s)
 ok: built nightlife_core -> bridge/out/ios-arm64/libnightlife_core.a
 bridge/out/ios-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-== ios-sim-arm64: OK (1 s)
+== ios-sim-arm64: OK (26 s)
 ok: built nightlife_core -> bridge/out/ios-sim-arm64/libnightlife_core.a
 bridge/out/ios-sim-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-== android-arm64: OK (2 s)
+== android-arm64: OK (12 s)
 ok: built nightlife_core -> bridge/out/android-arm64/libnightlife_core.so
 bridge/out/android-arm64/libnightlife_core.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, stripped
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x0fcc10 0x0fcc10 R E 0x4000
-  LOAD           0x0fcc10 0x0000000000100c10 0x0000000000100c10 0x001170 0x0013f0 RW  0x4000
-  LOAD           0x0fdd80 0x0000000000105d80 0x0000000000105d80 0x0002e0 0x000789 RW  0x4000
+  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x0fd9e0 0x0fd9e0 R E 0x4000
+  LOAD           0x0fd9e0 0x00000000001019e0 0x00000000001019e0 0x001170 0x001620 RW  0x4000
+  LOAD           0x0feb50 0x0000000000106b50 0x0000000000106b50 0x0002e0 0x000779 RW  0x4000
   0x0000000000000001 (NEEDED)          Shared library: [libdl.so]
   0x0000000000000001 (NEEDED)          Shared library: [libc.so]
   0x000000000000000e (SONAME)          Library soname: [libnightlife_core.so]
 copied to shells/android/app/src/main/jniLibs/arm64-v8a
-== linux-x64: OK (2 s)
+== linux-x64: OK (24 s)
 ok: built nightlife_core -> bridge/out/linux-x64/libnightlife_core.a
 bridge/out/linux-x64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-== xcframework: OK (1 s)
+== xcframework: OK (2 s)
 xcframework successfully written out to: bridge/out/NightlifeCore.xcframework
 Info.plist
 ios-arm64
@@ -115,37 +115,37 @@ nightlife.model.SEC-21: what several edits took apart goes back together (depth 
   pass cases=8
 nightlife.model.random edits match a string oracle, and undo-all restores the original exactly (depth 0, Direct) native
   pass cases=8
-ok listed=0 picked=98 executed=96 passed=98 failed=0 skipped=0 refused=0 cached=2
+ok listed=0 picked=101 executed=89 passed=101 failed=0 skipped=0 refused=0 cached=12
 == library: ok
 ok: built nightlife_core -> bridge/out/test/libcore.a
 == contract: ok
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2498 checks, 0 failures
-roundtrip: 18 files, 68 parts byte-identical when saved unedited; an edit changes only the main part and loses no element;
+contract_test: 2580 checks, 0 failures
+roundtrip: 19 files, 71 parts byte-identical when saved unedited; an edit changes only the main part and loses no element;
 splitting, joining and formatting keep the XML valid, the text whole and ids unique
-live heap: 300256 bytes, 24176 more with a context and an empty document
-live heap after 200 open-edit-save-free cycles over the corpus: +726944 bytes
-seed 5, resident MB: 24 24 24 24 24 24 15 17 18 18 end 18
-live heap at the end, everything freed: +1099120 bytes
-rearranged XML: 11605 files, 7850 opened, edited, saved and read back
-fuzz_api: seed 5, 500000 ops, 2362685 calls, 0 failures; statuses: 0:1907998 1:153687 2:4405 3:6968 4:9898 5:1878 6:56113 7:221738
+live heap: 302224 bytes, 24176 more with a context and an empty document
+live heap after 200 open-edit-save-free cycles over the corpus: +791040 bytes
+seed 5, resident MB: 23 23 23 23 23 24 24 24 24 24 end 24
+live heap at the end, everything freed: +1040512 bytes
+rearranged XML: 11709 files, 7925 opened, edited, saved and read back
+fuzz_api: seed 5, 500000 ops, 2356071 calls, 0 failures; statuses: 0:1901973 1:152748 2:4465 3:6914 4:9810 5:1791 6:56951 7:221419
 == trap_probe: ok
 ok: built nightlife_core -> bridge/out/test/libprobe.a
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 trap probe: status 0, trap code 4, message "trap: bounds_check in nightlife_core:nightlife.bridge.out_of_bounds at bridge/trap_probe.blood:13: index 5 out of bounds for len 1"
-contract_test: 2681 checks, 0 failures
+contract_test: 2763 checks, 0 failures
 == dylib: ok
 ok: built nightlife_core -> bridge/out/test/macos-arm64/libcore.dylib
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2498 checks, 0 failures
+contract_test: 2580 checks, 0 failures
 == macos_x64: ok
 ok: built nightlife_core -> bridge/out/test/macos-x64/libcore.dylib
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2498 checks, 0 failures
+contract_test: 2580 checks, 0 failures
 == ios_sim: ok
 ok: built nightlife_core -> bridge/out/test/ios/libcore.a
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2498 checks, 0 failures
+contract_test: 2580 checks, 0 failures
 == same_bytes: ok
 contract.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 trap_probe.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
@@ -155,39 +155,39 @@ ios_sim.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 
 == fuzz: ok
 ok: built nightlife_core -> bridge/out/test/libcore_asan.a
 planted leak found: FUZZ FAILURE seed=1 op=0: the heap grows with every open-edit-save cycle (status 0, trap 0: -)
-live heap: 45006 bytes, 29400 more with a context and an empty document
+live heap: 46090 bytes, 29400 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 1, resident MB: 399 441 481 517 523 522 519 521 486 496 end 507
+seed 1, resident MB: 302 310 386 393 270 272 365 398 410 412 end 414
 live heap at the end, everything freed: +148 bytes
-rearranged XML: 2264 files, 1526 opened, edited, saved and read back
-fuzz_api: seed 1, 100000 ops, 491646 calls, 0 failures; statuses: 0:399518 1:30761 2:898 3:1396 4:2490 5:659 6:11230 7:44694
-live heap: 45006 bytes, 29400 more with a context and an empty document
+rearranged XML: 2403 files, 1629 opened, edited, saved and read back
+fuzz_api: seed 1, 100000 ops, 494094 calls, 0 failures; statuses: 0:402960 1:29842 2:900 3:1365 4:2499 5:708 6:11607 7:44213
+live heap: 46090 bytes, 29400 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 2, resident MB: 399 439 478 514 523 524 519 519 478 484 end 495
-live heap at the end, everything freed: +148 bytes
-rearranged XML: 2357 files, 1558 opened, edited, saved and read back
-fuzz_api: seed 2, 100000 ops, 490018 calls, 0 failures; statuses: 0:398269 1:30492 2:901 3:1385 4:2543 5:707 6:11399 7:44322
-live heap: 45006 bytes, 29400 more with a context and an empty document
+seed 2, resident MB: 305 304 394 401 252 272 356 397 412 413 end 412
+live heap at the end, everything freed: +220 bytes
+rearranged XML: 2291 files, 1540 opened, edited, saved and read back
+fuzz_api: seed 2, 100000 ops, 481803 calls, 0 failures; statuses: 0:390911 1:31168 2:895 3:1336 4:2496 5:678 6:11263 7:43056
+live heap: 46090 bytes, 29400 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 3, resident MB: 399 440 477 514 523 525 522 522 480 487 end 504
+seed 3, resident MB: 340 275 379 386 285 283 370 396 407 408 end 410
 live heap at the end, everything freed: +148 bytes
-rearranged XML: 2349 files, 1569 opened, edited, saved and read back
-fuzz_api: seed 3, 100000 ops, 484304 calls, 0 failures; statuses: 0:392682 1:31192 2:905 3:1388 4:2507 5:692 6:11246 7:43692
+rearranged XML: 2357 files, 1609 opened, edited, saved and read back
+fuzz_api: seed 3, 100000 ops, 502823 calls, 0 failures; statuses: 0:410194 1:30066 2:939 3:1374 4:2446 5:696 6:11427 7:45681
 == native: ok
 native_width: 40 widths, 0 outside 0.5 pt and 0.5%, largest difference 0.002 pt (2.348 pt if not composed first)
-limits: 71 hostile files, 104 runs, all within bounds
+limits: 76 hostile files, 113 runs, all within bounds
 ```
 
 In the Android emulator:
 
 ```
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 1898 checks, 0 failures
+contract_test: 1980 checks, 0 failures
 same bytes as on this Mac
 Android 16, arm64-v8a, sdk_gphone64_arm64
 ```
 
-- **Same bytes everywhere.** The digest covers layout, fidelity report and saved file of all 18 readable corpus files after an edit. It is the
+- **Same bytes everywhere.** The digest covers layout, fidelity report and saved file of 18 of the 19 readable corpus files after an edit. It is the
   same on macOS arm64 and x64, in the iOS simulator and on Android. Linux and Windows were not run.
 - **The fuzzer** also rearranges the XML of main parts (elements dropped, copied, inserted; attributes and namespace declarations added). About two
   thirds of those files open; each is edited, saved, opened again and compared.
@@ -199,9 +199,14 @@ Android 16, arm64-v8a, sdk_gphone64_arm64
   shipped libraries.
 - **ASan sees Blood's memory**: the fuzzed core is built with `blood build --asan`. UBSan covers only the C harness.
 
-- **Hostile files.** `tests/corpus/hostile.py` makes 71 small files that would exhaust a reader, those of the security review among them.
+- **Hostile files.** `tests/corpus/hostile.py` makes 76 small files that would exhaust a reader, those of the security review among them.
   Each must open or be refused within 2 s and 512 MB of memory; after an edit, accepted or refused, it must save and open again. The slowest open
-  took 1.6 s and the largest peak was 421 MB, on this Mac. In a paragraph of 200,000 pictures the slowest key took 95 ms in Low Power Mode; the bound is 100 ms.
+  took 0.8 s and the largest peak was 421 MB, on this Mac. In a paragraph of 200,000 pictures the slowest key took 84 ms on mains power with other
+  builds running, and 44 to 47 ms in three runs outside the suite. The bound of 100 ms was missed in two runs before this one, on battery in Low Power Mode
+  with an emulator running beside it: 110 to 118 ms. The core of the last review, `727bce5`, took as long in turns with this one (medians 124 and 125 ms).
+- **One after the other.** The block above is `run_tests.sh --serial`. Without it the steps run side by side, but Blood builds and tests take turns through
+  a lock (`blood_alone` in `bridge/env.sh`), also with those of another terminal: at the same time they stopped each other at Blood's build cache. A
+  build that fails now fails its step; before, only the end of its output was looked at.
 - **Edits without copies.** The model plans an edit, knows what it will copy, and then moves what stays. The earlier functions that copied the whole
   paragraph are kept as the reference in `core/model/reference_tests.blood`; both must give the same on random paragraphs and edits.
 
@@ -231,52 +236,71 @@ is not in the document, so no save can keep it.
 | Safety net | `nl_txn_commit` writes the edited paragraphs and reads them back before it accepts. If text or names differ, or it does not read, everything since the begin is undone and the call says so | `save_tests.blood`: "an edit whose result would not save is undone at commit"; `test_failed_commit` in `contract_test.c` (build with `trap_probe.blood`) |
 | Random edits | after every commit a full save must work: links, tracked insertions and moves, content controls and fields in each other, stray field ends, pictures | `save_tests.blood`: "SEC-29, SEC-30: after every commit the document can be saved" |
 
-The random test covers 1,600 documents in each run of the suite. With other seeds it ran over 60,000 documents at this commit without a failed save,
-and no edit was refused. On the engine before the fix it failed at document 47. With one of the two bugs put back into a scratch copy the safety
+The random test covers 1,600 documents in each run of the suite. With other seeds it ran over 20,000 documents at this commit, and over 60,000
+at `727bce5`, without a failed save. On the engine before the fix it failed at document 47. With one of the two bugs put back into a scratch copy the safety
 net refused the edits in question, and all accepted ones of 20,000 documents could be saved.
+
+### Targeted re-check 2 (`reports/round-3/security-ip-core-targeted-2.json`)
+
+| Finding | What happens now | Test |
+|---|---|---|
+| SEC-31 | Enter, delete and typing are accepted when the paragraph mark declares its own names and has only revision marks. The mark keeps its declarations and gets the format of the text | `save_tests.blood`: "SEC-31: ..."; `19-mark-names.docx` in the corpus, through every corpus test and `roundtrip.py`; the random test makes such marks |
+| SEC-32 | a start tag of the document or its body over 256 KiB is refused at open, in 0.1 s with a peak of 242 MB, so no commit reads a longer one. The first letter in the largest that opens takes 0.2 ms, with 40 KB of names 2.9 ms | `limits.py`: `sec32-root60`, `sec32-rootfat100`, `sec32-body60`, `sec32-root-fits`, `sec32-names-fit` |
+| SEC-33 | 150,000 blank lines pasted into bold text are accepted, save and open again. 196,965 fit; more is refused, as `docs/BRIDGE.md` says | `save_tests.blood`: "SEC-33: ..." |
+| Refused commit | `tests/corpus/refused-commit.docx` has an edit that the real core refuses at commit every time; `docs/BRIDGE.md` says which | `test_refused_commit` in `contract_test.c`, on every platform that runs it |
+
+Two older mistakes came out on the way. Both halves of a split paragraph had the same ids on the tracked changes of the paragraph itself; the later ones now get
+free numbers (`save_tests.blood`: "the halves of a paragraph with tracked changes of its own get ids of their own"). And the estimated size of
+an edited paragraph could be about 15 bytes too low; the random test now compares it with the real size.
 
 SEC-25, SEC-26 and SEC-27 are open.
 
 ## Speed
 
 ```
-Apple M4, macOS 15.8.3, 779a1bc, Battery Power, load 9.49 10.37 11.68
+Apple M4, macOS 15.8.3, 0897050, AC Power, load 7.07 12.35 12.67
 ms: median / p95 / max                 11 pages              101 pages              202 pages              219 pages             2084 pages
                                            011p                   101p                   202p                   long                   many
-open                         1.04 /  1.22 /  1.23    10.80 / 11.75 / 11.78    24.73 / 40.59 / 46.50     2.39 /  3.81 /  4.31    74.46 / 77.66 / 78.22
-open_and_first_view          1.62 /  1.84 /  1.85    15.07 / 16.03 / 16.95    34.10 / 53.87 / 61.28    13.19 / 18.00 / 20.62    84.06 / 93.47 / 94.10
-key_edit                     0.01 /  0.01 /  0.11     0.00 /  0.01 /  0.03     0.01 /  0.03 /  0.09     2.30 /  2.63 /  3.39     0.00 /  0.01 /  0.05
-key                          0.21 /  0.29 /  0.38     0.23 /  0.24 /  0.30     0.38 /  0.59 /  0.80     2.51 /  2.93 /  3.62     1.13 /  1.25 /  1.66
-enter                        0.22 /  0.28 /  0.56     0.30 /  0.55 /  1.22     0.44 /  0.72 /  1.19    13.42 / 16.22 / 27.82     3.60 /  5.54 /  9.37
-join                         0.21 /  0.27 /  0.44     0.30 /  0.51 /  1.43     0.44 /  0.70 /  1.12    13.25 / 16.11 / 42.57     3.56 /  5.49 /  7.26
-undo                         0.20 /  0.24 /  0.43     0.28 /  0.45 /  2.01     0.40 /  0.67 /  1.00     9.03 / 10.69 / 16.84     3.56 /  5.53 /  8.97
-scroll                       0.23 /  0.27 /  0.57     0.36 /  0.50 /  0.72     0.31 /  0.48 /  0.79     0.18 /  0.18 /  0.20     1.12 /  1.36 /  2.12
-full_layout                  1.84 /  1.98 /  2.71    19.88 / 26.66 / 29.90    35.80 / 38.96 / 39.47    29.86 / 31.26 / 31.46    48.99 / 55.51 / 55.58
-copy_out                     0.01 /  0.01 /  0.01     0.20 /  0.28 /  0.46     0.27 /  0.66 /  0.71     0.60 /  0.74 /  0.79     1.57 /  2.30 /  2.76
-save                         1.88 /  2.13 /  3.02    20.99 / 27.55 / 54.07    37.51 / 41.40 / 46.45    12.85 / 15.04 / 15.18    67.87 / 72.12 / 74.06
+open                         0.57 /  0.77 /  0.95     5.78 /  7.05 /  7.41    12.02 / 13.24 / 14.46     0.94 /  1.46 /  1.53    39.10 / 42.24 / 43.69
+open_and_first_view          0.89 /  1.36 /  1.40     8.00 /  9.45 / 10.73    16.40 / 17.65 / 18.98     5.99 /  6.66 /  6.86    44.77 / 47.72 / 50.49
+key_edit                     0.00 /  0.00 /  0.03     0.00 /  0.00 /  0.06     0.00 /  0.00 /  0.01     1.25 /  1.47 /  2.38     0.00 /  0.01 /  0.02
+key                          0.11 /  0.13 /  0.31     0.12 /  0.17 /  0.37     0.13 /  0.15 /  0.16     1.37 /  1.71 /  3.01     0.60 /  0.71 /  1.06
+enter                        0.11 /  0.16 /  0.37     0.13 /  0.16 /  0.29     0.16 /  0.32 /  0.85     7.30 /  9.87 / 24.69     1.86 /  2.72 /  4.87
+join                         0.11 /  0.17 /  0.41     0.13 /  0.16 /  0.26     0.15 /  0.27 /  0.94     7.24 / 10.93 / 29.92     1.82 /  2.74 /  4.77
+undo                         0.10 /  0.15 /  0.45     0.12 /  0.15 /  0.32     0.14 /  0.29 /  0.71     5.00 /  6.97 / 15.81     1.83 /  2.63 /  4.52
+scroll                       0.12 /  0.13 /  0.20     0.13 /  0.16 /  0.24     0.14 /  0.18 /  0.42     0.09 /  0.12 /  0.13     0.68 /  0.92 /  1.29
+full_layout                  0.97 /  1.41 /  2.24     9.31 / 10.62 / 10.93    20.05 / 22.88 / 28.30    15.61 / 16.16 / 16.30    35.97 / 45.74 / 71.17
+copy_out                     0.01 /  0.01 /  0.01     0.10 /  0.17 /  0.20     0.17 /  0.23 /  0.24     0.17 /  0.23 /  0.25     0.88 /  1.85 /  2.81
+save                         1.04 /  1.29 /  1.76     9.91 / 10.63 / 10.75    20.69 / 28.70 / 32.15     6.67 /  7.05 /  7.82    47.42 / 73.65 /116.28
 viewport JSON, bytes                      43517                  45701                  45107                  45990                  15420
 full layout JSON, bytes                  402386                3737414                7502251                8278306               20758442
 ok   keystroke p95 on 101 pages <= 4 ms
-FAIL keystroke p95 on 202 pages <= 2 x 11 pages
+ok   keystroke p95 on 202 pages <= 2 x 11 pages
 ok   Enter p95 on 101 pages <= 4 ms
 ok   join and undo p95 on 101 pages <= 4 ms
 ok   scroll p95 on 202 pages <= 4 ms
 ok   copying the full layout of 101 pages out p95 <= 0.5 ms
 ok   keystroke p95 in a paragraph of 1 MB <= 4 ms
-FAIL Enter, join and undo p95 in 100000 paragraphs <= 4 ms
+ok   Enter, join and undo p95 in 100000 paragraphs <= 4 ms
 ok   open 101 pages p95 <= 1000 ms (B-02, core part)
 ok   save 101 pages p95 <= 800 ms (B-07, core part)
 ```
 
-**Two budgets are missed in this run, which was made on battery in Low Power Mode with other builds running.** Everything takes about twice as long as in the last
-run on mains power (`f50ea86`: all ten met; one key on 101 pages 0.12 ms, Enter in 100,000 paragraphs 1.69 ms at p95), code that did not change included.
-The core accepted before, `a66d754`, was built again and timed in turns with this one on the same machine: Enter in 100,000 paragraphs took 5.51 and
-5.17 ms at p95 with the old core, 5.74 and 4.75 ms with this one. The run has to be repeated on mains power. One cost is new: Enter and join in the
-paragraph of 1 MB take about 18% longer (13.4 instead of 11.3 ms here), for the check at commit.
+**On mains power, Low Power Mode off: all ten budgets are met.** This is the fourth run at this commit, started when other processes used
+less than 1.5 of the ten cores. In the three before it one or two were missed:
+
+| Run | Missed |
+|---|---|
+| battery, Low Power Mode, load 6 | edits in 100,000 paragraphs, 14.9 ms at p95 |
+| mains, load 16, other builds running | the same, 4.4 ms; a key on 202 pages, 0.28 ms against 0.12 on 11 pages |
+| mains, load 4 rising to 13 | the same, 4.7 ms; a key on 202 pages, 0.43 against 0.12 |
+
+The core before, `727bce5`, was timed in turns with this one on mains power, six times each in balanced order. Enter in 100,000 paragraphs took between 1.70 and 2.57 ms
+before and between 2.04 and 3.07 ms now (medians); the middle of the six is 2.23 and 2.21 ms. No difference can be seen beside that of the other load.
 
 These are times inside the core. Nothing here includes drawing, so B-02, B-05 and B-07 in `docs/BENCHMARKS.md` stay unmeasured. The documents come from
 `bridge/tests/perf/fixtures.py`; "long" is one paragraph of 1 MB, "many" is 100,000 paragraphs of one letter. Splitting or joining the 1 MB paragraph
-breaks all its lines again and is checked at commit; it took about 6 ms on mains power before the check was added, more than the other edits.
+breaks all its lines again and is checked at commit; 7.3 ms here, about 6 ms before the check was added.
 
 ## Contract
 
@@ -309,4 +333,6 @@ breaks all its lines again and is checked at commit; it took about 6 ms on mains
 - Joining paragraphs across a table puts the table after the joined paragraph. Joining two paragraphs that each end a section drops one
   section break, and the report then says `content_loss: true`.
 - Pictures and fields inside a deleted range are kept, not deleted.
+- When a paragraph whose own mark is a tracked insertion or deletion is split, both halves have that mark, each with its own id. Accepting or rejecting the
+  change in another program then treats both.
 - Calls are synchronous. All corpus files are synthetic; no file written by another office suite has been tested, and no saved file has been opened in one.
