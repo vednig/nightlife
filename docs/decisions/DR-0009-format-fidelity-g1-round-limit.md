@@ -33,3 +33,7 @@ Status: decided by the orchestrator (2026-12-30), following the DR-0005 and DR-0
   - The commit-time safety net (unsaveable results are refused) did NOT catch it. That gap must be closed too.
 - New minors: FF-020 (Enter just after a locked control that ends in a nested item is wrongly refused) and FF-021 (selecting a control's whole text and typing puts the text outside the control and empties it; this predates the cycle).
 - Status: the core may NOT become the integration base while FF-019 is open (it is a major, and the same class as the former SEC-29/30 blockers). The next step is decided below.
+
+## Addendum 2: user decisions (2026-12-30)
+- **One more narrow cycle.** The core builder fixes ONLY FF-019 and the commit-time safety-net gap that let it through, plus the minors FF-020 and FF-021 if cheap. The format-fidelity critic re-checks only those. The core may not become the integration base until FF-019 is closed.
+- **Form filling is out of G1 scope.** FF-021 stays minor and does not block.
