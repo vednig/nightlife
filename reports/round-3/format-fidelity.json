@@ -1,0 +1,100 @@
+{
+  "critic": "format-fidelity",
+  "round": 3,
+  "target": "t3/docx-core-bridge-slice@e415705 (code 986fe57)",
+  "score": 79,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "FF-013",
+      "severity": "major",
+      "area": "silent loss of spaces under inherited xml:space=\"preserve\"",
+      "evidence": "core/codecs/docx/read.blood:582 (plain_text reads xml:space from the w:t only and otherwise trims); command: python3 -I ctypes probe (nl_doc_open_docx, nl_doc_paragraph_text, nl_txn_set_format, nl_doc_save_docx, nl_doc_fidelity_report) against a release build of e415705",
+      "expected": "xml:space=\"preserve\" set on an ancestor (w:document, w:body, w:p or w:r) applies to the w:t elements below it (XML 1.0 section 2.10). \"Total: \" + bold \"100\" + \" EUR\" reads \"Total: 100 EUR\" and keeps its spaces through an edit.",
+      "actual": "The paragraph reads \"Total:100EUR\" at open, with an empty fidelity report. After italic on \"Total\", nl_doc_save_docx returns NL_OK and word/document.xml holds <w:t>Total</w:t>...<w:t>:</w:t>...<w:t>100</w:t>...<w:t>EUR</w:t>: both spaces are gone from the file, content_loss is false and unsupported is []. Same with the attribute on w:body, w:p or w:r. An unedited save is byte-identical. At least one template tool is reported by its maintainer to set the attribute on w:document only and to open in Word that way (https://www.tinybutstrong.com/forum.php?thr=3263; not observed here).",
+      "repro": "word/document.xml = <w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xml:space=\"preserve\"><w:body><w:p><w:r><w:t>Total: </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>100</w:t></w:r><w:r><w:t> EUR</w:t></w:r></w:p></w:body></w:document>. Open, read paragraph 0, nl_txn_set_format(0, 0, 5, 2, 2), commit, save.",
+      "required_fix": "Resolve xml:space from the nearest ancestor that states it (including an explicit \"default\") before trimming, for every read of w:t: open, the check at commit and the read-back.",
+      "acceptance_test": "Corpus file and contract case with the attribute on w:document, w:body, w:p, w:r and w:hyperlink: paragraph text has every space at open, and after format, split, join and save the reopened text is identical."
+    },
+    {
+      "id": "FF-014",
+      "severity": "major",
+      "area": "editing data-bound, placeholder and locked content controls",
+      "evidence": "core/codecs/docx/read.blood (CONTAINERS includes sdt; sdtPr is kept and never inspected); core/codecs/docx/write.blood:44; command: python3 -I ctypes probe with a document-property (title) bound control and docProps/core.xml",
+      "expected": "Text typed by the user survives in the applications that will read the file, or the edit is refused with a true message, or the fidelity report says it may be lost. A bound control's store is updated with its content; typing into a placeholder clears w:showingPlcHdr; a contentLocked control is not silently edited.",
+      "actual": "nl_txn_insert_text inside a control bound by w:dataBinding changes only w:sdtContent: the saved file says \"Old New Title\" in the control and \"Old Title\" in docProps/core.xml, content_loss is false and the only entry is w:sdt preserved-verbatim. Microsoft documents that on open a bound control displays the store's value (https://learn.microsoft.com/en-us/visualstudio/vsto/walkthrough-binding-content-controls-to-custom-xml-parts; also https://opendope.org/opendope_conventions_v2.3.html), so the user's edit is expected to revert in Word. That revert is CANNOT_RUN here (no Word); the inconsistent package and missing warning are observed. Also observed: typing into a control with w:showingPlcHdr and w:temporary keeps both flags, so the typed text stays marked as placeholder; text in a w:lock=\"sdtContentLocked\" control is edited with NL_OK and no notice; Enter inside a bound control makes two controls bound to the same value.",
+      "repro": "Paragraph <w:r><w:t xml:space=\"preserve\">Report: </w:t></w:r><w:sdt><w:sdtPr><w:id w:val=\"5\"/><w:dataBinding w:prefixMappings=\"xmlns:ns0='http://purl.org/dc/elements/1.1/' xmlns:ns1='http://schemas.openxmlformats.org/package/2006/metadata/core-properties'\" w:xpath=\"/ns1:coreProperties[1]/ns0:title[1]\" w:storeItemID=\"{6C3C8BC8-F283-45AE-878A-BAB7291924A1}\"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Old Title</w:t></w:r></w:sdtContent></w:sdt>; docProps/core.xml with dc:title \"Old Title\". nl_txn_insert_text(0, 12, \"New \"), commit, save; compare the two parts.",
+      "required_fix": "At minimum treat controls with w:dataBinding or a content lock as read-only (keep them as a labelled placeholder that shows their text, or refuse the edit with a message), and remove w:showingPlcHdr when placeholder text is replaced or keep such controls read-only too. Alternatively update the bound store with the edit. Report each case.",
+      "acceptance_test": "Tests with a title-bound control, a custom-XML-bound control, a locked control and a showing-placeholder control: either the edit is refused and nothing changes, or control and store agree after save and the placeholder flag is gone."
+    },
+    {
+      "id": "FF-015",
+      "severity": "minor",
+      "area": "US-ASCII declared main part is saved ill-formed",
+      "evidence": "core/codecs/docx/tree.blood:112 (accepts us-ascii); command: python3 -I probe, xml.etree.ElementTree on the saved word/document.xml",
+      "expected": "The saved part is well-formed: the declaration is rewritten to UTF-8, non-ASCII is written as character references, or the file is refused at open.",
+      "actual": "A part declaring encoding=\"US-ASCII\" opens; after typing \"é\", save returns NL_OK and writes bytes C3 A9 under the US-ASCII declaration. expat rejects it (not well-formed, invalid token). The core's own reopen accepts it, so the check before writing does not notice. OPC requires UTF-8 or UTF-16, so only non-conforming input triggers this.",
+      "repro": "<?xml version=\"1.0\" encoding=\"US-ASCII\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>cafe</w:t></w:r></w:p></w:body></w:document>; insert \"é\" at offset 4; save; parse with ElementTree.",
+      "required_fix": "Replace the declared encoding with UTF-8 when the main part is rewritten, or refuse us-ascii.",
+      "acceptance_test": "The repro's saved part parses in a strict XML parser and reads \"caféé\" or \"cafeé\" as typed, or open returns NL_E_UNSUPPORTED."
+    },
+    {
+      "id": "FF-016",
+      "severity": "minor",
+      "area": "names declared on a run are lost when its format becomes a paragraph mark",
+      "evidence": "core/codecs/docx/write.blood:95 (full/bound ignore declarations on the w:r); docs/BRIDGE.md:288 (\"no edit of an ordinary file is known that needs it. One cause is known\"); command: python3 -I probe; fuzz case: 63 to 65 of 6000 generated documents had a refused commit",
+      "expected": "Enter and Delete work when a run declares a prefix that its w:rPr uses, and the new mark means the same names. The documented list of refusal causes is true.",
+      "actual": "With <w:r xmlns:z=\"urn:z\"><w:rPr><z:fx/></w:rPr><w:t>abc</w:t></w:r> (also: a WordprocessingML alias or w14 declared on the run), Enter at start or end and deleting all text return NL_E_UNSUPPORTED \"This change can't be saved correctly\" (nothing is lost; Enter mid-run works). If the root binds z to another URI, the same edits return NL_OK and write <w:pPr><w:rPr><z:fx/></w:rPr></w:pPr>, silently rebinding z:fx from urn:z to urn:root in the new mark. Word is not known to declare names on w:r.",
+      "repro": "Open the paragraph above; nl_txn_insert_text(0, 3, \"\\n\"); commit -> 5. Add xmlns:z=\"urn:root\" to w:document; commit -> 0 and the second paragraph's mark has z:fx with no declaration of its own.",
+      "required_fix": "In Scopes.props_of carry the run's own declarations onto the w:rPr made for the mark (and compare the mark's names in the check with the run's scope). Correct BRIDGE.md if a cause remains.",
+      "acceptance_test": "The three run variants accept Enter at both ends and delete-all, reopen, and every name in the mark resolves to the run's URI, with and without a different root binding."
+    },
+    {
+      "id": "FF-017",
+      "severity": "minor",
+      "area": "documented gap: split of a paragraph with a tracked mark copies the revision",
+      "evidence": "bridge/BUILD_RESULTS.md:341; core/codecs/docx/write.blood:30 (ids.unique_props); command: python3 -I probe for w:ins, w:del, w:moveTo, w:moveFrom marks",
+      "expected": "The new, untracked paragraph break is not credited to another author, or the user is told.",
+      "actual": "Enter in a paragraph whose mark is Alice's tracked insertion, deletion or move gives both halves that revision, the copy with a new w:id and Alice's name and date. No text is lost; accepting or rejecting elsewhere removes the user's break too. Disclosed only in BUILD_RESULTS.md (a developer file): not in docs/BRIDGE.md limits and not in the fidelity report, which just counts w:ins (or w:del) 2 as preserved-verbatim with content_loss false. A tracked move mark is affected too, which the note does not say.",
+      "repro": "<w:p><w:pPr><w:rPr><w:ins w:id=\"7\" w:author=\"Alice\"/></w:rPr></w:pPr><w:r><w:t>helloworld</w:t></w:r></w:p>; insert \"\\n\" at 5; save.",
+      "required_fix": "Give the revision only to the half that holds the original mark (the second), as for the section break; if kept, report it to the user and add it to BRIDGE.md.",
+      "acceptance_test": "After the split only the second paragraph's mark carries w:id 7 and the first has no revision mark."
+    },
+    {
+      "id": "FF-018",
+      "severity": "minor",
+      "area": "join drops the following paragraph mark's revision records without report",
+      "evidence": "core/model/plan.blood:418 (the joined paragraph takes one side's properties); command: python3 -I probe, nl_doc_fidelity_report before and after",
+      "expected": "Removing the break between a and b keeps b's mark revision (b's mark is the one that survives in the file format), or the report says tracked changes were dropped.",
+      "actual": "b's mark carries Alice's w:del and w:pPrChange. Backspace at the start of b keeps a's properties; both records vanish from the file, the report's w:del and w:pPrChange entries disappear and content_loss is false, so accepting all changes no longer merges b with c.",
+      "repro": "Three paragraphs a, b, c; b has <w:pPr><w:rPr><w:del w:id=\"7\" w:author=\"Alice\"/></w:rPr><w:pPrChange w:id=\"8\" w:author=\"Alice\"><w:pPr/></w:pPrChange></w:pPr>. nl_txn_delete_text(0, 1, 1); save.",
+      "required_fix": "Keep the surviving mark's revision records when joining, or count them like lost section breaks (content_loss true, dropped-on-edit).",
+      "acceptance_test": "The repro either keeps w:del id 7 on the joined paragraph's mark or reports it as dropped."
+    },
+    {
+      "id": "FF-006",
+      "severity": "minor",
+      "area": "multi-platform verification",
+      "evidence": "bridge/BUILD_RESULTS.md (Targets table); command: bridge/tests/run_tests.sh --serial --no-device",
+      "expected": "G1 DOCX open, edit, save verified on macOS, Windows, Linux, Android and iOS.",
+      "actual": "Run here: macOS arm64 and x86_64 (Rosetta), same digest a93e2220379adfba. CANNOT_RUN: Linux and Windows (not linked or run, per BUILD_RESULTS.md); iOS simulator and Android emulator not run in this review by instruction (BUILD_RESULTS.md reports the builder ran both at v1.4; not verified here); no physical device; no saved file opened in another office suite.",
+      "repro": "See bridge/tests/run_tests.sh and docs/decisions/DR-0002-verification-limits-g1.md.",
+      "required_fix": "Run the C contract and DOCX round-trip suites on the missing targets, and open saved files in another office suite.",
+      "acceptance_test": "All five targets pass with the same digest; a sample of edited corpus files opens without repair in another suite."
+    }
+  ],
+  "novel_probes": [
+    "FF-007: FIXED (5d30a3d; core/codecs/docx/scope.blood, write.blood). Original repro and both-sides-bound variant save NL_OK with z:para in its own URI; 3-way joins, split at run boundaries, format and typing across differently bound runs, root/body shadowing all reopen with no rebinding.",
+    "FF-008: FIXED (5d30a3d; names.blood find_aliases/spare, val_attr). xmlns:nlw=urn:custom, 70 foreign declarations, nlw..nlw5 all taken, nlw declared only on a paragraph or deep element: unbold, italic, underline save NL_OK with a free prefix (nlw1, nlw6).",
+    "FF-009: FIXED. sdtEndPr prefix from the paragraph: join, join from offset 0, split inside the control, nested sdt with three bindings, split twice; all save, reopen, ids unique.",
+    "FF-010: FIXED for paragraph, container and root/body shadowing (z resolves to the root URI after join; default namespace is taken back with xmlns=\"\"). Declarations on w:r moved into a paragraph mark are a separate case: FF-016.",
+    "FF-011: FIXED. Aliased q:ins and q:moveTo (alias on root, paragraph or element) report w:ins-attribution after a text edit; w:cols with two w:col and no w:num is reported, also inside a paragraph sectPr.",
+    "FF-012 and SEC-31: blood test 101/101 passed (scratch copy); contract 2583 and trap probe 2766 checks, 0 failures; roundtrip 19 files, 71 parts byte-identical unedited; ASan fuzz 3x100k and plain 500k ops 0 failures; 76 hostile files within bounds; header diff 28 prototypes identical. run_tests.sh reported FAILED for dylib, macos_x64 and same_bytes only because install_name_tool could not rewrite a long scratch path (headerpad); rebuilt with -rpath, both contract tests passed with 2583/0 and the same digest (harness depends on checkout path length).",
+    "Corpus fuzz: 12,323 random type/Enter/join/range-delete/format/undo/redo calls with 7,275 saves over all openable corpus files: every part but word/document.xml byte-identical, XML well-formed with all prefixes declared, no element outside pPr/rPr lost, reopened text and b/i/u equal, undo-all restores the original parts. 0 failures.",
+    "Context fuzz: 6,000 generated documents (unique character per position; nested hyperlink/ins/moveTo/sdt/smartTag/customXml/field/fldSimple, aliases, shadowed z prefixes, mc:Ignorable, tracked marks), 29,855 saves: no surviving character changed its containers, run attributes or namespaces; refused commits led to FF-016.",
+    "Side parts: header, footer, comments, numbering, styles, customXml, media, docProps, glossary, vbaProject.bin, unknown binary with a space in its path, directory entry and signature stay byte-identical and in order after edits; signed package reports content_loss true. Macros: .docm keeps vbaProject.bin byte-identical, report lists it, core has no interpreter; the Windows shell branch saves it as .docm (other shells' file naming not reviewed).",
+    "Refusals: corrupt, truncated, encrypted, legacy .doc, not-a-zip, DTD, ISO-8859-1/windows-1252 and illegal XML characters are refused with a status and message; nothing changes.",
+    "Section breaks: split keeps the break on the second half; join and range delete move a single break to the joined paragraph; two breaks joined report content_loss true and undo restores it.",
+    "Observation, not scored: Enter inside w:fldSimple makes two complete fields with the same instruction, each of which would show the whole result after a field update in another program."
+  ]
+}
