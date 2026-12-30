@@ -5,6 +5,9 @@
 #                                                   and walks REPO_ROOT/tests/corpus/docx if present
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
+# No raw logcat and no token, URI, account or path in the committed logs.
+python3 -I "$here/testsupport/log_hygiene_test.py"
+python3 -I "$here/testsupport/log_hygiene.py" check
 kind=${1:?usage: host_tests.sh fake|real [repo-root]}
 repo=${2:-$here/../..}
 out=$here/build/host/$kind
