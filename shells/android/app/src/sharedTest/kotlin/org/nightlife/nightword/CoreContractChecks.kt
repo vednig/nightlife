@@ -1,6 +1,7 @@
 package org.nightlife.nightword
 
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertFalse
@@ -773,7 +774,74 @@ abstract class CoreContractChecks {
     // ---- a commit the core refuses ----
 
     /**
-     * The real core is not known to refuse any commit, so the refusal is staged: the transaction is
+     * The one commit the real core is known to refuse: joining the first two paragraphs of this file would
+     * need one attribute more than its XML reader takes (docs/BRIDGE.md, "A commit can be refused").
+     */
+    @Test fun theCommitTheRealCoreRefusesChangesNothingAndIsNotJournalled() {
+        assumeTrue("The test double refuses no commit", !fakeCore)
+        val calls = ArrayList<String>()
+        val spy = object : NlNative by JniNative {
+            override fun txnDeleteText(ctx: Long, txn: Long, para: Long, offset: Long, length: Long): Int =
+                JniNative.txnDeleteText(ctx, txn, para, offset, length).also { calls += "delete $para $offset $length: $it" }
+
+            override fun txnCommit(ctx: Long, txn: Long): Int =
+                JniNative.txnCommit(ctx, txn).also { calls += "commit: $it" }
+
+            override fun txnAbort(ctx: Long, txn: Long): Int =
+                JniNative.txnAbort(ctx, txn).also { calls += "abort: $it" }
+        }
+        NightlifeCore(spy).use { spied ->
+            val start = Fixtures.refusedCommit()
+            val doc = spied.openDocx(start)
+            val file = File.createTempFile("journal", null).also { it.delete() }
+            val autosave = Autosave(spied, EditJournal(file), dirty = { spied.isDirty(doc) }, onFailure = { throw it })
+            val session = EditorSession(spied, doc)
+            autosave.follow(doc, null, start, dirty = false)
+            val end = session.index.byteLength(0)
+            assertEquals(31, end)
+            // A step to redo, which must survive.
+            session.select(Pos(2, 0))
+            session.insert("x")
+            assertTrue(session.undo())
+
+            fun assertRefused(what: String, place: EditorSession.() -> Unit, edit: EditorSession.() -> Unit) {
+                session.place()
+                val text = session.index.text
+                val selection = session.anchor to session.caret
+                val format = session.format
+                val saved = Fixtures.documentXml(spied.saveDocx(doc))
+                val journal = file.readBytes()
+                calls.clear()
+                val error = assertThrows(what, NightlifeError.Unsupported::class.java) { session.edit() }
+                assertEquals("This change can't be saved correctly, so it was not made. Nothing was changed.", error.message)
+                // The call of docs/BRIDGE.md, refused with NL_E_UNSUPPORTED, and no abort after it.
+                assertEquals(what, listOf("delete 0 31 1: 0", "commit: 5"), calls)
+                assertEquals(what, text, session.index.text)
+                assertEquals(what, text, spied.paragraphs(doc).joinToString("\n"))
+                assertEquals(what, selection, session.anchor to session.caret)
+                assertEquals(what, format, session.format)
+                assertFalse(what, spied.isDirty(doc))
+                assertEquals(what, saved, Fixtures.documentXml(spied.saveDocx(doc)))
+                assertArrayEquals("$what wrote to the journal", journal, file.readBytes())
+            }
+
+            assertRefused("Backspace", { select(Pos(1, 0)); toggle(1) }) { backspace() }
+            assertRefused("Delete", { select(Pos(0, end)) }) { deleteForward() }
+            assertRefused("the keyboard's delete", { select(Pos(1, 0)) }) { deleteAround(1, 0) }
+            assertRefused("a selected break", { select(Pos(0, end), Pos(1, 0)) }) { insert("") }
+
+            assertTrue("The step to redo is still there", session.redo())
+            assertEquals("xEvery other edit works.", session.index.paragraphs[2])
+            session.select(Pos(1, 0))
+            session.insert("!")
+            val (again, complete) = spied.rebuild(EditJournal(file).read()!!)
+            assertTrue(complete)
+            assertEquals(session.index.paragraphs, spied.paragraphs(again))
+        }
+    }
+
+    /**
+     * The same refusal staged, so that both cores are asked about every kind of edit: the transaction is
      * undone and closed behind the wrapper's back and the commit answers NL_E_UNSUPPORTED.
      */
     @Test fun aRefusedCommitIsNotAbortedNorJournalledAndKeepsTheSelection() {

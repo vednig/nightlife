@@ -58,8 +58,12 @@ android {
 
     sourceSets {
         // Contract checks written without Android classes run both on the device and on the host.
-        getByName("test") { kotlin.directories.add("src/sharedTest/kotlin") }
-        getByName("androidTest") { kotlin.directories.add("src/sharedTest/kotlin") }
+        for (tests in listOf("test", "androidTest")) {
+            getByName(tests) {
+                kotlin.directories.add("src/sharedTest/kotlin")
+                resources.directories.add("src/sharedTest/resources")
+            }
+        }
     }
 
     compileOptions {

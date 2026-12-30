@@ -26,6 +26,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
@@ -35,6 +36,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -615,6 +618,37 @@ class EditorUiTest {
         key(KeyEvent.KEYCODE_S, ctrl)
         compose.waitUntil(TIMEOUT) { onActivity { !it.editor.dirty } }
         assertTrue(Fixtures.documentXml(source.readBytes()).contains("Changed"))
+    }
+
+    @Test fun aCommitTheCoreRefusesIsSaidOnScreenAndNotJournalled() {
+        val source = file("refused-commit.docx", Fixtures.refusedCommit())
+        open(source)
+        val journal = File(context.filesDir, "draft/journal")
+        val text = text()
+        // The start of the second paragraph, where Backspace joins it to the first.
+        val caret = text.indexOf('\n') + 1
+        ime { it.setSelection(caret, caret) }
+        val journalled = journal.readBytes()
+
+        key(KeyEvent.KEYCODE_DEL)
+        await("the refusal") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Error } }
+        compose.waitForIdle()
+        compose.onNodeWithText("This change can't be saved correctly, so it was not made. Nothing was changed.")
+            .assertIsDisplayed()
+        screenshot("20-refused-commit")
+        assertEquals(text, text())
+        assertFalse(onActivity { it.editor.dirty })
+        assertArrayEquals("The refused edit was journalled", journalled, journal.readBytes())
+
+        tapOnScreen("ok")
+        await("the dialog to close") { onActivity { it.editor.dialog == null } }
+        compose.waitForIdle()
+        await("window focus") { onActivity { it.hasWindowFocus() } }
+        assertEquals(caret to caret, onView { it.session!!.selectionStart to it.session!!.selectionEnd })
+        // The journal is the one in use: the next edit, at the same place, reaches it.
+        ime { it.commitText("Now: ", 1) }
+        awaitText(text.substring(0, caret) + "Now: " + text.substring(caret))
+        assertFalse(journalled.contentEquals(journal.readBytes()))
     }
 
     @Test fun theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp() {

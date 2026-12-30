@@ -13,7 +13,7 @@ JDK 21, the Android SDK with platform 37.2, NDK 29.0.13846066, CMake 3.22.1. Set
 2. `./gradlew assembleDebug`
 
 The header is read from `bridge/include/nightlife.h`. **This branch has no `bridge/`**, so until it is merged pass
-`-PnlHeaderDir=<directory containing the header that matches the .so>`. The shell needs ABI 1.3 or later.
+`-PnlHeaderDir=<directory containing the header that matches the .so>`. The shell needs ABI 1.4 or later.
 
 **Only a debug build of the app may use the test double.** Without the core `.so`, `assembleDebug` links the double and
 sets `BuildConfig.USING_FAKE_CORE`. Every release and `androidTest` build (so `connectedDebugAndroidTest` too) fails in
@@ -101,6 +101,7 @@ notice says so). A snapshot has no history behind it: an undo that reaches past 
 - **Refused edits.** The core refuses an edit that would take a document over its limits, when asked or at the commit.
   Its sentence is shown in a dialog; the document, caret and selection are as they were; the edit journal does not
   record it. A refused commit is already undone and closed by the core, so the shell does not abort it.
+  `tests/corpus/refused-commit.docx` of the core has one edit the real core always refuses at commit.
 - **Range layout only.** The shell never asks for a whole layout.
 - **Clipboard.** Cut and copy take at most 200,000 UTF-16 units; above that they show an error. Cut deletes only after
   reading the clipboard back, so a write that fails or is silently ignored deletes nothing. A clipboard call that
@@ -158,11 +159,12 @@ lines from the app's process show it asking for the keyboard to be hidden; witho
 a second did not (`logs/1f67a66/unfixed/`). The fixed build passed the same three tests with that setting
 (`logs/1f67a66/fixed-keyboard-forced/`).
 
-**Both tests have changed since, and the new versions have not run on a device.** They now require the app's own request
-to hide the keyboard, from the page's window and from the dialog's or sheet's, then check that no button is under the
-keyboard and tap one. From the repository root, `git apply shells/android/testsupport/keyboard_unfixed.patch`
-removes the two calls, so both tests should fail; `git apply -R` with the same path puts them
-back.
+**Not yet run on a device:** the build against core `986fe57`, the test that its refused commit is said on screen
+(`aCommitTheCoreRefusesIsSaidOnScreenAndNotJournalled`), and the two keyboard tests as they are now. These require the
+app's own request to hide the keyboard, from the page's window and from the dialog's or sheet's, then check that no
+button is under the keyboard and tap one. From the repository root,
+`git apply shells/android/testsupport/keyboard_unfixed.patch` removes the two calls, so both tests should fail;
+`git apply -R` with the same path puts them back.
 
 **An earlier run** of `8445422` had 13 failures on the phone under an Android "not responding" dialog, and passed when run
 again: `logs/run1-classification.md`.
@@ -208,13 +210,13 @@ not reaching the last line after Ctrl+End) did not show in the clean runs. Its c
 
 ### Host tests (macOS JVM, not Android evidence)
 
-`testsupport/host_tests.sh`, core `727bce5` (ABI 1.3; the Android `libnightlife_core.so` of that build has SHA-256
-`4be92ac06b40a8ba1b4da07fcccc29a53f2f26d76a28fe825b723ffd0bf8f3a2`):
+`testsupport/host_tests.sh`, core `986fe57` (ABI 1.4; the Android `libnightlife_core.so` of that build has SHA-256
+`60a7dc939cac29fec8a3b4b8a8368e55f17dee7316a6755c6da290aaf4fa17c1`):
 
 | Core | Tests | Failures | Skipped by assumption |
 |---|---|---|---|
-| Real, built for macOS, with its DOCX corpus | 108 | 0 | trap |
-| Test double | 108 | 0 | loss by editing; an edit over the core's limits; corpus walk; undo back to clean; the empty line's format (two tests) |
+| Real, built for macOS, with its DOCX corpus | 109 | 0 | trap |
+| Test double | 109 | 0 | the core's refused commit; loss by editing; an edit over the core's limits; corpus walk; undo back to clean; the empty line's format (two tests) |
 
 | Tests | Show |
 |---|---|
@@ -222,7 +224,7 @@ not reaching the last line after Ctrl+End) did not show in the clean runs. Its c
 | `ErrorTextTest` | The sentences shown for save, open and other failures, from the app's own strings: none carries a provider's words, a path or a URI; the log line names the failure and not the file |
 | `EditJournalTest` | The file format: an append is there when it returns; torn records; what a snapshot can express; syncing within the delay, grouped |
 | `CoreContractChecks`, recovery | Replaying the journal equals the live document after each scripted edit and each of 3,000 random ones (byte for byte, IME composition, undo and redo included); after compaction, also with random edits and snapshots along the way; after resuming a torn journal |
-| `CoreContractChecks`, commit and format | A refused commit (staged: the real core is not known to refuse one) is not aborted or journalled and keeps text and selection; a format chosen at a caret goes on the next text in one undo step; an empty line keeps its format through a save |
+| `CoreContractChecks`, commit and format | A refused commit, the real core's own and a staged one for every kind of edit, is not aborted or journalled and keeps the document, selection and redo; a format chosen at a caret goes on the next text in one undo step; an empty line keeps its format through a save |
 | `CoreContractChecks`, the rest | Word movement and deletion; refused edits change nothing; a cut that cannot reach the clipboard deletes nothing; oversize, broken, stalled, cancelled and late pastes change nothing; a toggle over many pages |
 | `theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping`, `theReflowColumnFitsTheWindowWhateverTheDocumentsMargins` | The DR-0006 width rules, and the reflow column for margins from 0 to 2 inches |
 | `PageViewportTest`, `PageGapsTest` | Zoom, framing, panning, and the removal of page margins in Reflow |

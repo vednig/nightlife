@@ -1,6 +1,6 @@
-/* Verbatim copy of bridge/include/nightlife.h v1.3 (core 652d4a5), for building the test double. */
+/* Verbatim copy of bridge/include/nightlife.h v1.4 (core 986fe57), for building the test double. */
 /*
- * Nightlife core — C ABI v1.3. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
+ * Nightlife core — C ABI v1.4. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
  * bridge/tests/header_diff.sh checks these prototypes against the ones the Blood compiler emits.
  *
  * Rules that hold for every function
@@ -22,8 +22,9 @@
  *    everything an open document holds and needs to be saved. A file over a limit is NL_E_UNSUPPORTED,
  *    and so is an edit that would go over the budget; it changes nothing. What opened or was accepted can
  *    always be saved and opened again. About 16 MiB of plain text or 500000 short paragraphs fit.
- *  - A paragraph of more than 3 MiB (text and formatting) opens and can be split; other edits in it are
- *    NL_E_UNSUPPORTED. Undo keeps 100 steps, fewer when they hold more than 64 MiB.
+ *  - A paragraph of any size opens, can be split and can be deleted from. Typing into it or formatting
+ *    it is NL_E_UNSUPPORTED if it would then be longer than 3 MiB; docs/BRIDGE.md has the exact rule
+ *    and examples. Undo keeps 100 steps, fewer when they hold more than 64 MiB.
  *  - A soft line break inside a paragraph is U+000B (one byte). '\n' never occurs in paragraph text.
  */
 #ifndef NIGHTLIFE_H
@@ -37,7 +38,7 @@ extern "C" {
 #endif
 
 #define NL_ABI_MAJOR 1
-#define NL_ABI_MINOR 3
+#define NL_ABI_MINOR 4
 
 #define NL_OK 0
 #define NL_E_INVALID_HANDLE 1
@@ -65,7 +66,7 @@ extern "C" {
 
 /* ---- Version and context ---- */
 
-/* (major << 16) | minor; v1.3 is 0x00010003. */
+/* (major << 16) | minor; v1.4 is 0x00010004. */
 uint32_t nl_abi_version(void);
 /* NL_E_VERSION if the major version differs or client_minor is newer than the core's. */
 int32_t nl_ctx_new(uint32_t client_major, uint32_t client_minor, uint64_t *out_ctx);
@@ -129,7 +130,9 @@ int32_t nl_txn_insert_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t b
 int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, uint64_t byte_len);
 /* Sets the NL_FORMAT_* bits in mask to their value in values. The range stays in one paragraph. */
 int32_t nl_txn_set_format(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, uint64_t byte_len, uint32_t mask, uint32_t values);
-/* One undo step. A transaction that changed nothing adds no step and keeps the redo history. */
+/* One undo step. A transaction that changed nothing adds no step and keeps the redo history.
+ * NL_E_UNSUPPORTED: the result could not be saved correctly, so everything since nl_txn_begin is undone.
+ * The transaction is closed then too: do not call nl_txn_abort. Show nl_ctx_last_error. */
 int32_t nl_txn_commit(uint64_t ctx, uint64_t txn);
 /* Restores the model exactly as it was at nl_txn_begin. */
 int32_t nl_txn_abort(uint64_t ctx, uint64_t txn);

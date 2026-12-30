@@ -7,6 +7,10 @@ import java.util.zip.ZipOutputStream
 
 /** Minimal synthetic DOCX files for the on-device tests. */
 object Fixtures {
+    /** `tests/corpus/refused-commit.docx` of core 986fe57: the real core refuses one edit of it at commit. */
+    fun refusedCommit(): ByteArray =
+        Fixtures::class.java.getResourceAsStream("/refused-commit.docx")!!.use { it.readBytes() }
+
     fun docx(body: String, signed: Boolean = false): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->

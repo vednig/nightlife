@@ -189,11 +189,11 @@ static uint64_t buf_new(uint64_t ctx, Str s) {
 
 /* ---------- context and buffers ---------- */
 
-uint32_t nl_abi_version(void) { trap_code = 0; return 0x00010003; }
+uint32_t nl_abi_version(void) { trap_code = 0; return 0x00010004; }
 
 int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) {
     trap_code = 0;
-    if (major != 1 || minor > 3) return NL_E_VERSION;
+    if (major != 1 || minor > 4) return NL_E_VERSION;
     Ctx *c = calloc(1, sizeof *c);
     c->thread = pthread_self();
     *out = handle_new(H_CTX, 0, c);
