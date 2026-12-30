@@ -97,7 +97,8 @@ absent from both Release executables; the same search does find them in the `Deb
 ## Evidence
 
 The macOS column is from core 727bce5. The iOS column is from core f50ea86, except 10 to 13 on iPhone, which are older, from
-the v1.0 core. In both screenshots 22 the name on the view button is caught in mid-change; 18 and 21 show it settled.
+the v1.0 core. In both screenshots 22, and in 18 on iPhone, the name on
+the view button is caught in mid-change; 21 on both and 20 on iPhone show it settled.
 
 "Hosted" is a hosted macOS test, "UI test" is XCUITest on simulators with iOS 18.5 (iPhone 16, and iPad Pro
 11-inch where it says iPad), and "kit" is a NightlifeKit test. Screenshots are in `reports/g1/macos`,
