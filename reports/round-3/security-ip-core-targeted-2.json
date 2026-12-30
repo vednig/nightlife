@@ -1,0 +1,177 @@
+{
+  "critic": "security-ip",
+  "round": 3,
+  "target": "t3/docx-core-bridge-slice@727bce5",
+  "score": 86,
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "SEC-28",
+      "severity": "nit",
+      "area": "memory bound: save and report beside a huge paragraph (CLOSED; was major)",
+      "evidence": "core/codecs/docx/file.blood:339 and core/codecs/docx/read.blood (lean .Compare read); command: ./limits big255.docx letter save reopen ; letter report",
+      "expected": "Every step under 512 MB.",
+      "actual": "STATUS: CLOSED. The exact repro: open 379 MB, letter 379, save 405, report 405 (was 755). With 245 runs: 364/389/388. Saving twice peaks at 429 to 432. Same result (403 to 432) with the huge paragraph in a link, in a tracked insertion, split in two, with its own namespace declaration, with a section break, and in a default-namespace document. A huge paragraph that can be edited (24 MB, typed into, bolded, split) stays at 108 MB or less. A much larger root start tag is a separate matter, see SEC-32.",
+      "repro": "Setup, in a checkout of 727bce5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits. PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG). R='<w:r><w:rPr><w:rStyle w:val=\"'+'s'*100000+'\"/></w:rPr>'+'<w:sym/>'*10+'<w:t>abcd</w:t></w:r>'; big255.docx = PKG('<w:p><w:r><w:t>hello ordinary paragraph</w:t></w:r></w:p><w:p>'+R*255+'</w:p>').",
+      "required_fix": "None.",
+      "acceptance_test": "limits.py case sec28-beside-fat (passes: 406 MB at most)."
+    },
+    {
+      "id": "SEC-29",
+      "severity": "nit",
+      "area": "Enter twice in a link that holds a field (CLOSED; was blocker)",
+      "evidence": "core/model/plan.blood:364 and core/model/plan.blood:296 (only containers that split are pushed and popped; Close now carries splits); command: python3 ctypes probe against the shipped libnightlife_core.a",
+      "expected": "Saves and reopens, each half in its own link.",
+      "actual": "STATUS: CLOSED. The table-of-contents repro, the one-paste form and the field-plus-text form save and reopen; both halves are in their own hyperlink. 170,162 split and join edits on 1,416 generated structures (links, insertions, content controls, paired fields, pictures, bookmarks, nested to depth 3) kept every old character and anchor in order and in the same containers, with no failed save.",
+      "repro": "Setup, in a checkout of 727bce5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits. PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG). Make a file with PKG('', main='<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>'+BODY+'</w:body></w:document>'). Each call is one transaction through the C ABI. B/S/E = '<w:r><w:fldChar w:fldCharType=\"begin|separate|end\"/></w:r>', I = '<w:r><w:instrText xml:space=\"preserve\"> PAGEREF _Toc1 \\\\h </w:instrText></w:r>'. BODY='<w:p><w:hyperlink w:anchor=\"_Toc1\"><w:r><w:t>Chapter one</w:t></w:r><w:r><w:tab/></w:r>'+B+I+S+'<w:r><w:t>12</w:t></w:r>'+E+'</w:hyperlink></w:p>'. insert_text(0,13,\"\\n\"); insert_text(1,1,\"\\n\"); save; reopen.",
+      "required_fix": "None.",
+      "acceptance_test": "The repro saves and reopens."
+    },
+    {
+      "id": "SEC-30",
+      "severity": "nit",
+      "area": "line breaks inside a tracked insertion with a picture (CLOSED; was blocker)",
+      "evidence": "core/model/plan.blood:444 (Plan.around_first) used by Document.insert_text in core/model/document.blood; command: python3 ctypes probe against the shipped libnightlife_core.a",
+      "expected": "Saves and reopens.",
+      "actual": "STATUS: CLOSED. \"\\n\\n\", \"\\n\\n\\n\", \"\\r\\n\\r\\n\", \"\\n\\ntail\", \"\\nmiddle\\n\", the empty-link, insertion-inside-link, field-without-result and after-delete variants all save and reopen. With the two old bugs put back into a copy of the core, the safety net refused the SEC-30 edits instead of accepting them.",
+      "repro": "Setup, in a checkout of 727bce5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits. PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG). Make a file with PKG('', main='<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>'+BODY+'</w:body></w:document>'). Each call is one transaction through the C ABI. BODY='<w:p><w:ins w:id=\"6\" w:author=\"A\"><w:r><w:t>abc</w:t></w:r><w:hyperlink r:id=\"rId4\"><w:r><w:drawing/></w:r></w:hyperlink></w:ins></w:p>'. insert_text(0,3,\"\\n\\n\"); save; reopen.",
+      "required_fix": "None.",
+      "acceptance_test": "The repro and variants save and reopen."
+    },
+    {
+      "id": "FF-012",
+      "severity": "nit",
+      "area": "an empty line keeps its format through save (CLOSED)",
+      "evidence": "core/codecs/docx/write.blood:63 (Scopes.props_of writes the format into the paragraph mark); command: python3 ctypes probe, 2,190 cases",
+      "expected": "An empty line made bold by Enter behind bold text, or by deleting bold text, is still bold after save and reopen.",
+      "actual": "STATUS: CLOSED. 2,188 of 2,190 cases (bold, italic, underline, combined, style and revision marks; eight kinds of paragraph mark; plain, link, insertion, content control, field, smart tag, bookmark and picture wrappers; Enter at the end or start, three Enters, delete all at once or letter by letter; unbolding under a bold mark) show the same b/i/u for the empty line before and after reopen, and text typed there looks the same in both. The other 2 are refused, not lost: SEC-31.",
+      "repro": "Setup, in a checkout of 727bce5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits. PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG). Make a file with PKG('', main='<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>'+BODY+'</w:body></w:document>'). Each call is one transaction through the C ABI. BODY='<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>abc</w:t></w:r></w:p>'. insert_text(0,3,\"\\n\"), or delete_text(0,0,3); save; reopen; compare b of the empty line in nl_doc_layout.",
+      "required_fix": "None.",
+      "acceptance_test": "Contract test of the empty-line format."
+    },
+    {
+      "id": "SEC-31",
+      "severity": "minor",
+      "area": "the safety net refuses Enter and delete for one unusual paragraph mark (NEW, regression from the FF-012 change)",
+      "evidence": "core/codecs/docx/write.blood:111 (the new mark rPr takes its attributes only from the new format, so declarations on the old rPr are dropped while its revision marks are kept); docs/BRIDGE.md:285 says no edit is known that causes a refusal; command: python3 ctypes probe against the shipped libnightlife_core.a and against a build of a66d754",
+      "expected": "Enter and delete work, as they did at a66d754.",
+      "actual": "When the paragraph mark's w:rPr declares a namespace itself and holds only revision marks that use it, Enter at the end of its bold text, deleting all its text, and typing then Enter in one transaction each return NL_E_UNSUPPORTED \"This change can't be saved correctly, so it was not made. Nothing was changed.\" a66d754 accepted all three. No data is lost: text, layout, saved bytes, dirty flag and undo are unchanged and the transaction is closed. Word is not known to declare namespaces there, so this needs a hand-made or third-party file.",
+      "repro": "Setup, in a checkout of 727bce5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits. PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG). Make a file with PKG('', main='<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>'+BODY+'</w:body></w:document>'). Each call is one transaction through the C ABI. BODY='<w:p><w:pPr><w:rPr xmlns:v=\"urn:v\"><w:del w:id=\"1\" w:author=\"A\" v:a=\"1\"/></w:rPr></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>abc</w:t></w:r></w:p>'. insert_text(0,3,\"\\n\"), commit.",
+      "required_fix": "In Scopes.props_of carry the old mark rPr's own declarations over to the new w:rPr; correct the sentence in BRIDGE.md if any case remains.",
+      "acceptance_test": "The repro commits, saves and reopens, and the empty line is bold."
+    },
+    {
+      "id": "SEC-32",
+      "severity": "minor",
+      "area": "the first edit copies and parses the root start tag: slow and large for a crafted root tag (NEW)",
+      "evidence": "core/codecs/docx/file.blood:346 (frame.0 is pushed and parsed by every check) and core/codecs/docx/file.blood:210 (frame is a further copy of the tag, not in the memory budget); command: ./limits root60.docx enter:1 save ; ./limits rootfat100.docx enter:1 save",
+      "expected": "A keystroke within 100 ms and every step under 512 MB, as limits.py requires.",
+      "actual": "root60.docx (61 KB, a 62 MB attribute on the root): the first letter takes 125 to 152 ms at load 2 (166 to 199 ms at higher load) and peaks at 420 to 426 MB; with the check compiled out it takes 0.0 ms. root20.docx: 40 to 74 ms. Later keys that change only words skip the check. rootfat100.docx (65 KB: 52 MB root attribute plus 100 huge runs): Enter peaks at 516 MB and save at 571 to 577 MB. That overshoot of 512 MB is not new: a66d754 peaks at 608 to 795 MB on the same file, and with the check compiled out save is 521 to 595. Low Power Mode on battery, so times are about twice those on mains power. No real document has such a root tag.",
+      "repro": "Setup, in a checkout of 727bce5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits. PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG). root60.docx = PKG('', main='<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:x=\"urn:x\" x:a=\"'+'s'*62000000+'\"><w:body>'+'<w:p><w:r><w:t>hello</w:t></w:r></w:p>'*3+'</w:body></w:document>'). rootfat100.docx: the same with 52000000 and body '<w:p><w:r><w:t>hello ordinary paragraph</w:t></w:r></w:p><w:p>'+R*100+'</w:p>', R as in SEC-28. Run ./limits FILE letter, and enter:1 save.",
+      "required_fix": "Frame the checked paragraphs with only the namespace declarations and the attributes reading needs, not the whole root tag; or refuse at open a root or body tag above a modest size, or charge each copy of it to the budget.",
+      "acceptance_test": "A limits.py case on these files: letter under 100 ms, every step under 512 MB."
+    },
+    {
+      "id": "SEC-33",
+      "severity": "nit",
+      "area": "a very large paste of blank lines into bold text is refused as too large although it would fit (NEW, from the FF-012 change)",
+      "evidence": "core/model/weight.blood:130 (the mark is now written and estimated per empty line); command: python3 ctypes probe",
+      "expected": "A refusal for size only when the result could not be saved and reopened.",
+      "actual": "One paste of 150,000 line breaks behind a bold word is refused (\"The document would become too large to be saved and opened again\"), though a file with 200,000 bold blank lines opens, takes a letter and saves. 140,000 is accepted. a66d754 accepted 200,000 (and lost the format). Plain text takes 200,000. Nothing is lost; no realistic use.",
+      "repro": "Setup, in a checkout of 727bce5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits. PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG). Make a file with PKG('', main='<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>'+BODY+'</w:body></w:document>'). Each call is one transaction through the C ABI. BODY='<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>abc</w:t></w:r></w:p>'. insert_text(0,3,\"\\n\"*150000).",
+      "required_fix": "Tighten the estimate for empty lines, or leave it and say in BRIDGE.md that formatted blank lines cost more.",
+      "acceptance_test": "The repro is accepted, saves and reopens, or the limit is documented."
+    },
+    {
+      "id": "SEC-21",
+      "severity": "minor",
+      "area": "fat1.docx: memory fixed; every edit is still refused (residual, unchanged)",
+      "evidence": "bridge/tests/limits.py cases sec21-fat-runs, sec21-fat-paragraphs, sec21-fat-fits; command: ./limits_suite hostile/sec21-fat-runs.docx bold",
+      "expected": "Under 512 MB per step; a refusal is true and changes nothing.",
+      "actual": "STATUS: round-3 major CLOSED, minor residual open. Open 364 MB, every refused edit 365 MB in under 2 ms, save 388 MB. The crafted file stays read-only (NL-FU-001). The sibling cases that fit are edited, saved and reopened at 392 MB or less.",
+      "repro": "Setup, in a checkout of 727bce5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits. PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG). fat1.docx = PKG('<w:p>'+R*245+'</w:p>'), R as in SEC-28.",
+      "required_fix": "Track NL-FU-001. Not needed for G1.",
+      "acceptance_test": "fat1.docx accepts a letter, saves and reopens."
+    },
+    {
+      "id": "SEC-22",
+      "severity": "nit",
+      "area": "namespace-scope memory charged while reading (CLOSED)",
+      "evidence": "bridge/tests/limits.py case sec22-scopes; command: python3 -I bridge/tests/limits.py",
+      "expected": "Refused or opened under 450 MB.",
+      "actual": "STATUS: CLOSED. Refused at 237 MB.",
+      "repro": "python3 -I tests/corpus/hostile.py DIR, then ./limits DIR/sec22-scopes.docx.",
+      "required_fix": "None.",
+      "acceptance_test": "limits.py case sec22-scopes."
+    },
+    {
+      "id": "SEC-23",
+      "severity": "nit",
+      "area": "ordinary Select All + Delete (CLOSED)",
+      "evidence": "bridge/tests/limits.py cases sec23-proof-5000 and sec23-pictures-1800; command: python3 -I bridge/tests/limits.py",
+      "expected": "Accepted; saves, reopens, accepts typing.",
+      "actual": "STATUS: CLOSED. Both pass at 52 MB or less, including undo.",
+      "repro": "python3 -I tests/corpus/hostile.py DIR, then ./limits DIR/sec23-proof-5000.docx clear letter keys:100 save reopen.",
+      "required_fix": "None.",
+      "acceptance_test": "limits.py sec23 cases."
+    },
+    {
+      "id": "SEC-24",
+      "severity": "nit",
+      "area": "very long paragraphs can be split (CLOSED)",
+      "evidence": "bridge/tests/limits.py case sec24-text-7m; command: python3 -I bridge/tests/limits.py",
+      "expected": "Splits at any offset.",
+      "actual": "STATUS: CLOSED. enter:2000000, enter:3000000 and halving are accepted at 146 MB or less and reopen.",
+      "repro": "python3 -I tests/corpus/hostile.py DIR, then ./limits DIR/sec24-text-7m.docx halve save reopen.",
+      "required_fix": "None.",
+      "acceptance_test": "limits.py case sec24-text-7m."
+    },
+    {
+      "id": "SEC-25",
+      "severity": "minor",
+      "area": "keystroke over 50 ms on long hostile paragraphs (open, not part of this cycle)",
+      "evidence": "core/layout/lines.blood (the paragraph is broken again in full); command: ./limits kspaces.docx keys:100",
+      "expected": "50 ms or less.",
+      "actual": "STATUS: OPEN. Slowest of 100 keys with 3,100,000 spaces: 179 ms (a66d754 build in the same minute: 168), Low Power Mode. 200,000 pictures: 61 ms per key, 54 ms first letter. Not made worse by the check, except that Enter in the spaces paragraph went from 3 to 11 ms.",
+      "repro": "Setup, in a checkout of 727bce5: cc -O1 -D_DARWIN_C_SOURCE -Ibridge/include bridge/tests/limits.c /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a -o limits. PKG is package() in tests/corpus/hostile.py (python3 -I, then sys.path.insert(0,'tests/corpus'); from hostile import package as PKG). kspaces.docx = PKG('<w:p><w:r><w:t xml:space=\"preserve\">a'+' '*3100000+'</w:t></w:r></w:p>').",
+      "required_fix": "As in round 3.",
+      "acceptance_test": "50 ms or less."
+    },
+    {
+      "id": "SEC-26",
+      "severity": "minor",
+      "area": "open time near the 2 s bound (open, not re-measured)",
+      "evidence": "core/codecs/docx/file.blood element_name over every settings part; spec case reports/round-3/security-ip-core.json",
+      "expected": "Well under 2 s.",
+      "actual": "STATUS: OPEN as last reported (1.76 to 1.79 s). Outside this cycle and not re-measured.",
+      "repro": "slow_open.docx as in the round-3 report.",
+      "required_fix": "As in round 3.",
+      "acceptance_test": "Under 1 s CPU."
+    },
+    {
+      "id": "SEC-27",
+      "severity": "nit",
+      "area": "no bound across documents (open, not re-tested)",
+      "evidence": "docs/BRIDGE.md Limits bullet (the budget is per document); spec case reports/round-3/security-ip-core.json",
+      "expected": "A ceiling, or a note to shells.",
+      "actual": "STATUS: OPEN as last reported. Outside this cycle.",
+      "repro": "Open the 499,000-empty-paragraph file six times in one context.",
+      "required_fix": "As in round 3.",
+      "acceptance_test": "The note or the ceiling exists."
+    }
+  ],
+  "novel_probes": [
+    "VERDICT: PASS. No open blocker or major. SEC-28, SEC-29, SEC-30 and FF-012 are closed, the safety net holds against everything tried, and SEC-22/23/24 and the SEC-04/11/12/13 cases still pass. Open: SEC-21 (minor residual), SEC-25, SEC-26, SEC-31, SEC-32 (minor), SEC-27, SEC-33 (nit).",
+    "Randomized differential test (my own): random documents with runs, tracked insertions, deletions and moves, hyperlinks, content controls, smart tags, simple and complex fields (also crossing containers and unterminated), bookmarks, comments, pictures, tables, mark formatting, section breaks and namespace declarations; transactions of 1 to 5 inserts (with line breaks), deletes across paragraphs and formats, plus abort, undo and redo. After every step: save, reopen, compare text and b/i/u runs, parse the XML independently, check that no anchor was lost and no foreign name appeared. 1,975,000 states checked over 1,670,000 commits and 263,000 documents (2 processes, 25 minutes), then 91,000 states with an aliased prefix and a default namespace: no failed save, no difference, no refused commit.",
+    "Safety net against real bugs: a copy of the core with the old SEC-29 and SEC-30 logic put back. 98 of its commits in 150 s of random testing, and the SEC-30 repros including three multi-edit transactions with the bad edit first, middle and far, were refused; none of its accepted states failed to save. (The SEC-29 half of the mutation did not reproduce the old failure, so the net was proven against the SEC-30 class only.)",
+    "Refused commit (shipped library with the SEC-31 file, and the mutant): paragraph texts, layout, saved bytes, dirty flag and redo are the same as before; abort and a second commit return NL_E_TXN_STATE; a new transaction opens; nl_doc_layout_range equals the earlier one with a newer rev.",
+    "What the check skips (word-only changes in an already edited paragraph): 80,718 accepted single code points typed there in six container shapes, plus white-space and markup-like sequences: every state saved and reopened with the same text.",
+    "Size budget with the new per-empty-line mark: 200 to 100,000 blank lines with mark properties of 0 to 100,000 bytes: every accepted edit saved, reopened and took further edits; the rest were refused without change. Unusual frames (empty or self-closing body, BOM, comments, declarations on body) edit and reopen.",
+    "Safety net cost, shipped library against the same source with the check compiled out and against a66d754, Apple M4, battery, Low Power Mode on. Five alternating runs of bridge/tests/perf/perf.c at load 4 to 20, smallest median in ms (a66d754 / shipped / no check): 101 pages key 0.23/0.23/0.22, Enter 0.23/0.24/0.23, join 0.23/0.24/0.23, save 17.8/18.0/17.7; 202 pages key 0.24/0.24/0.23; 100,000 paragraphs Enter 3.27/3.02/3.32; 1 MB paragraph key 2.45/2.48/2.46, Enter 11.23/12.83/11.18, join 11.21/12.83/11.13 (+15%; builder says 18%). Ordinary typing: no measurable cost.",
+    "limits.py change: a run is repeated only when every failure is a time, once, after the parallel pool has ended, against the same bounds, and is printed as 'alone'; memory and status failures are never retried. I judge this legitimate for CPU times; it is best of two for timing, and a margin below 2x can hide in it. In my run two sec16-drawings-200k runs were repeated; alone they took 78 ms (first letter) and 86 ms (slowest of 100 keys) against 100.",
+    "limits.py on the shipped library (battery, Low Power Mode, load 4 to 7): 71 hostile files, 104 runs, all within bounds. Round-2 blockers SEC-04, SEC-11, SEC-12, SEC-13 fixtures ok (282 MB at most).",
+    "Suite: bridge/tests/run_tests.sh in a scratch worktree exited 1 at first: parallel builds hit 'refusing build cursor lock' in ~/.cache/blood (environment, load over 30), so five dependent steps did not run. Passed there: corpus, commands, blood test 98/98, trap probe 2681 checks, arm64 and x64 dylib and iOS simulator 2498 checks each. Rerun one at a time against the shipped library: header_diff, names, contract 2498 checks, roundtrip, fuzz_api 300,000 ops, native_width, limits.py, all passing; ASan fuzz built from source, 2 seeds of 100,000 ops, 0 failures (the script runs 3). The digest of the source-built trap probe equals the shipped library's. The script's same_bytes step was not rerun as a step.",
+    "Method: macOS 15.8.3. Probes used bridge/out/macos-arm64/libnightlife_core.a (sha256 ebe0aa28cc27cd91a6e20219e78b62a0d31f5c186d26bcf2021ee9d40036d7b7), header equal to the checkout's, at 727bce5. Load average 2 to 38; on battery throughout.",
+    "CANNOT_RUN: Windows and Linux (no host here). Android and physical iOS devices were not run."
+  ]
+}
