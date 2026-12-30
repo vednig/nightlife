@@ -49,6 +49,8 @@ final class MobileEditFlowTests: XCTestCase {
                 if cell.waitForExistence(timeout: 1) { break }
             }
         }
+        // At the largest text size the picker shows two files at a time.
+        for _ in 0..<4 where !(cell.exists && cell.isHittable) { app.swipeUp(); sleep(1) }
         if !cell.exists { attach("picker-without-\(name)") }
         XCTAssertTrue(cell.exists, name)
         cell.tap()
