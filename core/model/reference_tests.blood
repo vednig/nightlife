@@ -102,6 +102,18 @@ priv fn Paragraph.old_removed(p: Paragraph, from: u64, to: u64) -> Paragraph {
     old_edited(p, move out)
 }
 
+/// For each item, does it start inside of a locked container? Such a one goes to one half as a whole.
+priv fn old_locked(items: Vec<Inline>) -> Vec<bool> {
+    let out: Vec<bool> = []
+    let around: Vec<bool> = []
+    for it in items {
+        out.push(around.any({ x => x }))
+        if !old_splits(it) { continue }
+        if it is .Open { control, .. } { around.push(control == .Locked) } else { let _ = around.try_pop() }
+    }
+    out
+}
+
 /// Split at `off`. The second half ends where the original did, so it keeps the section break and the tracked
 /// changes of the end.
 priv fn Paragraph.old_split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
@@ -110,7 +122,10 @@ priv fn Paragraph.old_split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
     let stack: Vec<Inline> = []
     let pos: u64 = 0
     let going_right = off == 0
+    let locked = old_locked(p.inlines)
+    let i: u64 = 0
     for it in p.inlines {
+        i += 1
         if going_right { right.push(it.clone()); continue }
         match it {
             .Text { text, .. } => {
@@ -126,7 +141,7 @@ priv fn Paragraph.old_split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
                 pos = end
             },
             .Open { .. } => {
-                if pos == off {
+                if pos == off && !locked[i - 1] {
                     going_right = true
                     old_reopen(mut left, mut right, stack)
                     right.push(it.clone())

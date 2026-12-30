@@ -338,6 +338,9 @@ pub fn Plan.split(mut x: Plan, list: Vec<Ref>, rest: Rest, off: u64) -> ((Vec<Re
     let stack: Vec<Ref> = []
     let pos: u64 = 0
     let going_right = off == 0
+    // How many containers are open around the locked one that `r` is in. It stays whole: the end of its text is its end, whatever comes
+    // after that text in it.
+    let locked: Option<u64> = .None
     for r in list {
         if going_right { right.push(r); continue }
         match x.kind(r) {
@@ -355,18 +358,20 @@ pub fn Plan.split(mut x: Plan, list: Vec<Ref>, rest: Rest, off: u64) -> ((Vec<Re
                 pos = end
             },
             .Open => {
-                if pos == off {
+                if pos == off && locked.is_none() {
                     going_right = true
                     x.reopen(mut left, mut right, stack)
                     right.push(r)
                 } else {
                     left.push(r)
+                    if locked.is_none() && x.splits(r) && x.under(r) is .Open { control, .. } && control == .Locked { locked = .Some(stack.len()) }
                     if x.splits(r) { stack.push(r) }
                 }
             },
             .Close => {
                 left.push(r)
                 if x.splits(r) { let _ = stack.try_pop() }
+                if locked is .Some(k) && stack.len() <= k { locked = .None }
             },
             .Anchor => left.push(r),
         }
