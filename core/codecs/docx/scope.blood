@@ -24,6 +24,8 @@ pub struct Scopes {
     priv known: Map<str, u32>
     /// Declarations of the root and the body.
     priv outer: Map<str, str>
+    /// Does any element say `xml:space`?
+    priv spaced: bool
     priv held: u64
 }
 
@@ -32,9 +34,13 @@ pub struct Place { pub id: u32, pub over: Vec<(str, str)> }
 
 pub fn Place.at(id: u32) -> Place { Place { id, over: [] } }
 
-/// Attributes that content may rely on: declarations, and the compatibility attributes.
+/// The attribute that says whether white space at the ends of a text counts, for everything in its element that says
+/// nothing else. It is inherited like a declaration, and moved like one.
+const SPACE: str = "xml:space"
+
+/// Attributes that content may rely on: declarations, `xml:space` and the compatibility attributes.
 priv fn is_binding(name: str) -> bool {
-    is_declaration(name) || name.ends_with(":Ignorable") || name.ends_with(":ProcessContent") || name.ends_with(":MustUnderstand")
+    is_declaration(name) || name == SPACE || name.ends_with(":Ignorable") || name.ends_with(":ProcessContent") || name.ends_with(":MustUnderstand")
 }
 
 priv fn is_declaration(name: str) -> bool { name == "xmlns" || name.starts_with("xmlns:") }
@@ -49,30 +55,43 @@ priv fn bindings_in(move list: Vec<(str, str)>) -> Vec<(str, str)> {
 pub fn Scopes.new(t: Tree, root: u64, body: u64) -> Scopes {
     let outer: Map<str, str> = Map.new()
     for i in [root, body] {
-        for a in t.attributes(i) { if is_declaration(a.0) { outer.insert(a.0.clone(), a.1.clone()) } }
+        for a in t.attributes(i) { if is_declaration(a.0) || a.0 == SPACE { outer.insert(a.0.clone(), a.1.clone()) } }
     }
-    Scopes { list: [Scope { parent: 0, names: [] }], known: Map.new(), outer: move outer, held: 0 }
+    let spaced = outer.contains(SPACE)
+    Scopes { list: [Scope { parent: 0, names: [] }], known: Map.new(), outer: move outer, spaced, held: 0 }
 }
 
 /// No declarations at all.
-pub fn Scopes.empty() -> Scopes { Scopes { list: [Scope { parent: 0, names: [] }], known: Map.new(), outer: Map.new(), held: 0 } }
+pub fn Scopes.empty() -> Scopes { Scopes { list: [Scope { parent: 0, names: [] }], known: Map.new(), outer: Map.new(), spaced: false, held: 0 } }
 
 /// Memory of all scopes.
 pub fn Scopes.held(s: Scopes) -> u64 { s.held }
 
+/// Length of an attribute as it is written.
+priv fn written_len(name: str, value: str, ascii: bool) -> u64 {
+    let text = attr_text([(name.clone(), value.clone())])
+    text.len() + (if ascii { nightlife.model.reference_cost(text) } else { 0 })
+}
+
+/// Most that taking back a declaration costs that nothing around it makes: ` xmlns=""` or ` xml:space="default"`.
+const UNDECLARED: u64 = 20
+
 /// What an edited paragraph needs besides its content.
-pub fn Scopes.costs(s: Scopes, n: Names) -> nightlife.model.Costs {
+pub fn Scopes.costs(s: Scopes, n: Names, ascii: bool) -> nightlife.model.Costs {
     let out = nightlife.model.Costs {
         prefix: std.num.max(n.w.len(), std.num.max(n.attr.len(), n.spare.len())),
         // Five elements for bold, italic and underline, with their complex-script twins, in a new `w:rPr`.
         format: 5 * (6 + n.w.len() + n.val_attr("single").len()) + 2 * n.w.len() + 11,
         crowd: .{ names: MAX_DECLARED, text: MAX_DECLARED_TEXT },
+        outer: 2 * UNDECLARED,
+        ascii,
     }
+    for name in s.outer.keys_view() { out.outer += written_len(name, s.outer.lookup_str(name) ?? "", ascii) }
     for id in 0..s.list.len() {
         let cost = nightlife.model.ScopeCost {}
         for a in s.names(id.to_u32()) {
-            let own = attr_text([(a.0.clone(), a.1.clone())]).len()
-            let outer = if s.outer.lookup_str(a.0) is .Some(v) { attr_text([(a.0.clone(), v)]).len() } else { 12 }
+            let own = written_len(a.0, a.1, ascii)
+            let outer = if s.outer.lookup_str(a.0) is .Some(v) { written_len(a.0, v, ascii) } else { UNDECLARED }
             cost.names += 1
             cost.text += std.num.max(own, outer)
         }
@@ -96,6 +115,7 @@ pub fn Scopes.below(mut s: Scopes, parent: u32, move attrs: Vec<(str, str)>) -> 
     let key = "$parent$text"
     if s.known.lookup_str(key) is .Some(id) { return id }
     let id = s.list.len().to_u32()
+    s.spaced = s.spaced || names.any({ a => a.0 == SPACE })
     s.held += nightlife.model.scope_held(.{ names: names.len(), text: text.len() })
     s.list.push(Scope { parent, names: move names })
     s.known.insert(move key, id)
@@ -135,6 +155,9 @@ priv fn Scopes.find_at(s: Scopes, w: Place, name: str) -> Option<str> {
     }
     s.find(w.id, name)
 }
+
+/// Does white space at the ends of texts in scope `id` count?
+pub fn Scopes.keeps_space(s: Scopes, id: u32) -> bool { s.spaced && s.find(id, SPACE) == .Some("preserve") }
 
 /// The place below container start markup `raw`, already placed at `w`. `scope` and `inner` are the
 /// scopes the container and its content were read in.
@@ -177,6 +200,29 @@ priv fn uses_default(raw: str) -> bool {
     false
 }
 
+/// Has `raw` a text whose white space at the ends counts or not as `xml:space` around it says? May say yes for text that says so
+/// itself, which is harmless.
+priv fn has_loose_space(raw: str) -> bool {
+    let b: [u8] = raw
+    let i: u64 = 0
+    loop {
+        i = std.bytes.find_byte(b, i, b.len(), '<')
+        if i + 1 >= b.len() { return false }
+        if b[i + 1] == '/' || b[i + 1] == '!' || b[i + 1] == '?' { i += 1; continue }
+        let tag = first_tag(b[i..])
+        let name = b[i + 1..i + tag.0]
+        let colon = std.bytes.find_byte(name, 0, name.len(), ':')
+        let local = if colon == name.len() { name } else { name[colon + 1..] }
+        let from = i + tag.1 + 1
+        i = from
+        if from >= b.len() || b[from - 2] == '/' || !(std.bytes.eq(local, "t") || std.bytes.ends_with(local, "Text")) { continue }
+        let to = std.bytes.find_byte(b, from, b.len(), '<')
+        // The text can also start or end with a reference to white space, or be in a CDATA section.
+        if to + 1 < b.len() && b[to + 1] == '!' { return true }
+        if from < to && (is_space(b[from]) || is_space(b[to - 1]) || std.bytes.find(b, from, to, "&#") < to) { return true }
+    }
+}
+
 /// `raw`, read in scope `id`, as it has to be written at `w` to mean the same: its first tag declares
 /// what it uses and `w` declares otherwise. `close` is end markup that belongs to it.
 pub fn Scopes.place(s: Scopes, raw: str, close: str, id: u32, w: Place) -> str {
@@ -193,12 +239,13 @@ pub fn Scopes.place(s: Scopes, raw: str, close: str, id: u32, w: Place) -> str {
     let used = [
         if x == "xmlns" { uses_default(raw) || uses_default(close) }
         else if x.starts_with("xmlns:") { uses(raw, x[6..]) || uses(close, x[6..]) }
+        else if x == SPACE { has_loose_space(raw) }
         else { false }
         for x in names
     ]
     // `mc:Ignorable="z"` matters when z is used, and then needs the declarations of mc and of all it names.
     for i in 0..names.len() {
-        if is_declaration(names[i]) { continue }
+        if is_declaration(names[i]) || names[i] == SPACE { continue }
         let .Some(v) = s.find(id, names[i]) else { continue }
         let listed = v.split(" ")
         let matters = false
@@ -216,8 +263,9 @@ pub fn Scopes.place(s: Scopes, raw: str, close: str, id: u32, w: Place) -> str {
         if want == s.find_at(w, names[i]) { continue }
         match want {
             .Some(v) => extra.push((names[i].clone(), v.clone())),
-            // Declared here but not where it was read: only the default namespace can be taken back.
-            .None => if names[i] == "xmlns" { extra.push(("xmlns", "")) },
+            // Declared here but not where it was read: only the default namespace and `xml:space` can be taken back.
+            .None => if names[i] == "xmlns" { extra.push(("xmlns", "")) }
+                else if names[i] == SPACE && s.find_at(w, SPACE) != .Some("default") { extra.push((SPACE, "default")) },
         }
     }
     if extra.len() == 0 { return raw.clone() }
@@ -316,14 +364,14 @@ priv fn Scopes.hides_main(s: Scopes, n: Names, id: u32) -> bool {
 /// WordprocessingML, and no declaration around any of it? Then all names mean what they meant where they were read.
 /// A no says nothing: then the names have to be compared.
 priv fn is_verbatim(n: Names, p: nightlife.model.Paragraph, props: str, b: [u8]) -> bool {
-    if n.w == "" || p.scope != 0 || p.section != "" { return false }
+    if n.w == "" || p.scope != 0 || p.section != "" || p.mark != "" { return false }
     let at: u64 = 0
     if !goes_on(n, b, mut at, "<${n.w}p${p.attrs}>") || !goes_on(n, b, mut at, props) { return false }
     for it in p.inlines {
         let found = match it {
             .Text { text, props, attrs, scope, .. } => text.len() == 0
                 || (scope == 0 && (attrs == "" || goes_on(n, b, mut at, "<${n.w}r$attrs>")) && goes_on(n, b, mut at, props)),
-            .Open { raw, scope, inner, .. } => scope == 0 && inner == 0 && goes_on(n, b, mut at, raw),
+            .Open { raw, scope, inner, control, .. } => control != .Filled && scope == 0 && inner == 0 && goes_on(n, b, mut at, raw),
             .Close { raw, scope, .. } | .Opaque { raw, scope, .. } => scope == 0 && goes_on(n, b, mut at, raw),
         }
         if !found { return false }
@@ -360,10 +408,8 @@ priv fn skip_plain_tag(n: Names, b: [u8], mut at: u64) -> bool {
 pub fn Scopes.names_of_paragraph(s: Scopes, n: Names, p: nightlife.model.Paragraph, props: str) -> Vec<u64> fails { DocxError } {
     let out: Vec<u64> = []
     let _ = s.names_of_raw(n, "<${n.w}p${p.attrs}>", "</${n.w}p>", p.scope, mut out)?
-    // The section break is the last property but for `w:pPrChange`.
-    let cut = if p.section == "" { props.len() } else { section_slot(n, props)? }
     let ends: Vec<Vec<u64>> = []
-    s.names_around(n, props, cut, p.section, mut out)?
+    s.names_around(n, props, p, mut out)?
     // Complete elements in a row are parsed together: a paragraph can have hundreds of thousands.
     let row = std.bytes.Bytes.new()
     let row_scope: u32 = 0
@@ -376,9 +422,9 @@ pub fn Scopes.names_of_paragraph(s: Scopes, n: Names, p: nightlife.model.Paragra
                     if !only_main(n, whole) { row.push_str(whole) }
                 }
             },
-            .Open { raw, close, splits, scope, .. } => {
+            .Open { raw, close, splits, scope, control, .. } => {
                 s.names_of_row(n, mut row, row_scope, mut out)?
-                let tail = s.names_of_raw(n, raw, close, scope, mut out)?
+                let tail = s.names_of_raw(n, start_of(n, raw, close, control)?, close, scope, mut out)?
                 if splits { ends.push(move tail) }
             },
             .Close { raw, splits, scope } => if splits {
@@ -398,15 +444,22 @@ pub fn Scopes.names_of_paragraph(s: Scopes, n: Names, p: nightlife.model.Paragra
     out
 }
 
-priv fn Scopes.names_around(s: Scopes, n: Names, props: str, cut: u64, section: str, mut out: Vec<u64>) fails { DocxError } {
+/// Those of its properties: with the tracked changes of the paragraph's end and its section break in their places.
+priv fn Scopes.names_around(s: Scopes, n: Names, props: str, p: nightlife.model.Paragraph, mut out: Vec<u64>) fails { DocxError } {
     if props != "" && !only_main(n, props) {
+        let first = if p.mark == "" { 0 } else { mark_slot(n, props)?.at }
+        // The section break is the last property but for `w:pPrChange`.
+        let cut = if p.section == "" { props.len() } else { section_slot(n, props)? }
         let t = Tree.parse(std.bytes.of_str(props))?
         let names = s.foreign_names(n, t, 0, t.nodes.len(), 0)
-        for x in names { if x.0 < cut { out.push(x.1) } }
-        let _ = s.names_of_raw(n, section, "", 0, mut out)?
+        for x in names { if x.0 < first { out.push(x.1) } }
+        let _ = s.names_of_raw(n, p.mark, "", 0, mut out)?
+        for x in names { if x.0 >= first && x.0 < cut { out.push(x.1) } }
+        let _ = s.names_of_raw(n, p.section, "", 0, mut out)?
         for x in names { if x.0 >= cut { out.push(x.1) } }
     } else {
-        let _ = s.names_of_raw(n, section, "", 0, mut out)?
+        let _ = s.names_of_raw(n, p.mark, "", 0, mut out)?
+        let _ = s.names_of_raw(n, p.section, "", 0, mut out)?
     }
 }
 
@@ -429,7 +482,7 @@ priv fn Scopes.names_of_row(s: Scopes, n: Names, mut row: std.bytes.Bytes, id: u
 priv fn has_names(n: Names, raw: str) -> bool { raw.starts_with("<") && !raw.starts_with("<!") && !raw.starts_with("<?") && !only_main(n, raw) }
 
 /// Adds the names in `raw`; returns those in `close`.
-priv fn Scopes.names_of_raw(s: Scopes, n: Names, raw: str, close: str, id: u32, mut out: Vec<u64>) -> Vec<u64> fails { DocxError } {
+pub fn Scopes.names_of_raw(s: Scopes, n: Names, raw: str, close: str, id: u32, mut out: Vec<u64>) -> Vec<u64> fails { DocxError } {
     let tail: Vec<u64> = []
     if !has_names(n, raw) && (close == "" || only_main(n, close) || !raw.starts_with("<")) { return tail }
     let t = Tree.parse(std.bytes.of_str("$raw$close"))?

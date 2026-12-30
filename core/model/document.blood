@@ -448,7 +448,8 @@ pub fn Document.insert_text(mut d: Document, para: u64, off: u64, s: str) fails 
             let x = Plan.new([d.paragraph(para)?], s)
             let list = x.insert(off)
             if x.length(list) > most { fail .TooLong }
-            x.make([(move list, x.rest(0))], [0], d.room())
+            let .Some(made) = x.settle([(move list, x.rest(0))]) else { fail .Locked }
+            x.make(made, [0], d.room())
         }
         let .Some(r) = move recipe else { fail .NoRoom }
         d.replace(at, 1, move r, .Grow)?
@@ -472,6 +473,7 @@ pub fn Document.insert_text(mut d: Document, para: u64, off: u64, s: str) fails 
                 let new = x.around_first(tail)
                 let rest_m = rest_b
                 rest_m.section = .None
+                rest_m.mark = .None
                 x.paragraph(new, rest_m)
             }
             tail = x.remove(tail, 0, 2)
@@ -489,7 +491,8 @@ pub fn Document.insert_text(mut d: Document, para: u64, off: u64, s: str) fails 
         }
         // A paragraph that only gets shorter may be as long as it is.
         if (lines[0].len() > 0 && x.length(head) > most) || (lines[last].len() > 0 && x.length(tail) > most) { fail .TooLong }
-        x.make([(move head, rest_a), (move tail, rest_b)], [0], if kind == .Split { std.u64.MAX } else { d.room() })
+        let .Some(made) = x.settle([(move head, rest_a), (move tail, rest_b)]) else { fail .Locked }
+        x.make(made, [0], if kind == .Split { std.u64.MAX } else { d.room() })
     }
     let .Some(r) = move recipe else { fail .NoRoom }
     if middle.len() > 0 {
@@ -534,7 +537,8 @@ pub fn Document.delete_text(mut d: Document, para: u64, off: u64, len: u64) fail
         let x = Plan.new(move src, "")
         if last == para {
             let list = x.remove(x.items(0), off, end)
-            x.make([(move list, x.rest(0))], blocks, std.u64.MAX)
+            let .Some(made) = x.settle([(move list, x.rest(0))]) else { fail .Locked }
+            x.make(made, blocks, std.u64.MAX)
         } else {
             let lists: Vec<Vec<Ref>> = []
             for i in 0..=last - para {
@@ -542,7 +546,8 @@ pub fn Document.delete_text(mut d: Document, para: u64, off: u64, len: u64) fail
                 lists.push(x.remove(x.items(i), if i == 0 { off } else { 0 }, if i == last - para { end } else { n }))
             }
             let one = x.join(move lists, off == 0)
-            x.make([one], blocks, std.u64.MAX)
+            let .Some(made) = x.settle([one]) else { fail .Locked }
+            x.make(made, blocks, std.u64.MAX)
         }
     }
     let .Some(r) = move recipe else { fail .TooLarge }
@@ -562,7 +567,8 @@ pub fn Document.set_format(mut d: Document, para: u64, off: u64, len: u64, mask:
         let x = Plan.new([d.paragraph(para)?], "")
         let .Some(list) = x.format(off, off + len, mask, values) else { return }
         if x.length(list) > d.limits.paragraph { fail .TooLong }
-        x.make([(move list, x.rest(0))], [0], d.room())
+        let .Some(made) = x.settle([(move list, x.rest(0))]) else { fail .Locked }
+        x.make(made, [0], d.room())
     }
     let .Some(r) = move recipe else { fail .NoRoom }
     d.replace(d.para_at[para], 1, move r, .Grow)?

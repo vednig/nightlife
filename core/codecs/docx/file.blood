@@ -26,6 +26,8 @@ pub struct Docx {
     /// Text of each tracked insertion when the file was opened.
     priv inserted: Map<u64, u64>
     priv limits: nightlife.model.Limits
+    /// Does the main part say that it is ASCII?
+    priv ascii: bool
 }
 
 /// One part may inflate to 64 MiB and all of them together to 256 MiB.
@@ -200,6 +202,8 @@ pub fn Docx.open_within(bytes: [u8], within: nightlife.model.Limits) -> Docx fai
     limits.out = std.num.min(within.out, LIMITS.max_inflated_bytes - std.num.min(others, LIMITS.max_inflated_bytes))
     let t = Tree.parse(part(archive, main)?)?
     t.check_names()?
+    let ascii = t.ascii
+    if ascii && !is_ascii(t.src) { fail .Bad { why: "bytes that are not ASCII in a part that says it is" } }
     let from = BodyReader.new(t, main, limits, .Hold)?
     let blocks: Vec<nightlife.model.Block> = Vec.with_capacity(from.len(t) + 1)
     loop {
@@ -219,11 +223,11 @@ pub fn Docx.open_within(bytes: [u8], within: nightlife.model.Limits) -> Docx fai
     let Body { names, scopes, head, tail, section, facts, base } = move body
     let Tree { src, .. } = move t
     let inserted = if may_have_insertions(src) { insertion_texts(names, blocks) } else { Map.new() }
-    let costs = scopes.costs(names)
+    let costs = scopes.costs(names, ascii)
     Docx {
         doc: nightlife.model.Document.within(move blocks, base, limits, move costs), archive: move archive, comment: archive_comment(bytes),
         main: move main, original: move original, src: move src, names: move names, scopes: move scopes, head: move head, tail: move tail, frame: move frame,
-        section: move section, facts: move facts, part_facts: move part_facts, signed, inserted: move inserted, limits,
+        section: move section, facts: move facts, part_facts: move part_facts, signed, inserted: move inserted, limits, ascii,
     }
 }
 
@@ -300,6 +304,36 @@ priv fn note_parts(a: zip.Archive, types: ContentTypes, main: str, mut facts: Fa
     signed
 }
 
+priv fn is_ascii(b: [u8]) -> bool {
+    for x in b { if x >= 0x80 { return false } }
+    true
+}
+
+/// `b` with a character reference for each character that is not ASCII. Such characters come from edits, so they are in text or
+/// in the value of an attribute.
+priv fn with_references(b: [u8]) -> Vec<u8> {
+    let more: u64 = 0
+    for x in b { if x >= 0xC0 { more += 6 } }
+    let out = std.bytes.Bytes.with_capacity(b.len() + more)
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] < 0x80 { i += 1; continue }
+        out.push_bytes(b[from..i])
+        let to = i + 1
+        while to < b.len() && (b[to] & 0xC0) == 0x80 { to += 1 }
+        let c = std.text.decode_char(std.text.from_utf8_lossy(b[i..to]), 0)
+        let n: u32 = c.c
+        out.push_str("&#")
+        out.push_u64(n.to_u64())
+        out.push_byte(';')
+        i = to
+        from = to
+    }
+    out.push_bytes(b[from..])
+    out.into_vec()
+}
+
 /// Serialise. The same document always gives the same bytes; unedited parts keep their exact
 /// compressed payload, and an unedited main part does too.
 pub fn Docx.save(mut d: Docx) -> Vec<u8> fails { DocxError } {
@@ -371,6 +405,7 @@ priv fn Docx.check_edited(d: Docx) fails { DocxError } {
 pub fn Docx.read_back(d: Docx, move xml_out: Vec<u8>) -> Vec<u8> fails { DocxError } {
     let t = Tree.parse(move xml_out) catch { e => fail broken(e) }
     t.check_names() catch { e => fail broken(e) }
+    if d.ascii && !is_ascii(t.src) { fail broken(.Internal { why: "bytes that are not ASCII" }) }
     let from = BodyReader.new(t, d.main, d.limits, .Compare) catch { e => fail broken(e) }
     let at: u64 = 0
     loop {
@@ -403,6 +438,7 @@ priv fn Docx.same_paragraph(d: Docx, t: Tree, at: u64, q: nightlife.model.Paragr
         if !kept { fail .Internal { why: "refusing to write a document that would open with another format in the empty paragraph $at" } }
     }
     if q.origin.is_some() { return false }
+    if (q.mark == "") != (p.mark == "") { fail .Internal { why: "refusing to write a document with other tracked changes in paragraph $at" } }
     if p.origin is .Some(span) {
         if span.end == 0 { return false }
         let props = d.scopes.props_of(d.names, q)?
@@ -414,7 +450,9 @@ priv fn Docx.same_paragraph(d: Docx, t: Tree, at: u64, q: nightlife.model.Paragr
 
 /// Are the names in the paragraph at `span` of `t` those that `q` must have?
 pub fn Docx.names_match(d: Docx, t: Tree, q: nightlife.model.Paragraph, span: nightlife.model.Span) -> bool fails { DocxError } {
-    let want = d.scopes.names_of_paragraph(d.names, q, d.scopes.props_of(d.names, q)?)?
+    let props = d.scopes.props_of(d.names, q)?
+    if props != q.props && !d.names_known(q, props)? { return false }
+    let want = d.scopes.names_of_paragraph(d.names, q, props)?
     // Nodes are in source order.
     let lo: u64 = 0
     let hi = t.nodes.len()
@@ -426,10 +464,24 @@ pub fn Docx.names_match(d: Docx, t: Tree, q: nightlife.model.Paragraph, span: ni
     want == have
 }
 
+/// Does every name in `props`, made for the empty paragraph `q`, come from its properties or from the text that was in it?
+priv fn Docx.names_known(d: Docx, q: nightlife.model.Paragraph, props: str) -> bool fails { DocxError } {
+    let made: Vec<u64> = []
+    let _ = d.scopes.names_of_raw(d.names, props, "", 0, mut made)?
+    if made.len() == 0 { return true }
+    let known: Vec<u64> = []
+    let _ = d.scopes.names_of_raw(d.names, q.props, "", 0, mut known)?
+    if empty_text(q) is .Some(a) && q.inlines[a.0] is .Text { props: want, scope, .. } { let _ = d.scopes.names_of_raw(d.names, want, "", scope, mut known)? }
+    let all: Set<u64> = Set.new()
+    for x in known { let _ = all.insert(x) }
+    made.all({ x => all.contains(x) })
+}
+
 pub fn DocxError.why(e: DocxError) -> str { match e { .Bad { why } | .Refused { why } | .Internal { why } => why.clone() } }
 
 pub fn Docx.main_xml(d: Docx) -> Vec<u8> fails { DocxError } {
-    write_body(d.src, d.names, d.scopes, d.head, d.tail, d.doc.blocks(), d.doc.weight().out)?
+    let out = write_body(d.src, d.names, d.scopes, d.head, d.tail, d.doc.blocks(), d.doc.weight().out)?
+    if d.ascii && !is_ascii(out) { with_references(out) } else { out }
 }
 
 const STEP: u64 = 0x100_0000_01B3
@@ -497,8 +549,9 @@ priv fn Docx.edited_insertions(d: Docx) -> u64 {
 /// Fidelity report, `docs/BRIDGE.md` schema. After an edit the main part is counted again.
 pub fn Docx.report(d: Docx) -> str {
     let dropped: u64 = 0
+    let records = nightlife.model.Records {}
     for b in d.doc.blocks() {
-        if b is .Para { p } { dropped += p.view().lost_sections }
+        if b is .Para { p } { dropped += p.view().lost_sections; records = records.plus(p.view().lost_records) }
     }
     let edited = !d.doc.is_pristine()
     let fresh: Option<Facts> = if edited { d.count_again() ?? .None } else { .None }
@@ -525,9 +578,11 @@ pub fn Docx.report(d: Docx) -> str {
     if notes.estimated > 0 { push_fact(mut out, mut first, "estimated-width-text", notes.estimated, .Preserved, d.main) }
     for f in d.part_facts.list { push_fact(mut out, mut first, f.construct, f.count, f.handling, f.location) }
     if dropped > 0 { push_fact(mut out, mut first, "w:sectPr", dropped, .Dropped, d.main) }
+    if records.paragraph > 0 { push_fact(mut out, mut first, "w:pPrChange", records.paragraph.to_u64(), .Dropped, d.main) }
+    if records.mark > 0 { push_fact(mut out, mut first, "w:rPrChange", records.mark.to_u64(), .Dropped, d.main) }
     if d.signed { push_fact(mut out, mut first, "digital-signature", 1, if broken_seal { .Dropped } else { .Preserved }, "_xmlsignatures") }
     out.push_str("],\"content_loss\":")
-    out.push_str(if dropped > 0 || broken_seal { "true}" } else { "false}" })
+    out.push_str(if dropped > 0 || records != (nightlife.model.Records {}) || broken_seal { "true}" } else { "false}" })
     std.text.from_utf8_lossy(out)
 }
 

@@ -81,7 +81,8 @@ pub fn Paragraph.with_line(template: Paragraph, line: str) -> Paragraph {
     }
     Paragraph {
         inlines: move items, props: template.props.clone(), attrs: template.attrs.clone(), scope: template.scope,
-        page_before: template.page_before, section: template.section.clone(), lost_sections: template.lost_sections,
+        page_before: template.page_before, section: template.section.clone(), mark: template.mark.clone(), records: template.records,
+        lost_sections: template.lost_sections, lost_records: template.lost_records,
     }
 }
 

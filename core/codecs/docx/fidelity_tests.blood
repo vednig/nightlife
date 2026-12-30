@@ -1,0 +1,307 @@
+/// The findings of the last format-fidelity review: inherited white space, content controls, ASCII parts, names declared
+/// on runs, and tracked changes of paragraph marks.
+namespace nightlife.docx
+
+priv fn doc_in(root: str, inner: str) -> Docx fails { DocxError, zip.Error } {
+    with_main(std.bytes.of_str("<w:document xmlns:w=\"$W_NS\" xmlns:r=\"$R_NS\"$root><w:body>$inner</w:body></w:document>"))?
+}
+
+const KEEP_SPACE: str = " xml:space=\"preserve\""
+
+priv fn plain(text: str) -> str { "<w:r><w:t>$text</w:t></w:r>" }
+
+/// The edits of the acceptance test: afterwards the file opens with the text that the model has.
+priv fn keeps_text(main: str, text: str) -> bool fails { DocxError, zip.Error, nightlife.model.EditError } {
+    for kind in 0..5 {
+        let d = with_main(std.bytes.of_str(main))?
+        if texts(d)? != [text.clone()] { return false }
+        change(mut d, { mut m => try { match kind {
+            0 => m.set_format(0, 0, 5, 2, 2)?,
+            1 => m.insert_text(0, 7, "\n")?,
+            2 => m.insert_text(0, 10, "\n")?,
+            3 => { m.insert_text(0, 6, "\n")?; m.delete_text(0, 6, 1)? },
+            _ => m.insert_text(0, 8, " x ")?,
+        } } })?
+        if kind == 0 && texts(d)? != [text.clone()] { return false }
+        let again = Docx.open(d.save()?)?
+        if texts(again)? != texts(d)? { return false }
+        if kind == 1 || kind == 2 {
+            change(mut again, { mut m => try { let n = m.paragraph(0)?.len(); m.delete_text(0, n, 1)? } })?
+            if texts(Docx.open(again.save()?)?)? != [text.clone()] { return false }
+        }
+    }
+    true
+}
+
+test "FF-013: white space is kept wherever xml:space says so" {
+    let amount = "<w:r><w:rPr><w:b/></w:rPr><w:t>100</w:t></w:r>"
+    let runs = "${plain("Total: ")}$amount${plain(" EUR")}"
+    let k = KEEP_SPACE
+    let run_attr = runs.replace("<w:r>", "<w:r$k>")
+    for body in ["<w:p>$runs</w:p>", "<w:p$k>$runs</w:p>", "<w:p>$run_attr</w:p>", "<w:p><w:hyperlink r:id=\"rId1\"$k>$runs</w:hyperlink></w:p>"] {
+        let root = if body.contains("xml:space") { "" } else { k }
+        assert keeps_text("<w:document xmlns:w=\"$W_NS\" xmlns:r=\"$R_NS\"$root><w:body>$body</w:body></w:document>", "Total: 100 EUR")?
+    }
+    assert keeps_text("<w:document xmlns:w=\"$W_NS\"><w:body$k><w:p>$runs</w:p></w:body></w:document>", "Total: 100 EUR")?
+    // The nearest one counts, and "default" takes it back.
+    for body in ["<w:p xml:space=\"default\">$runs</w:p>", "<w:p>${runs.replace("<w:t>", "<w:t xml:space=\"default\">")}</w:p>"] {
+        assert texts(doc_in(k, body)?)? == ["Total:100EUR"]
+    }
+    assert texts(doc_in(k, "<w:p xml:space=\"default\"><w:r$k><w:t> a </w:t></w:r>${plain(" b ")}</w:p>")?)? == [" a b"]
+}
+
+test "FF-013: deleted text keeps its white space when it comes into another paragraph" {
+    let del = "<w:del w:id=\"1\" w:author=\"A\"><w:r><w:delText> x </w:delText></w:r></w:del>"
+    let d = doc_in("", "<w:p>${plain("one")}</w:p><w:p xml:space=\"preserve\">${plain("two ")}$del${plain("three")}</w:p>")?
+    change(mut d, { mut m => try m.insert_text(1, 2, "\n") })?
+    assert xml_of(d)?.split("<w:p xml:space=\"preserve\">").len() == 3
+    change(mut d, { mut m => try m.delete_text(0, 3, 4) })?
+    assert texts(d)? == ["oneo three"] && xml_of(d)?.contains("<w:del xml:space=\"preserve\" w:id=\"1\"")
+    // And the other way round it does not get any.
+    let e = doc_in("", "<w:p xml:space=\"preserve\">${plain("one ")}</w:p><w:p>$del${plain("two")}</w:p>")?
+    change(mut e, { mut m => try m.delete_text(0, 4, 1) })?
+    assert texts(e)? == ["one two"] && xml_of(e)?.contains("<w:del xml:space=\"default\" w:id=\"1\"") && saves(e)
+}
+
+const TITLE_BOUND: str = "<w:dataBinding w:prefixMappings=\"xmlns:ns0='http://purl.org/dc/elements/1.1/' xmlns:ns1='http://schemas.openxmlformats.org/package/2006/metadata/core-properties'\" w:xpath=\"/ns1:coreProperties[1]/ns0:title[1]\" w:storeItemID=\"{6C3C8BC8-F283-45AE-878A-BAB7291924A1}\"/><w:text/>"
+
+priv fn control(props: str, content: str) -> str { "<w:sdt><w:sdtPr><w:id w:val=\"5\"/>$props</w:sdtPr><w:sdtContent>$content</w:sdtContent></w:sdt>" }
+
+test "FF-014: what is in a bound or locked content control cannot be changed, and all around it can" {
+    let next = "<w:p>${plain("next")}</w:p>"
+    for props in [
+        TITLE_BOUND, "<w:dataBinding w:xpath=\"/r[1]/a[1]\" w:storeItemID=\"{0}\"/>", "<x:dataBinding xmlns:x=\"urn:x15\" w:xpath=\"/r[1]\"/>",
+        "<w:lock w:val=\"contentLocked\"/>", "<w:lock w:val=\"sdtContentLocked\"/><w:showingPlcHdr/>",
+    ] {
+        let raw = control(props, plain("Old Title"))
+        let d = doc_in("", "<w:p><w:r><w:t xml:space=\"preserve\">Report: </w:t></w:r>$raw${plain("!")}</w:p>$next")?
+        assert texts(d)? == ["Report: Old Title!", "next"]
+        assert d.report().contains(r#"{"construct":"w:sdt-read-only","count":1,"handling":"preserved-verbatim","location":"word/document.xml"}"#)
+        let before = d.doc.blocks().to_vec()
+        d.doc.begin()?
+        for kind in 0..9 {
+            let done = match kind {
+                0 => try d.doc.insert_text(0, 12, "New "),
+                1 => try d.doc.insert_text(0, 12, "\n"),
+                2 => try d.doc.insert_text(0, 9, "a\nb\nc"),
+                3 => try d.doc.delete_text(0, 8, 1),
+                4 => try d.doc.delete_text(0, 0, 18),
+                5 => try d.doc.delete_text(0, 16, 5),
+                6 => try d.doc.set_format(0, 0, 18, 1, 1),
+                7 => try d.doc.set_format(0, 9, 2, 2, 2),
+                _ => try d.doc.delete_text(0, 7, 2),
+            }
+            assert done is .Err(.Locked) && d.doc.blocks().to_vec() == before
+        }
+        // A format that is there already changes nothing.
+        d.doc.set_format(0, 8, 9, 1, 0)?
+        d.commit()?
+        assert !d.doc.is_dirty() && xml_of(d)? == std.text.from_utf8_lossy(d.src)
+        // At its edges, before it and behind it.
+        for s in ["x", "\n", "x\n", "\nx", "a\nb\nc"] {
+            for at in [0u64, 3, 8, 17, 18] {
+                change(mut d, { mut m => try m.insert_text(0, at, s) })?
+                assert xml_of(d)?.contains(raw) && texts(Docx.open(d.save()?)?)? == texts(d)?
+                assert d.doc.undo()?
+            }
+        }
+        change(mut d, { mut m => try {
+            m.set_format(0, 0, 8, 1, 1)?
+            m.delete_text(0, 0, 3)?
+            m.delete_text(0, 14, 2)?
+        } })?
+        assert texts(d)? == ["ort: Old Titlenext"] && xml_of(d)?.contains(raw) && saves(d)
+    }
+    // These can.
+    for props in ["", "<w:lock w:val=\"sdtLocked\"/>", "<w:lock w:val=\"unlocked\"/>"] {
+        let d = doc_in("", "<w:p>${control(props, plain("text"))}</w:p>")?
+        change(mut d, { mut m => try m.insert_text(0, 2, "x") })?
+        assert texts(d)? == ["texxt"] && !d.report().contains("read-only")
+    }
+}
+
+test "FF-014: a locked control in a link is typed beside, not into" {
+    let raw = control("<w:lock w:val=\"contentLocked\"/>", plain("def"))
+    // All but the id, which the second of two gets anew.
+    let kept = raw[raw.len() - raw.split("<w:lock")[1].len()..].clone()
+    for body in ["$raw", "$raw$raw", "${plain("a")}$raw", "$raw${plain("a")}"] {
+        let d = doc_in("", "<w:p><w:hyperlink r:id=\"rId1\">$body</w:hyperlink></w:p><w:p>$raw</w:p>")?
+        let n = body.split("def").len()
+        for s in ["x", "\n", "x\ny"] {
+            for i in 0..=d.doc.paragraph(0)?.len() {
+                let text = d.doc.paragraph(0)?.text()
+                let (before, after) = (text[..i].clone(), text[i..].clone())
+                let inside = before.replace("def", "").replace("a", "") != "" || after.replace("def", "").replace("a", "") != ""
+                d.doc.begin()?
+                let done = try d.doc.insert_text(0, i, s)
+                assert (if inside { done is .Err(.Locked) } else { done.is_ok() })
+                d.commit()?
+                assert xml_of(d)?.split(kept).len() == n + 1 && saves(d)
+                if !inside { assert d.doc.undo()? }
+            }
+        }
+        // Two locked controls that look the same stay two.
+        change(mut d, { mut m => try { let n = m.paragraph(0)?.len(); m.delete_text(0, n, 1)? } })?
+        assert xml_of(d)?.split(kept).len() == n + 1 && saves(d)
+    }
+}
+
+test "FF-014: a placeholder is none any more once its text changes" {
+    let flag = "<w:showingPlcHdr/>"
+    let raw = control("$flag<w:temporary/>", plain("Click here"))
+    let make = "<w:p>${plain("To ")}$raw${plain(".")}</w:p>"
+    for kind in 0..8 {
+        let d = doc_in("", make)?
+        change(mut d, { mut m => try { match kind {
+            0 => m.insert_text(0, 5, "x")?,
+            1 => m.delete_text(0, 4, 2)?,
+            2 => m.insert_text(0, 5, "\n")?,
+            3 => m.insert_text(0, 5, "a\nb\nc")?,
+            4 => { m.insert_text(0, 5, "x")?; m.delete_text(0, 5, 1)? },
+            // The text is still the same.
+            5 => m.set_format(0, 3, 4, 1, 1)?,
+            6 => m.insert_text(0, 0, "x")?,
+            _ => m.insert_text(0, 13, "\n")?,
+        } } })?
+        let xml = xml_of(d)?
+        assert xml.split(flag).len() == (if kind < 5 { 1 } else { 2 })
+        assert xml.contains("<w:temporary/>") && saves(d) && texts(Docx.open(d.save()?)?)? == texts(d)?
+        assert d.doc.undo()? && xml_of(d)? == std.text.from_utf8_lossy(d.src)
+        assert d.doc.redo()? && xml_of(d)? == xml
+    }
+}
+
+test "FF-015: a part that says it is ASCII stays so" {
+    let main = "<?xml version=\"1.0\" encoding=\"US-ASCII\"?><w:document xmlns:w=\"$W_NS\"><w:body><w:p><w:r><w:t>cafe &#233;</w:t></w:r></w:p></w:body></w:document>"
+    let d = with_main(std.bytes.of_str(main))?
+    change(mut d, { mut m => try m.insert_text(0, 4, "é漢🙂&") })?
+    let out = d.main_xml()?
+    for b in out { assert b < 0x80 }
+    assert xml_of(d)?.contains("cafe&#233;&#28450;&#128578;&amp; &#233;")
+    let again = Docx.open(d.save()?)?
+    assert texts(again)? == ["cafeé漢🙂& é"] && again.doc.paragraph(0)?.weight.out <= d.doc.paragraph(0)?.weight.out
+    // One with other bytes was not well-formed to begin with.
+    let bad: Option<Docx> = try with_main(std.bytes.of_str(main.replace("cafe", "café")))
+    assert bad.is_none()
+    assert texts(with_main(std.bytes.of_str(main.replace("US-ASCII", "UTF-8").replace("cafe", "café")))?)? == ["café é"]
+}
+
+test "FF-016: names declared on a run hold for the paragraph mark made of it" {
+    let w14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+    let variants = [("z", "urn:z", "<z:fx/>"), ("a", W_NS, "<a:i/><a:sz a:val=\"30\"/>"), ("w14", w14, "<w14:glow w14:rad=\"1\"/>")]
+    for v in variants {
+        for other in [false, true] {
+            // A WordprocessingML alias that means something else elsewhere makes the block opaque.
+            if other && v.0 == "a" { continue }
+            let root = if other { " xmlns:${v.0}=\"urn:root\"" } else { "" }
+            let run = "<w:r xmlns:${v.0}=\"${v.1}\"><w:rPr>${v.2}</w:rPr><w:t>abc</w:t></w:r>"
+            for kind in 0..4 {
+                let d = doc_in(root, "<w:p>$run</w:p><w:p>${plain("n")}</w:p>")?
+                change(mut d, { mut m => try { match kind {
+                    0 => m.insert_text(0, 0, "\n")?,
+                    1 => m.insert_text(0, 3, "\n")?,
+                    2 => m.delete_text(0, 0, 3)?,
+                    _ => m.insert_text(0, 1, "\n")?,
+                } } })?
+                let out = d.main_xml()?
+                let t = Tree.parse(out)?
+                let from = BodyReader.new(t, "x", nightlife.model.Limits {}, .Hold)?
+                // Every element that came from the run has the run's namespace.
+                let want = "${v.1}}"
+                let seen: u64 = 0
+                for x in d.scopes.foreign_names(d.names, t, 0, t.nodes.len(), 0) {
+                    let ok = false
+                    for name in ["fx", "glow", "rad="] {
+                        if name == "rad=" { ok = ok || x.1 == fingerprint(fingerprint(fingerprint(0xCBF2_9CE4_8422_2325, want), "rad"), "=") } else { ok = ok || x.1 == fingerprint(fingerprint(0xCBF2_9CE4_8422_2325, want), name) }
+                    }
+                    assert ok
+                    seen += 1
+                }
+                let _ = from.next(t)?
+                assert v.0 == "a" || seen >= 2 - (if v.0 == "z" && kind == 2 { 1 } else { 0 })
+                let again = Docx.open(d.save()?)?
+                assert texts(again)? == texts(d)?
+                // What is typed into the empty line has them too.
+                let line = if kind == 1 { 1 } else { 0 }
+                change(mut again, { mut m => try m.insert_text(line, 0, "t") })?
+                assert saves(again)
+            }
+        }
+    }
+    // Used in the attributes of the run only.
+    let d = doc_in(" xmlns:z=\"urn:root\"", "<w:p><w:r xmlns:z=\"urn:z\" z:a=\"1\"><w:t>abc</w:t><z:o/></w:r><z:o/></w:p>")?
+    change(mut d, { mut m => try m.insert_text(0, 1, "\n") })?
+    assert saves(d) && texts(Docx.open(d.save()?)?)? == ["a", "bc"]
+}
+
+test "FF-017: a new line break is not credited to whoever tracked the old one" {
+    for kind in ["ins", "del", "moveTo", "moveFrom"] {
+        let mark = "<w:$kind w:id=\"7\" w:author=\"Alice\"/>"
+        for s in ["\n", "x\ny\nz"] {
+            for at in [0u64, 5, 10] {
+                let d = doc_in("", "<w:p><w:pPr><w:rPr>$mark<w:i/></w:rPr></w:pPr>${plain("helloworld")}</w:p>")?
+                change(mut d, { mut m => try m.insert_text(0, at, s) })?
+                let parts = xml_of(d)?.split("</w:p>")
+                for i in 0..parts.len() { assert parts[i].contains(mark) == (i + 2 == parts.len()) }
+                assert saves(d) && d.report().contains("\"construct\":\"w:$kind\",\"count\":1,")
+                // Joined again it is as before.
+                while d.doc.paragraph_count() > 1 { change(mut d, { mut m => try { let n = m.paragraph(0)?.len(); m.delete_text(0, n, 1)? } })? }
+                assert xml_of(d)?.contains("<w:pPr><w:rPr>$mark<w:i/></w:rPr></w:pPr>")
+            }
+        }
+    }
+}
+
+test "FF-018: joining keeps the tracked changes of the mark that stays, and reports the others" {
+    let del = "<w:del w:id=\"7\" w:author=\"Alice\"/>"
+    let was = "<w:pPrChange w:id=\"8\" w:author=\"Alice\"><w:pPr/></w:pPrChange>"
+    let a = "<w:p>${plain("a")}</w:p>"
+    let c = "<w:p>${plain("c")}</w:p>"
+    let d = doc_in("", "$a<w:p><w:pPr><w:rPr>$del</w:rPr>$was</w:pPr>${plain("b")}</w:p>$c")?
+    change(mut d, { mut m => try m.delete_text(0, 1, 1) })?
+    assert xml_of(d)?.contains("<w:p><w:pPr><w:rPr>$del</w:rPr></w:pPr>${plain("ab")}</w:p>$c")
+    let report = d.report()
+    assert report.contains(r#"{"construct":"w:pPrChange","count":1,"handling":"dropped-on-edit","location":"word/document.xml"}"#)
+    assert report.contains(r#""construct":"w:del","count":1,"handling":"preserved-verbatim""#) && report.ends_with("\"content_loss\":true}")
+    assert d.doc.undo()? && d.report().ends_with("\"content_loss\":false}") && xml_of(d)? == std.text.from_utf8_lossy(d.src)
+    // The whole first line goes: the second one stays as it is.
+    let e = doc_in("", "$a<w:p><w:pPr><w:rPr>$del</w:rPr>$was</w:pPr>${plain("b")}</w:p>$c")?
+    change(mut e, { mut m => try m.delete_text(0, 0, 2) })?
+    assert xml_of(e)?.contains("<w:pPr><w:rPr>$del</w:rPr>$was</w:pPr>${plain("b")}") && e.report().ends_with("\"content_loss\":false}")
+    // The change of the mark's format goes with the format it was made to.
+    let f = doc_in("", "$a<w:p><w:pPr><w:rPr>$del<w:b/><w:rPrChange w:id=\"9\" w:author=\"Alice\"><w:rPr/></w:rPrChange></w:rPr></w:pPr>${plain("b")}</w:p>")?
+    change(mut f, { mut m => try m.delete_text(0, 1, 1) })?
+    assert f.report().contains(r#"{"construct":"w:rPrChange","count":1,"handling":"dropped-on-edit""#) && xml_of(f)?.contains(del) && saves(f)
+    // Into a mark that has another meaning for a name.
+    let z = "<w:ins w:id=\"1\" w:author=\"A\" z:a=\"1\"/>"
+    let g = doc_in(" xmlns:z=\"urn:root\"", "<w:p><w:pPr><w:rPr xmlns:z=\"urn:one\"><w:i/><z:x/></w:rPr></w:pPr>${plain("a")}</w:p><w:p><w:pPr><w:rPr>$z</w:rPr></w:pPr>${plain("b")}</w:p>")?
+    change(mut g, { mut m => try m.delete_text(0, 1, 1) })?
+    assert saves(g) && xml_of(g)?.contains("<w:ins xmlns:z=\"urn:root\" w:id=\"1\"")
+}
+
+test "FF-016: a format that reads like that of the mark but means something else is written" {
+    let main = "<w:p><w:pPr><w:rPr><z:fx/></w:rPr></w:pPr><w:r xmlns:z=\"urn:run\"><w:rPr><z:fx/></w:rPr><w:t>abc</w:t></w:r></w:p>"
+    let d = doc_in(" xmlns:z=\"urn:root\"", main)?
+    change(mut d, { mut m => try m.delete_text(0, 0, 3) })?
+    assert xml_of(d)?.contains("<w:p><w:pPr><w:rPr xmlns:z=\"urn:run\"><z:fx/></w:rPr></w:pPr></w:p>") && saves(d)
+    // If it means the same, the properties stay as they are.
+    let e = doc_in(" xmlns:z=\"urn:run\"", main)?
+    change(mut e, { mut m => try m.delete_text(0, 0, 3) })?
+    assert xml_of(e)?.contains("<w:p><w:pPr><w:rPr><z:fx/></w:rPr></w:pPr></w:p>") && saves(e)
+}
+
+test "FF-015, FF-018: the budget covers character references and declarations that are repeated" {
+    let hits: u64 = 0
+    let ascii = with_main(std.bytes.of_str("<?xml version=\"1.0\" encoding=\"us-ascii\"?><w:document xmlns:w=\"$W_NS\"><w:body><w:p><w:r w:x=\"&#28450;\"><w:t>a</w:t></w:r></w:p></w:body></w:document>"))?
+    for s in ["é", "漢", "🙂"] {
+        change(mut ascii, { mut m => try m.insert_text(0, 1, s.repeat(5_000)) })?
+        assert shortcut_holds(ascii, mut hits)? && saves(ascii)
+    }
+    // The names that the marks use mean something else in the properties they come into.
+    let marks = "<w:ins w:id=\"1\" w:author=\"A\" z:a=\"1\"/>".repeat(20)
+    let root = " xmlns:z=\"urn:${"u".repeat(900)}\""
+    let d = doc_in(root, "<w:p><w:pPr xmlns:z=\"urn:p\"><w:jc w:val=\"left\" z:a=\"1\"/></w:pPr>${plain("a")}</w:p><w:p><w:pPr><w:rPr>$marks</w:rPr><w:sectPr z:a=\"1\"/></w:pPr>${plain("b")}</w:p>")?
+    change(mut d, { mut m => try m.delete_text(0, 1, 1) })?
+    assert xml_of(d)?.split("<w:ins xmlns:z=\"urn:uuu").len() == 21 && xml_of(d)?.contains("<w:sectPr xmlns:z=\"urn:uuu")
+    assert shortcut_holds(d, mut hits)? && saves(d)
+}

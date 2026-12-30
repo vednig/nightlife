@@ -21,9 +21,10 @@ priv enum Kind { Text, Open, Close, Anchor }
 /// container that item starts, or a second end of it.
 priv struct Draft { kind: Kind, src: u32, i: u32, bare: bool, fmt: u32, scope: u32, cuts: Vec<Cut>, len: u64 }
 
-/// What a new paragraph takes over besides items: from paragraph `like`, except the section break.
+/// What a new paragraph takes over besides items: from paragraph `like`, except the section break and the tracked
+/// changes of its end.
 @derive(Copy)
-pub struct Rest { pub like: u32, pub attrs: bool, pub scope: u32, pub section: Option<u32>, pub lost: u64 }
+pub struct Rest { pub like: u32, pub attrs: bool, pub scope: u32, pub section: Option<u32>, pub mark: Option<u32>, pub lost: u64, pub gone: Records }
 
 pub struct Plan {
     priv src: Vec<view Paragraph>
@@ -36,7 +37,10 @@ pub fn Plan.new(move src: Vec<view Paragraph>, typed: str) -> Plan { Plan { src:
 /// Paragraph `k` as it is.
 pub fn Plan.rest(x: Plan, k: u64) -> Rest {
     let p = x.src[k]
-    Rest { like: k.to_u32(), attrs: true, scope: p.scope, section: if p.section == "" { .None } else { .Some(k.to_u32()) }, lost: p.lost_sections }
+    Rest {
+        like: k.to_u32(), attrs: true, scope: p.scope, section: if p.section == "" { .None } else { .Some(k.to_u32()) },
+        mark: if p.mark == "" { .None } else { .Some(k.to_u32()) }, lost: p.lost_sections, gone: p.lost_records,
+    }
 }
 pub fn Plan.items(x: Plan, k: u64) -> Vec<Ref> { Vec.from_fn(x.src[k].inlines.len(), { i => Ref { src: k.to_u32(), i: i.to_u32(), fmt: KEEP } }) }
 
@@ -220,12 +224,47 @@ priv fn text_len(it: Inline) -> u64 {
     if it is .Text { text, .. } { text.len() } else { 0 }
 }
 
+/// The outermost locked containers of `p`: the numbers of the items they start and end with.
+priv fn locked_in(p: Paragraph) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let depth: u64 = 0
+    let from: Option<(u64, u64)> = .None
+    for i in 0..p.inlines.len() {
+        match p.inlines[i] {
+            .Open { splits, control, .. } => if splits {
+                if from.is_none() && control == .Locked { from = .Some((i, depth)) }
+                depth += 1
+            },
+            .Close { splits, .. } => if splits && depth > 0 {
+                depth -= 1
+                if from is .Some(f) && f.1 == depth { out.push((f.0, i)); from = .None }
+            },
+            .Text { .. } | .Opaque { .. } => (),
+        }
+    }
+    out
+}
+
+/// What is typed at the edge of a locked container goes beside it.
+priv fn outside_locked(p: Paragraph, off: u64, slot: Slot) -> Slot {
+    let .Inside { idx, .. } = slot else { return slot }
+    for r in locked_in(p) {
+        if r.0 > idx || r.1 < idx { continue }
+        let from: u64 = 0
+        for i in 0..r.0 { from += text_len(p.inlines[i]) }
+        if off == from { return .NewAt { idx: r.0, like: idx } }
+        for i in r.0..r.1 { from += text_len(p.inlines[i]) }
+        if off == from { return .NewAt { idx: r.1 + 1, like: idx } }
+    }
+    slot
+}
+
 /// The text typed, at `off` of paragraph 0.
 pub fn Plan.insert(mut x: Plan, off: u64) -> Vec<Ref> {
     let list = x.items(0)
     let p = x.src[0]
     let all = Cut { src: TYPED, i: 0, from: 0, to: x.typed.len() }
-    match find_slot(p, off) {
+    match outside_locked(p, off, find_slot(p, off)) {
         .Inside { idx, at } => {
             let r = list[idx]
             let cuts = x.cuts(r, 0, at)
@@ -292,7 +331,7 @@ pub fn Plan.format(mut x: Plan, from: u64, to: u64, mask: u32, values: u32) -> O
 }
 
 /// Split at `off`, for a paragraph that otherwise is like `rest`. The second half ends where the original did,
-/// so it keeps the section break.
+/// so it keeps the section break and the tracked changes of the end.
 pub fn Plan.split(mut x: Plan, list: Vec<Ref>, rest: Rest, off: u64) -> ((Vec<Ref>, Rest), (Vec<Ref>, Rest)) {
     let left: Vec<Ref> = []
     let right: Vec<Ref> = []
@@ -343,10 +382,12 @@ pub fn Plan.split(mut x: Plan, list: Vec<Ref>, rest: Rest, off: u64) -> ((Vec<Re
     }
     let a = rest
     a.section = .None
+    a.mark = .None
     let b = rest
     b.attrs = false
     b.scope = scope_b
     b.lost = 0
+    b.gone = Records {}
     ((x.tidy(left), a), (x.tidy(right), b))
 }
 
@@ -395,6 +436,11 @@ priv fn Plan.opening(x: Plan, items: Vec<Ref>, at: u64) -> Option<u64> {
     .None
 }
 
+/// Two locked containers are two however much they look alike, and so are two prompts: neither is ever split.
+priv fn Plan.is_mergeable(x: Plan, r: Ref) -> bool {
+    if x.under(r) is .Open { control, .. } { control == .Free || control == .Filled } else { false }
+}
+
 /// When `items` ends with a container that `next` starts with again (a split hyperlink, say), take
 /// out the end and the new start, so that they are one container again.
 priv fn Plan.close_gap(x: Plan, mut items: Vec<Ref>, mut next: Vec<Ref>) {
@@ -405,25 +451,30 @@ priv fn Plan.close_gap(x: Plan, mut items: Vec<Ref>, mut next: Vec<Ref>) {
         while k < next.len() && x.is_empty_text(next[k]) { k += 1 }
         if j == 0 || k == next.len() || x.kind(items[j - 1]) != .Close || !x.splits(items[j - 1]) { return }
         let .Some(o) = x.opening(items, j - 1) else { return }
-        if x.kind(next[k]) != .Open || !x.splits(next[k]) || x.under(items[o]) != x.under(next[k]) { return }
+        if x.kind(next[k]) != .Open || !x.splits(next[k]) || x.under(items[o]) != x.under(next[k]) || !x.is_mergeable(next[k]) { return }
         let _ = items.try_remove(j - 1)
         let _ = next.try_remove(k)
     }
 }
 
 /// Join lists of items of the paragraphs in order. The properties of the first paragraph win, or those of the
-/// last one with `keep_last`. Of several section breaks the last wins and the others are counted as lost.
+/// last one with `keep_last`. Of several section breaks the last wins and the others are counted as lost. The end is
+/// that of the last one, so its tracked changes stay; those of the line breaks in between go with them.
 pub fn Plan.join(mut x: Plan, move lists: Vec<Vec<Ref>>, keep_last: bool) -> (Vec<Ref>, Rest) {
     let last = lists.len() - 1
     let rest = x.rest(if keep_last { last } else { 0 })
     rest.section = .None
     rest.lost = 0
+    rest.mark = x.rest(last).mark
+    // What was recorded about the format of the last one goes with that format.
+    rest.gone = if keep_last || x.src[last].props == x.src[0].props { Records {} } else { x.src[last].records }
     let items: Vec<Ref> = []
     let typed = false
     let i: u64 = 0
     for next in move lists {
         let own = x.rest(i)
         rest.lost += own.lost
+        rest.gone = rest.gone.plus(own.gone)
         if own.section.is_some() {
             if rest.section.is_some() { rest.lost += 1 }
             rest.section = own.section
@@ -471,7 +522,8 @@ pub fn Plan.length(x: Plan, list: Vec<Ref>) -> u64 {
 /// Is a paragraph with this `rest` the old one but for its items?
 priv fn Plan.is_same(x: Plan, r: Rest) -> bool {
     let p = x.src[r.like.to_u64()]
-    (r.attrs || p.attrs == "") && r.scope == p.scope && r.lost == p.lost_sections && r.section == (if p.section == "" { .None } else { .Some(r.like) })
+    (r.attrs || p.attrs == "") && r.scope == p.scope && r.lost == p.lost_sections && r.gone == p.lost_records
+        && r.section == (if p.section == "" { .None } else { .Some(r.like) }) && r.mark == (if p.mark == "" { .None } else { .Some(r.like) })
 }
 
 priv fn Plan.head(x: Plan, r: Rest) -> Paragraph {
@@ -479,6 +531,7 @@ priv fn Plan.head(x: Plan, r: Rest) -> Paragraph {
     Paragraph {
         inlines: [], props: p.props.clone(), attrs: if r.attrs { p.attrs.clone() } else { "" }, scope: r.scope, page_before: p.page_before,
         section: if r.section is .Some(k) { x.src[k.to_u64()].section.clone() } else { "" }, lost_sections: r.lost,
+        mark: if r.mark is .Some(k) { x.src[k.to_u64()].mark.clone() } else { "" }, records: p.records, lost_records: r.gone,
     }
 }
 
@@ -499,9 +552,9 @@ priv fn Plan.build(x: Plan, i: u64) -> Inline {
         }
         return .Text { text: move words, props: "", attrs: "", fmt: d.fmt, scope: d.scope }
     }
-    if like[d.i.to_u64()] is .Open { raw, close, splits, scope, inner } {
+    if like[d.i.to_u64()] is .Open { raw, close, splits, scope, inner, control } {
         if d.kind == .Close { return .Close { raw: close.clone(), splits, scope } }
-        return .Open { raw: raw.clone(), close: close.clone(), splits, scope, inner }
+        return .Open { raw: raw.clone(), close: close.clone(), splits, scope, inner, control: if control == .Placeholder { .Filled } else { control } }
     }
     nothing()
 }
@@ -527,6 +580,75 @@ pub fn Plan.paragraph(x: Plan, list: Vec<Ref>, rest: Rest) -> Paragraph {
     p
 }
 
+/// `made` as the containers in it want it, or `.None` if a locked one would not stay exactly as it is. A prompt whose text
+/// changes becomes content: its start is made anew.
+pub fn Plan.settle(mut x: Plan, move made: Vec<(Vec<Ref>, Rest)>) -> Option<Vec<(Vec<Ref>, Rest)>> {
+    // The end of each locked container by its paragraph and start.
+    let locked: Map<u64, u64> = Map.new()
+    let prompts = false
+    for s in 0..x.src.len() {
+        if !x.src[s].inlines.any({ it => if it is .Open { control, .. } { control == .Locked || control == .Placeholder } else { false } }) { continue }
+        prompts = true
+        for r in locked_in(x.src[s]) { locked.insert((s << 32) | r.0, r.1) }
+    }
+    if !prompts { return .Some(move made) }
+    let kept: u64 = 0
+    for m in made {
+        let list = m.0
+        let k: u64 = 0
+        while k < list.len() {
+            let r = list[k]
+            k += 1
+            if r.src == FRESH { continue }
+            let .Some(end) = locked.lookup((r.src.to_u64() << 32) | r.i.to_u64()) else { continue }
+            for i in r.i.to_u64()..=end {
+                let at = k - 1 + (i - r.i.to_u64())
+                if at >= list.len() || list[at].src != r.src || list[at].i.to_u64() != i || list[at].fmt != KEEP { return .None }
+            }
+            k += end - r.i.to_u64()
+            kept += 1
+        }
+    }
+    if kept != locked.len() { return .None }
+    let out: Vec<(Vec<Ref>, Rest)> = Vec.with_capacity(made.len())
+    for m in move made {
+        let (list, rest) = move m
+        for k in 0..list.len() { if x.has_new_text(list, k) { list[k] = x.again(list[k], .Open) } }
+        out.push((move list, rest))
+    }
+    .Some(move out)
+}
+
+/// Is `list[k]` the old start of a prompt around text that is not what it was, or not all of it?
+priv fn Plan.has_new_text(x: Plan, list: Vec<Ref>, k: u64) -> bool {
+    let r = list[k]
+    if r.src == FRESH { return false }
+    if x.under(r) is .Open { control, splits, .. } && splits && control == .Placeholder { () } else { return false }
+    let old = x.src[r.src.to_u64()].inlines
+    let was: u64 = 0
+    let end = r.i.to_u64()
+    let depth: u64 = 0
+    loop {
+        match old[end] {
+            .Text { text, .. } => was += text.len(),
+            .Open { splits, .. } => if splits { depth += 1 },
+            .Close { splits, .. } => if splits { depth -= 1 },
+            .Opaque { .. } => (),
+        }
+        if depth == 0 || end + 1 == old.len() { break }
+        end += 1
+    }
+    let now: u64 = 0
+    for i in k + 1..list.len() {
+        let a = list[i]
+        if a.src == r.src && a.i.to_u64() == end { return now != was }
+        now += x.len(a)
+        if a.src == FRESH && x.drafts[a.i.to_u64()].cuts.any({ c => c.src == TYPED }) { return true }
+    }
+    // It was split: its end is a new one.
+    true
+}
+
 /// The recipe for paragraphs of `made`, where old paragraph `k` is block `at[k]` of the range; `.None` if it
 /// would copy more than `room` bytes.
 pub fn Plan.make(x: Plan, made: Vec<(Vec<Ref>, Rest)>, at: Vec<u32>, room: u64) -> Option<Recipe> {
@@ -540,6 +662,7 @@ pub fn Plan.make(x: Plan, made: Vec<(Vec<Ref>, Rest)>, at: Vec<u32>, room: u64) 
         if whole { gone[k] = true } else {
             cost += x.src[k].props.len() + x.src[k].attrs.len()
             if m.1.section is .Some(s) { cost += x.src[s.to_u64()].section.len() }
+            if m.1.mark is .Some(s) { cost += x.src[s.to_u64()].mark.len() }
         }
         same.push(whole)
         for r in m.0 { if r.src == FRESH { cost += x.cost(r.i.to_u64()); count += 1 } }

@@ -46,11 +46,14 @@ priv fn old_edited(p: Paragraph, move items: Vec<Inline>) -> Paragraph {
         section: p.section.clone(),
         origin: .None,
         lost_sections: p.lost_sections,
+        mark: p.mark.clone(),
+        records: p.records,
+        lost_records: p.lost_records,
     }
 }
 
 priv fn Paragraph.old_inserted(p: Paragraph, off: u64, s: str) -> Paragraph {
-    let slot = find_slot(p, off)
+    let slot = outside_locked(p, off, find_slot(p, off))
     let out: Vec<Inline> = []
     for i in 0..=p.inlines.len() {
         if slot is .NewAt { idx, like } && idx == i {
@@ -99,7 +102,8 @@ priv fn Paragraph.old_removed(p: Paragraph, from: u64, to: u64) -> Paragraph {
     old_edited(p, move out)
 }
 
-/// Split at `off`. The second half ends where the original did, so it keeps the section break.
+/// Split at `off`. The second half ends where the original did, so it keeps the section break and the tracked
+/// changes of the end.
 priv fn Paragraph.old_split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
     let left: Vec<Inline> = []
     let right: Vec<Inline> = []
@@ -146,10 +150,12 @@ priv fn Paragraph.old_split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
     if old_first_text(right).is_none() && old_last_text(p.inlines) is .Some(i) { right.push(old_text_like(p.inlines[i], "")) }
     let a = old_edited(p, move left)
     a.section = ""
+    a.mark = ""
     let b = old_edited(p, move right)
     b.attrs = ""
     b.scope = scope_b
     b.lost_sections = 0
+    b.lost_records = Records {}
     (move a, move b)
 }
 
@@ -163,6 +169,8 @@ priv fn old_reopen(mut left: Vec<Inline>, mut right: Vec<Inline>, stack: Vec<Inl
         if it is .Open { splits, .. } && splits { right.push(it.clone()) }
     }
 }
+
+priv fn old_control(it: Inline) -> Control { if it is .Open { control, .. } { control } else { .Free } }
 
 priv fn old_first_text(items: Vec<Inline>) -> Option<u64> {
     items.find_index({ it => it is .Text { .. } })
@@ -210,7 +218,7 @@ priv fn old_close_gap(mut items: Vec<Inline>, mut next: Vec<Inline>) {
         while k < next.len() && old_is_empty_text(next[k]) { k += 1 }
         if j == 0 || k == next.len() || !(items[j - 1] is .Close { splits, .. } && splits) { return }
         let .Some(o) = old_opening(items, j - 1) else { return }
-        let same = if next[k] is .Open { splits, .. } { splits && items[o] == next[k] } else { false }
+        let same = if next[k] is .Open { splits, .. } { splits && items[o] == next[k] && old_control(next[k]) != .Locked && old_control(next[k]) != .Placeholder } else { false }
         if !same { return }
         let _ = items.try_remove(j - 1)
         let _ = next.try_remove(k)
@@ -224,14 +232,16 @@ priv fn old_merged(move parts: Vec<Paragraph>, keep_last: bool) -> Paragraph {
     let keeper = parts[if keep_last { last } else { 0 }]
     let out = Paragraph {
         inlines: [], props: keeper.props.clone(), attrs: keeper.attrs.clone(), scope: keeper.scope,
-        page_before: keeper.page_before,
+        page_before: keeper.page_before, mark: parts[last].mark.clone(), records: keeper.records,
+        lost_records: if !keep_last && parts[last].props != parts[0].props { parts[last].records } else { Records {} },
     }
     let items: Vec<Inline> = []
     let typed = false
     let i: u64 = 0
     for q in move parts {
-        let Paragraph { inlines, section, lost_sections, .. } = move q
+        let Paragraph { inlines, section, lost_sections, lost_records, .. } = move q
         out.lost_sections += lost_sections
+        out.lost_records = out.lost_records.plus(lost_records)
         if section.len() > 0 {
             if out.section.len() > 0 { out.lost_sections += 1 }
             out.section = move section
@@ -345,9 +355,78 @@ priv fn old_delete(paras: Vec<Paragraph>, off: u64, len: u64) -> Vec<Block> {
     out
 }
 
+/// Every container of kind `what` with all that is in it, in order. For prompts only the start and the text.
+priv fn contents(blocks: Vec<Block>, what: Control) -> Vec<(str, Vec<Inline>)> {
+    let out: Vec<(str, Vec<Inline>)> = []
+    for b in blocks {
+        let .Para { p } = b else { continue }
+        let items = p.view().inlines
+        for i in 0..items.len() {
+            if old_control(items[i]) != what { continue }
+            let depth: u64 = 0
+            let inside: Vec<Inline> = []
+            let text = ""
+            for k in i..items.len() {
+                if items[k] is .Open { splits, .. } && splits { depth += 1 }
+                if items[k] is .Close { splits, .. } && splits { depth -= 1 }
+                if items[k] is .Text { text: t, .. } { text.push(t) }
+                if what == .Locked { inside.push(items[k].clone()) }
+                if depth == 0 { break }
+            }
+            if items[i] is .Open { raw, .. } { out.push((if what == .Locked { "" } else { "$raw$text" }, move inside)) }
+        }
+    }
+    out
+}
+
+/// `now` with every prompt marked as filled that is there twice or with another text than in `before`.
+priv fn with_filled(before: Vec<Block>, move now: Vec<Block>) -> Vec<Block> {
+    let was: Vec<str> = [x.0.clone() for x in contents(before, .Placeholder)]
+    let is_now: Vec<str> = [x.0.clone() for x in contents(now, .Placeholder)]
+    let out: Vec<Block> = []
+    let n: u64 = 0
+    for b in move now {
+        match move b {
+            .Para { p } => {
+                let q = p.take()
+                let items: Vec<Inline> = []
+                let changed = false
+                for it in q.inlines {
+                    if it is .Open { raw, close, splits, scope, inner, control } && control == .Placeholder {
+                        let same = was.contains(is_now[n]) && is_now.count({ x => x.starts_with(raw) }) == 1
+                        n += 1
+                        if !same {
+                            items.push(.Open { raw: raw.clone(), close: close.clone(), splits, scope, inner, control: .Filled })
+                            changed = true
+                            continue
+                        }
+                    }
+                    items.push(it.clone())
+                }
+                if changed { q.inlines = move items }
+                out.push(Block.of(move q))
+            },
+            other => out.push(move other),
+        }
+    }
+    out
+}
+
 priv fn any_text(mut tape: std.Tape) -> Inline {
     let text = ["", "a", "bc", "déf", "gh ij"][tape.pick(5)]
     .Text { text: text.clone(), props: ["", "", "<p>"][tape.pick(3)].clone(), attrs: ["", "", " r=\"1\""][tape.pick(3)].clone(), fmt: tape.pick(3).to_u32(), scope: tape.pick(2).to_u32() }
+}
+
+/// `items` without empty texts in containers, which no file has.
+priv fn without_empty(items: Vec<Inline>) -> Vec<Inline> {
+    let depth: u64 = 0
+    let out: Vec<Inline> = []
+    for it in items {
+        if it is .Open { splits, .. } && splits { depth += 1 }
+        if it is .Close { splits, .. } && splits { depth -= 1 }
+        if depth == 0 || !old_is_empty_text(it) { out.push(it.clone()) }
+    }
+    out
 }
 
 priv fn any_paragraph(mut tape: std.Tape) -> Paragraph {
@@ -358,11 +437,14 @@ priv fn any_paragraph(mut tape: std.Tape) -> Paragraph {
         if kind < 4 { items.push(any_text(mut tape)) } else if kind == 4 {
             items.push(.Opaque { raw: ["<m1>", "<m2>", "<m3>"][tape.pick(3)].clone(), look: .Hidden, scope: 0 })
         } else if kind == 5 || ends.len() == 0 {
-            let name = ["L", "I"][tape.pick(2)]
-            items.push(.Open { raw: "<$name>", close: "</$name>", splits: true, scope: tape.pick(2).to_u32(), inner: 0 })
+            let what = tape.pick(8)
+            // Prompts are told apart by their starts here.
+            let name = if what == 0 { "K" } else if what == 1 { "H${tape.pick(1_000_000_000)}." } else { ["L", "I"][tape.pick(2)] }
+            let control: Control = if what == 0 { .Locked } else if what == 1 { .Placeholder } else { .Free }
+            items.push(.Open { raw: "<$name>", close: "</$name>", splits: true, scope: tape.pick(2).to_u32(), inner: 0, control })
             ends.push(("</$name>", true))
         } else if kind == 6 {
-            items.push(.Open { raw: "<F>", close: "", splits: false, scope: 0, inner: 0 })
+            items.push(.Open { raw: "<F>", close: "", splits: false, scope: 0, inner: 0, control: .Free })
             // Or it ends in another paragraph.
             if tape.pick(3) > 0 { ends.push(("<E>", false)) }
         } else if kind == 7 && tape.pick(3) == 0 {
@@ -371,6 +453,9 @@ priv fn any_paragraph(mut tape: std.Tape) -> Paragraph {
     }
     while ends.try_pop() is .Some(e) { items.push(.Close { raw: e.0.clone(), splits: e.1, scope: 0 }) }
     let p = Paragraph { inlines: move items, props: ["", "<P>"][tape.pick(2)].clone(), attrs: ["", " a"][tape.pick(2)].clone(), scope: tape.pick(2).to_u32(), section: ["", "", "<S>"][tape.pick(3)].clone() }
+    if tape.pick(3) == 0 { p.mark = "<M${tape.pick(9)}>" }
+    if p.props != "" { p.props = "<P${tape.pick(3)}>"; p.records = Records { paragraph: tape.pick(2).to_u32(), mark: tape.pick(2).to_u32() } }
+    p.inlines = without_empty(p.inlines)
     p.weight = weigh(p, Costs {})
     p
 }
@@ -385,13 +470,14 @@ test "SEC-21: edits that move items give exactly what copying them gave" (seed: 
         while !paras[0].is_boundary(off) { off -= 1 }
         let kind = tape.pick(3)
         let want: Vec<Block> = []
+        let refused = false
         let good = try {
             d.begin()?
             if kind == 0 {
                 let s = ["x", "\n", "x\ny", "\nxyz", "\n\n", "x\ny\nz", "\n\nt", "\ny\n\n"][tape.pick(8)]
                 want = old_insert(paras[0], off, s)
                 for i in 1..paras.len() { want.push(Block.of(paras[i].clone())) }
-                d.insert_text(0, off, s)?
+                refused = (try d.insert_text(0, off, s)) is .Err(.Locked)
             } else if kind == 1 {
                 let all = paras.len() - 1
                 for p in paras { all += p.len() }
@@ -401,7 +487,7 @@ test "SEC-21: edits that move items give exactly what copying them gave" (seed: 
                 while at > paras[k].len() { at -= paras[k].len() + 1; k += 1 }
                 while !paras[k].is_boundary(at) { at -= 1; len -= 1 }
                 want = if len == 0 { original.clone() } else { old_delete(paras, off, len) }
-                d.delete_text(0, off, len)?
+                refused = (try d.delete_text(0, off, len)) is .Err(.Locked)
             } else {
                 let to = off + tape.pick(n - off + 1)
                 while !paras[0].is_boundary(to) { to -= 1 }
@@ -409,8 +495,11 @@ test "SEC-21: edits that move items give exactly what copying them gave" (seed: 
                 let values = tape.pick(8).to_u32()
                 want = original.clone()
                 if paras[0].old_formatted(off, to, mask, values) is .Some(p) { let _ = want.replace(0, weighed(p.clone()))? }
-                d.set_format(0, off, to - off, mask, values)?
+                refused = (try d.set_format(0, off, to - off, mask, values)) is .Err(.Locked)
             }
+            // Refused is what would change a locked container, and only that.
+            if refused != (contents(want, .Locked) != contents(original, .Locked)) { return false }
+            want = if refused { original.clone() } else { with_filled(original, want) }
             d.commit()?
             true
         } catch { _ => false }
@@ -425,6 +514,10 @@ test "SEC-21: edits that move items give exactly what copying them gave" (seed: 
 
 /// One edit somewhere in `d`.
 priv fn any_edit(mut d: Document, mut tape: std.Tape) fails { EditError } {
+    any_edit_or_not(mut d, mut tape) catch { EditError.Locked => (), e => fail e }
+}
+
+priv fn any_edit_or_not(mut d: Document, mut tape: std.Tape) fails { EditError } {
     let para = tape.pick(d.paragraph_count())
     let n = d.paragraph(para)?.len()
     let off = tape.pick(n + 1)
@@ -470,6 +563,7 @@ test "SEC-21: what several edits took apart goes back together" (seed: u64) {
         }
         let d = Document.new(move blocks)
         let states: Vec<Vec<Block>> = [d.blocks.clone()]
+        let locked = contents(d.blocks, .Locked)
         let good = true
         for _ in 0..1 + tape.pick(4) {
             let edits = 1 + tape.pick(6)
@@ -484,7 +578,7 @@ test "SEC-21: what several edits took apart goes back together" (seed: u64) {
                 }
                 true
             } catch { _ => false }
-            good = good && ok && all_whole(d) && d.total == weight_of(d.blocks) && d.sections == sections_in(d.blocks)
+            good = good && ok && contents(d.blocks, .Locked) == locked && all_whole(d) && d.total == weight_of(d.blocks) && d.sections == sections_in(d.blocks)
         }
         for _ in 0..2 {
             let k = states.len() - 1

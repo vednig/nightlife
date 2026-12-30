@@ -2,7 +2,7 @@ namespace nightlife.model
 
 priv fn t(text: str, fmt: u32) -> Inline { .Text { text: text.clone(), props: "", attrs: "", fmt, scope: 0 } }
 priv fn mark(name: str) -> Inline { .Opaque { raw: name.clone(), look: .Hidden, scope: 0 } }
-priv fn link_open() -> Inline { .Open { raw: "<L>", close: "</L>", splits: true, scope: 0, inner: 0 } }
+priv fn link_open() -> Inline { .Open { raw: "<L>", close: "</L>", splits: true, scope: 0, inner: 0, control: .Free } }
 priv fn link_close() -> Inline { .Close { raw: "</L>", splits: true, scope: 0 } }
 
 priv fn doc_of(move paras: Vec<Vec<Inline>>) -> Document {

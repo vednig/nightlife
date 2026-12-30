@@ -111,8 +111,9 @@ test "SEC-29: a link around a field splits again and again, each part with text 
 priv fn any_content(mut tape: std.Tape, depth: u64) -> str {
     let out = ""
     for _ in 0..tape.pick(4) + (if depth == 0 { 1 } else { 0 }) {
-        let kind = tape.pick(if depth < 4 { 16 } else { 8 })
+        let kind = tape.pick(if depth < 4 { 23 } else { 12 })
         let id = tape.pick(4)
+        let space = ["", " xml:space=\"preserve\"", " xml:space=\"default\""][tape.pick(3)]
         match kind {
             0 | 1 | 2 => out.push("<w:r><w:t>${["a", "bc", "déf", "漢"][tape.pick(4)]}</w:t></w:r>"),
             3 => out.push("<w:r><w:rPr><w:b/></w:rPr><w:t>bold</w:t><w:tab/><w:drawing/></w:r>"),
@@ -120,10 +121,17 @@ priv fn any_content(mut tape: std.Tape, depth: u64) -> str {
             5 => out.push("<w:bookmarkStart w:id=\"$id\" w:name=\"m\"/>"),
             6 => out.push("<w:r><w:tab/><w:t xml:space=\"preserve\"> &amp; </w:t></w:r><w:proofErr w:type=\"spellEnd\"/>"),
             7 => out.push(if tape.pick(2) == 0 { BEGIN } else { END }),
-            8 | 9 => out.push("<w:hyperlink r:id=\"rId$id\">${any_content(mut tape, depth + 1)}</w:hyperlink>"),
-            10 | 11 => out.push("<w:ins w:id=\"$id\" w:author=\"A\">${any_content(mut tape, depth + 1)}</w:ins>"),
-            12 => out.push("<w:moveTo w:id=\"$id\" xmlns:z=\"urn:$id\" z:k=\"1\">${any_content(mut tape, depth + 1)}</w:moveTo>"),
-            13 => out.push("<w:sdt><w:sdtPr><w:id w:val=\"$id\"/></w:sdtPr><w:sdtContent>${any_content(mut tape, depth + 1)}</w:sdtContent></w:sdt>"),
+            8 => out.push("<w:r xmlns:z=\"urn:$id\"><w:rPr><w:i/><z:fx/></w:rPr><w:t>z</w:t><w:sym/></w:r>"),
+            9 => out.push("<w:r$space xmlns:z=\"urn:$id\" z:a=\"1\"><w:t> s </w:t></w:r>"),
+            10 => out.push("<w:del w:id=\"$id\" w:author=\"A\"><w:r><w:delText> x </w:delText></w:r></w:del>"),
+            11 => out.push("<w:r$space><w:t> r</w:t><w:drawing/><w:t> r </w:t></w:r>"),
+            12 => out.push("<w:hyperlink r:id=\"rId$id\"$space>${any_content(mut tape, depth + 1)}</w:hyperlink>"),
+            13 => out.push("<w:sdt><w:sdtPr><w:lock w:val=\"contentLocked\"/><w:id w:val=\"$id\"/></w:sdtPr><w:sdtContent>${any_content(mut tape, depth + 1)}</w:sdtContent></w:sdt>"),
+            14 => out.push("<w:sdt><w:sdtPr><w:showingPlcHdr/><w:id w:val=\"$id\"/></w:sdtPr><w:sdtContent>${any_content(mut tape, depth + 1)}</w:sdtContent></w:sdt>"),
+            15 | 16 => out.push("<w:hyperlink r:id=\"rId$id\">${any_content(mut tape, depth + 1)}</w:hyperlink>"),
+            17 | 18 => out.push("<w:ins w:id=\"$id\" w:author=\"A\">${any_content(mut tape, depth + 1)}</w:ins>"),
+            19 => out.push("<w:moveTo w:id=\"$id\" xmlns:z=\"urn:$id\" z:k=\"1\">${any_content(mut tape, depth + 1)}</w:moveTo>"),
+            20 => out.push("<w:sdt><w:sdtPr><w:id w:val=\"$id\"/></w:sdtPr><w:sdtContent>${any_content(mut tape, depth + 1)}</w:sdtContent></w:sdt>"),
             _ => out.push("$BEGIN${any_content(mut tape, depth + 1)}$END"),
         }
     }
@@ -141,13 +149,66 @@ priv fn any_body(mut tape: std.Tape) -> str {
             "<w:pPr><w:rPr xmlns:z=\"urn:mark\"><w:ins w:id=\"994\" w:author=\"A\" z:a=\"1\"/><w:sz w:val=\"30\" z:a=\"2\"/></w:rPr></w:pPr>",
             "<w:pPr xmlns:z=\"urn:props\"><w:jc w:val=\"left\" z:a=\"1\"/><w:rPr><z:x/><w:rPrChange w:id=\"995\" z:a=\"1\"><w:rPr/></w:rPrChange></w:rPr></w:pPr>",
         ][tape.pick(9)]
-        out.push("<w:p>$props${any_content(mut tape, 0)}</w:p>")
+        let space = ["", "", "", " xml:space=\"preserve\"", " xml:space=\"default\"", " xmlns:z=\"urn:p\""][tape.pick(6)]
+        out.push("<w:p$space>$props${any_content(mut tape, 0)}</w:p>")
         if tape.pick(6) == 0 { out.push("<w:tbl/>") }
     }
     out
 }
 
-/// One edit somewhere, line breaks more often than others.
+/// The document around `inner`. Now and then what it says at its root matters further down.
+priv fn any_doc(inner: str, mut tape: std.Tape) -> Docx fails { DocxError, zip.Error } {
+    let root = ["", "", " xmlns:z=\"urn:root\"", " xml:space=\"preserve\""][tape.pick(4)]
+    let ascii = tape.pick(4) == 0
+    let text = "<w:document xmlns:w=\"$W_NS\" xmlns:r=\"$R_NS\"$root><w:body>$inner</w:body></w:document>"
+    if ascii { text = "<?xml version='1.0' encoding='us-ascii'?>${text.replace("é", "&#233;").replace("漢", "&#x6f22;")}" }
+    with_main(std.bytes.of_str(text))?
+}
+
+/// What each deleted text says, with white space as `xml:space` around it wants it.
+priv fn deleted_texts(src: [u8]) -> Vec<str> fails { DocxError } {
+    let t = Tree.parse(src.to_vec())?
+    let out: Vec<str> = []
+    // Ends of the elements that say something about it, and what.
+    let around: Vec<(u64, bool)> = [(t.nodes.len(), false)]
+    for i in 0..t.nodes.len() {
+        while around[around.len() - 1].0 <= i { let _ = around.try_pop() }
+        if !t.is_element(i) { continue }
+        if t.attr(i, "xml:space") is .Some(v) { around.push((t.next(i), v == "preserve")) }
+        if std.bytes.eq(t.name(i), "w:delText") { out.push(if around[around.len() - 1].1 { "[${t.slice(t.nodes[i].end.to_u64(), t.nodes[t.end(i)].start.to_u64())}]" } else { "x" }) }
+    }
+    out
+}
+
+/// All that is in locked content controls, in order.
+priv fn locked_items(d: Docx) -> Vec<nightlife.model.Inline> {
+    let out: Vec<nightlife.model.Inline> = []
+    for b in d.doc.blocks() {
+        let .Para { p } = b else { continue }
+        let depth: u64 = 0
+        for it in p.view().inlines {
+            if it is .Open { splits, control, .. } && splits && (depth > 0 || control == .Locked) { depth += 1 }
+            if depth > 0 { out.push(it.clone()) }
+            if it is .Close { splits, .. } && splits && depth > 0 { depth -= 1 }
+        }
+    }
+    out
+}
+
+/// Without the texts: equal ones side by side become one when the file is read.
+priv fn anchors_in(items: Vec<nightlife.model.Inline>) -> u64 { items.count({ it => !(it is .Text { .. }) }) }
+
+priv fn marks_in(d: Docx) -> u64 {
+    let n: u64 = 0
+    for b in d.doc.blocks() { if b is .Para { p } && p.view().mark != "" { n += 1 } }
+    n
+}
+
+/// One edit somewhere, but not in locked content, line breaks more often than others.
+priv fn try_change(mut m: nightlife.model.Document, mut tape: std.Tape) fails { nightlife.model.EditError } {
+    any_change(mut m, mut tape) catch { nightlife.model.EditError.Locked => (), e => fail e }
+}
+
 priv fn any_change(mut m: nightlife.model.Document, mut tape: std.Tape) fails { nightlife.model.EditError } {
     let p = tape.pick(m.paragraph_count())
     let text = m.paragraph(p)?.text()
@@ -168,19 +229,24 @@ priv fn any_change(mut m: nightlife.model.Document, mut tape: std.Tape) fails { 
 
 priv fn edits_save(mut tape: std.Tape, mut hits: u64) -> bool fails { DocxError, zip.Error, nightlife.model.EditError } {
     let inner = any_body(mut tape)
-    let d = doc_of(inner)?
+    let d = any_doc(inner, mut tape)?
+    let deleted = deleted_texts(d.src)?
+    let locked = locked_items(d)
+    let marks = marks_in(d)
     let pictures = inner.split("<w:drawing/>").len()
     let good = saves(d) && reads_lean(d, d.src)?
     for _ in 0..1 + tape.pick(5) {
         d.doc.begin()?
-        for _ in 0..1 + tape.pick(3) { any_change(mut d.doc, mut tape)? }
+        for _ in 0..1 + tape.pick(3) { try_change(mut d.doc, mut tape)? }
         // Nothing here gives the check at commit a reason to refuse.
         d.commit()?
         good = good && saves(d) && shortcut_holds(d, mut hits)? && xml_of(d)?.split("<w:drawing/>").len() == pictures
+        let written = d.main_xml()?
+        good = good && deleted_texts(written)? == deleted && locked_items(d) == locked && marks_in(d) <= marks && (!d.ascii || is_ascii(written))
         if tape.pick(5) == 0 { let _ = d.doc.undo()?; good = good && saves(d) }
     }
     let again = Docx.open(d.save()?)?
-    good = good && texts(again)? == texts(d)?
+    good = good && texts(again)? == texts(d)? && marks_in(again) == marks_in(d) && anchors_in(locked_items(again)) == anchors_in(locked)
     for i in 0..d.doc.paragraph_count() {
         // An empty line looks and types as before the save.
         let p = d.doc.paragraph(i)?
@@ -217,8 +283,8 @@ test "an edit whose result would not save is undone at commit" {
     let good = d.doc.paragraph(1)?.to_owned()
     // No reader makes this: a link that does not end. Unedited it is copied from the file.
     let bad = d.doc.paragraph(0)?.to_owned()
-    bad.inlines.push(.Open { raw: "<w:hyperlink>", close: "</w:hyperlink>", splits: true, scope: 0, inner: 0 })
-    let costs = d.scopes.costs(d.names)
+    bad.inlines.push(.Open { raw: "<w:hyperlink>", close: "</w:hyperlink>", splits: true, scope: 0, inner: 0, control: .Free })
+    let costs = d.scopes.costs(d.names, false)
     d.doc = nightlife.model.Document.within([nightlife.model.Block.of(move bad), nightlife.model.Block.of(move good)], d.doc.weight(), d.limits, move costs)
     assert saves(d)
     change(mut d, { mut m => try m.insert_text(1, 3, "!") })?
@@ -308,9 +374,9 @@ test "SEC-31: a mark that declares names for its revision marks keeps them and g
         let again = Docx.open(d.save()?)?
         let last = again.doc.paragraph_count() - 1
         assert texts(again)? == "abc,;;abcd,".split(";")[edit].split(",") && typing_gets(again, last)?.0 == 1
-        // The other half of the split paragraph has id 1.
-        let id: u64 = if edit == 1 { 1 } else { 2 }
-        assert xml_of(d)?.contains("<w:rPr xmlns:v=\"urn:v\"><w:del w:id=\"$id\" w:author=\"A\" v:a=\"1\"/><w:b/>")
+        // It stays with the end of the paragraph, and declares there itself what it needs.
+        assert xml_of(d)?.contains("<w:rPr><w:del xmlns:v=\"urn:v\" w:id=\"1\" w:author=\"A\" v:a=\"1\"/><w:b/>")
+        assert xml_of(d)?.split("<w:del ").len() == 2
     }
 }
 
@@ -326,7 +392,9 @@ test "the halves of a paragraph with tracked changes of its own get ids of their
     let d = doc_of("<w:p>$props<w:r><w:t>abc</w:t></w:r></w:p>")?
     change(mut d, { mut m => try m.insert_text(0, 1, "\n") })?
     let xml = xml_of(d)?
-    for id in 1..7 { assert xml.split("w:id=\"$id\"").len() == 2 }
+    // The new line break was not deleted by anybody; what is recorded about the format holds for both.
+    for id in 1..6 { assert xml.split("w:id=\"$id\"").len() == 2 }
+    assert xml.split("<w:del ").len() == 2 && xml.split("<w:rPrChange ").len() == 3 && xml.split("<w:pPrChange ").len() == 3
     // However many there are, there is room for them.
     let many = doc_of("<w:p><w:pPr><w:rPr>${"<w:ins w:id=\"1\"/>".repeat(2_000)}</w:rPr></w:pPr><w:r><w:t>abc</w:t></w:r></w:p>")?
     change(mut many, { mut m => try m.insert_text(0, 1, "\n") })?

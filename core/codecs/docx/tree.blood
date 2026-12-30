@@ -34,6 +34,8 @@ pub struct Node {
 pub struct Tree {
     pub src: Vec<u8>
     pub nodes: Vec<Node>
+    /// Does its declaration say that it is ASCII? Then it must not have any other bytes.
+    pub ascii: bool = false
 }
 
 const MAX_XML_BYTES: u64 = 67_108_864
@@ -52,6 +54,7 @@ pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
     let nodes: Vec<Node> = Vec.with_capacity(src.len() / 24 + 8)
     let open: Vec<u64> = []
     let roots: u64 = 0
+    let ascii = false
     loop {
         let step = try { scan.next()? } catch {
             e => fail .Bad { why: "malformed XML: $e" },
@@ -90,7 +93,7 @@ pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
             },
             // OPC forbids DTDs, and refusing them rules out entity-expansion attacks.
             .Declaration => fail .Bad { why: "DTD in an XML part" },
-            .Pi => if at <= 1 && std.bytes.eq(t.qualified(src), "xml") { check_encoding(t.content(src))? },
+            .Pi => if at <= 1 && std.bytes.eq(t.qualified(src), "xml") { ascii = check_encoding(t.content(src))? },
             .Comment => (),
         }
         if (nightlife.model.Weight { out: src.len(), nodes: at }).total() > budget { fail .Refused { why: TOO_LARGE } }
@@ -98,20 +101,21 @@ pub fn Tree.parse(move src: Vec<u8>) -> Tree fails { DocxError } {
     }
     if open.len() > 0 { fail .Bad { why: "unclosed XML element" } }
     if roots != 1 { fail .Bad { why: "XML part needs exactly one root element" } }
-    Tree { src: move src, nodes: move nodes }
+    Tree { src: move src, nodes: move nodes, ascii }
 }
 
-priv fn check_encoding(decl: [u8]) fails { DocxError } {
+/// Whether it is ASCII; otherwise it is UTF-8.
+priv fn check_encoding(decl: [u8]) -> bool fails { DocxError } {
     let at = std.bytes.find(decl, 0, decl.len(), "encoding")
-    if at == decl.len() { return }
+    if at == decl.len() { return false }
     let from = at + 8
     while from < decl.len() && decl[from] != '"' && decl[from] != '\'' { from += 1 }
     let to = from + 1
     while to < decl.len() && decl[to] != '"' && decl[to] != '\'' { to += 1 }
-    if to >= decl.len() { return }
-    if !std.bytes.eq_ignore_ascii_case(decl, from + 1, to, "utf-8") && !std.bytes.eq_ignore_ascii_case(decl, from + 1, to, "us-ascii") {
-        fail .Refused { why: ENCODING }
-    }
+    if to >= decl.len() { return false }
+    if std.bytes.eq_ignore_ascii_case(decl, from + 1, to, "us-ascii") { return true }
+    if !std.bytes.eq_ignore_ascii_case(decl, from + 1, to, "utf-8") { fail .Refused { why: ENCODING } }
+    false
 }
 
 priv fn is_space(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }

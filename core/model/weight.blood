@@ -52,7 +52,7 @@ pub fn anchor_held(len: u64) -> u64 { ITEM + if len == 0 { 0 } else { len + PIEC
 
 /// Memory of a paragraph.
 pub fn Paragraph.held(p: Paragraph) -> u64 {
-    let n = PARAGRAPH + size_of(p.props) + size_of(p.attrs) + size_of(p.section)
+    let n = PARAGRAPH + size_of(p.props) + size_of(p.attrs) + size_of(p.section) + size_of(p.mark)
     for it in p.inlines { n += it.held() }
     n
 }
@@ -73,6 +73,10 @@ pub struct Costs {
     pub scopes: Vec<ScopeCost> = []
     /// Most that may be declared on one container.
     pub crowd: ScopeCost = ScopeCost {}
+    /// Most that it takes to declare again everything that holds around all paragraphs.
+    pub outer: u64 = 0
+    /// Is everything but ASCII written as character references?
+    pub ascii: bool = false
 }
 
 /// Memory of a scope besides its texts.
@@ -95,6 +99,14 @@ priv fn nodes_in(raw: str) -> u64 {
     for i in 0..b.len() {
         if b[i] == '<' { n += 1 } else if b[i] == '>' && i + 1 < b.len() && b[i + 1] != '<' { n += 1 }
     }
+    n
+}
+
+/// How much longer `s` is when all but ASCII is written as character references: at most, for each character. Those of
+/// two bytes take six, of three eight and of four ten.
+pub fn reference_cost(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() { if s.byte(i) >= 0xC0 { n += 6 } }
     n
 }
 
@@ -123,6 +135,21 @@ pub fn weigh(p: Paragraph, c: Costs) -> Weight {
     let marks = NEW_ID * nodes_in(p.props)
     w.held += 2 * marks
     w.out += marks
+    // Those of its end, and the section break, may have to undo what the paragraph and its properties declare.
+    if p.mark != "" {
+        let n = nodes_in(p.mark)
+        let more = n * (NEW_ID + own.text)
+        w.held += more
+        w.out += p.mark.len() + more
+        w.nodes += n
+    }
+    if (p.mark != "" || p.section != "") && p.props.contains("xml") {
+        let more = (nodes_in(p.mark) + 1) * c.outer
+        // Every name there can make a scope larger.
+        w.held += more + 16 * p.props.len() + SCOPE
+        w.out += more
+    }
+    if c.ascii { w.held += reference_cost(p.attrs); w.out += reference_cost(p.attrs) }
     // A section break needs properties around it.
     if p.section != "" && p.props == "" { w.held += 2 * c.prefix + 11 + PIECE }
     // Reading adds an item to type into where there is none.
@@ -154,6 +181,7 @@ pub fn weigh(p: Paragraph, c: Costs) -> Weight {
                     if b > '>' || b == ' ' { continue }
                     if b == '\t' || b == LINE_BREAK { pieces += 1 } else if b == '&' { marks += 4 } else if b == '<' || b == '>' { marks += 3 }
                 }
+                if c.ascii { marks += reference_cost(text) + reference_cost(attrs); w.held += reference_cost(attrs) }
                 w.held += more
                 w.out += 2 * c.prefix + 9 + attrs.len() + props.len() + more + text.len() + marks + pieces * (3 * c.prefix + 34)
                 w.nodes += 9 + nodes_in(props) + 4 * pieces

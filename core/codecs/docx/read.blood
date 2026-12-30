@@ -303,6 +303,8 @@ priv fn find_props(t: Tree, n: Names, i: u64) -> (bool, Option<u64>) {
         let k = t.nodes[c]
         if n.is(t, c, "pPr") {
             if is_crowded(t, c) { return (true, .None) }
+            let x = t.first(c)
+            while x < t.end(c) { if n.is(t, x, "rPr") && is_crowded(t, x) { return (true, .None) }; x = t.next(x) }
             if first.is_none() { first = .Some(c) }
         }
         c = k.close.to_u64() + 1
@@ -342,12 +344,17 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64, at: Option<u64>) -> night
     let section = ""
     let mark = ""
     let mark_fmt: u32 = 0
+    // The tracked changes of the paragraph's end.
+    let ends = ""
+    let records = nightlife.model.Records {}
     let page_before = false
     let from = t.first(i)
     if at is .Some(c) {
         // Leading only: anything before it (whitespace) is not content.
         let k = t.first(c)
         let kept = "<${r.n.w}pPr${t.attrs_raw(c)}>"
+        let bare = kept.len()
+        let taken = false
         props_scope = r.below(scope, t.attributes(c), mut items)
         while k < t.end(c) {
             if r.n.is(t, k, "sectPr") {
@@ -355,25 +362,36 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64, at: Option<u64>) -> night
                 r.note("w:sectPr", .NotRendered)
                 note_section(t, mut r, k)
             } else {
-                kept.push(t.raw(k))
+                if !r.n.is(t, k, "rPr") { kept.push(t.raw(k)) }
                 if r.n.is(t, k, "rPr") {
+                    let from = ends.len()
+                    kept.push(take_ends(t, mut r, k, props_scope, mut ends, mut items))
+                    taken = taken || ends.len() > from
                     mark = mark_props(r.n, t, k)
                     let x = t.first(k)
                     while x < t.end(k) {
-                        if r.n.local(t, x) is .Some(l) && is_revision(l) { r.note("w:$l", .Preserved) }
+                        if r.n.local(t, x) is .Some(l) && is_revision(l) {
+                            r.note("w:$l", .Preserved)
+                            if l == "rPrChange" { records.mark += 1 }
+                        }
                         x = t.next(x)
                     }
                     mark_fmt = read_format(r.n, t, k)
                 } else if r.n.is(t, k, "pageBreakBefore") {
                     page_before = is_on(r.n, t, k)
                 } else if t.is_element(k) {
+                    if r.n.is(t, k, "pPrChange") { records.paragraph += 1 }
                     r.note(r.n.display(t, k), .NotRendered)
                 }
             }
             k = t.next(k)
         }
-        kept.push("</${r.n.w}pPr>")
-        props = move kept
+        // Properties that were there for those alone go with them.
+        if !(taken && t.attrs_raw(c) == "" && blank(kept[bare..])) {
+            kept.push("</${r.n.w}pPr>")
+            props = move kept
+        }
+        if ends != "" { ends = "<${r.n.w}rPr>$ends</${r.n.w}rPr>" }
         read_inlines(t, mut r, from, c, 0, scope, mut items)
         from = t.next(c)
     }
@@ -397,11 +415,38 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64, at: Option<u64>) -> night
     section = r.scopes.place(section, "", props_scope, Place.at(0))
     let p = nightlife.model.Paragraph {
         inlines: [], props: move props, attrs: move attrs, scope, page_before,
-        section: move section, origin: .Some(t.span(i)),
+        section: move section, mark: move ends, records, origin: .Some(t.span(i)),
     }
     p.weight.held = p.held() + held
     p.inlines = move inlines
     p
+}
+
+/// The paragraph mark's `w:rPr` `i` without the tracked changes of the paragraph's end, or nothing if it has nothing else. They
+/// are added to `ends`, declaring themselves what they need: the end can come to another paragraph.
+priv fn take_ends(t: Tree, mut r: Reader, i: u64, scope: u32, mut ends: str, mut items: Items) -> str {
+    let raw = t.raw(i)
+    let start = t.span(i).start
+    let out = ""
+    let from: u64 = 0
+    let rest = false
+    let below = scope
+    let c = t.first(i)
+    while c < t.end(i) {
+        let local = r.n.local(t, c) ?? ""
+        if is_revision(local) && local != "rPrChange" {
+            if from == 0 { below = r.below(scope, t.attributes(i), mut items) }
+            ends.push(r.scopes.place(t.raw(c), "", below, Place.at(0)))
+            let s = t.span(c)
+            out.push(raw[from..s.start - start])
+            from = s.end - start
+        } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi { rest = true }
+        c = t.next(c)
+    }
+    if from == 0 { return raw }
+    if !rest { return "" }
+    out.push(raw[from..])
+    out
 }
 
 /// The paragraph mark's `w:rPr` without its revision marks, as run properties for new text.
@@ -431,7 +476,9 @@ priv fn read_inlines(t: Tree, mut r: Reader, from: u64, to: u64, depth: u64, sco
             let close = t.slice(stop.start.to_u64(), s.end)
             let below = r.below(scope, t.attributes(c), mut out)
             if inner != c { below = r.below(below, t.attributes(inner), mut out) }
-            out.add(.Open { raw: t.slice(s.start, start.end.to_u64()), close: close.clone(), splits: true, scope, inner: below }, .Plain)
+            let control: nightlife.model.Control = if inner == c { .Free } else { control_of(r.n, t, c) }
+            if control == .Locked { r.note(READ_ONLY, .Preserved) }
+            out.add(.Open { raw: t.slice(s.start, start.end.to_u64()), close: close.clone(), splits: true, scope, inner: below, control }, .Plain)
             read_inlines(t, mut r, t.first(inner), t.end(inner), depth + 1, below, mut out)
             out.add(.Close { raw: move close, splits: true, scope }, .Plain)
         } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
@@ -441,6 +488,33 @@ priv fn read_inlines(t: Tree, mut r: Reader, from: u64, to: u64, depth: u64, sco
         }
         c = t.next(c)
     }
+}
+
+/// In the fidelity report: a content control whose text cannot be changed here.
+const READ_ONLY: str = "w:sdt-read-only"
+
+/// What the content control `i` says about its text. One that is bound to data shows that data: apps that open the file put it
+/// back in place of any other text, so that text must not be changed as long as the data is not changed with it.
+priv fn control_of(n: Names, t: Tree, i: u64) -> nightlife.model.Control {
+    let out: nightlife.model.Control = .Free
+    let c = t.first(i)
+    while c < t.end(i) {
+        if n.is(t, c, "sdtPr") {
+            let k = t.first(c)
+            while k < t.end(c) {
+                if t.is_element(k) {
+                    // Newer apps have a second binding in a namespace of their own.
+                    let q = t.name(k)
+                    if std.bytes.eq(q, "dataBinding") || std.bytes.ends_with(q, ":dataBinding") { return .Locked }
+                    if n.is(t, k, "lock") && n.val(t, k) is .Some(v) && (v == "contentLocked" || v == "sdtContentLocked") { return .Locked }
+                    if n.is(t, k, "showingPlcHdr") && is_on(n, t, k) { out = .Placeholder }
+                }
+                k = t.next(k)
+            }
+        }
+        c = t.next(c)
+    }
+    out
 }
 
 /// The node whose children are the container's inline content, when `i` is a container that can be edited.
@@ -492,7 +566,10 @@ priv fn read_run(t: Tree, mut r: Reader, i: u64, scope: u32, mut out: Items) {
     }
     let each = attrs.len()
     if head is .Some(h) { each += t.span(h).end - t.span(h).start }
-    if pieces > 1 && (pieces - 1) * each > MAX_REPEATED {
+    // What the run declares holds for its texts. Anchors keep the whole start tag, and with it the scope of the run.
+    let bound: Vec<(str, str)> = if may_bind(attrs) { scan_attributes(attrs) } else { [] }
+    if !bound.any({ a => is_binding(a.0) }) { bound = [] }
+    if (pieces > 1 && (pieces - 1) * each > MAX_REPEATED) || r.scopes.crowded(scope, bound) {
         let look = look_of(r.n, t, i)
         r.note_seen(t, i, look)
         out.add(.Opaque { raw: t.raw(i), look: move look, scope }, .Plain)
@@ -503,6 +580,15 @@ priv fn read_run(t: Tree, mut r: Reader, i: u64, scope: u32, mut out: Items) {
         fmt = read_format(r.n, t, h)
         note_run_props(t, mut r, h)
     }
+    let (text_scope, text_attrs) = (scope, attrs.clone())
+    let keep = r.scopes.keeps_space(scope)
+    if bound.len() > 0 {
+        text_attrs = attr_text([(a.0.clone(), a.1.clone()) for a in bound if !is_binding(a.0)])
+        let own = r.below(scope, move bound, mut out)
+        keep = r.scopes.keeps_space(own)
+        // Without any properties there is nothing to use what it declares.
+        if props != "" || text_attrs != "" { text_scope = own }
+    }
     let text = ""
     let made = false
     c = t.first(i)
@@ -510,10 +596,10 @@ priv fn read_run(t: Tree, mut r: Reader, i: u64, scope: u32, mut out: Items) {
         let next = t.next(c)
         if head == .Some(c) {
         } else if is_plain(t, r.n, c) {
-            text.push(plain_text(t, r.n, c))
+            text.push(plain_text(t, r.n, c, keep))
         } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
             if text.len() > 0 {
-                out.add(.Text { text: std.mem.take(mut text), props: props.clone(), attrs: attrs.clone(), fmt, scope }, .Plain)
+                out.add(.Text { text: std.mem.take(mut text), props: props.clone(), attrs: text_attrs.clone(), fmt, scope: text_scope }, .Plain)
             }
             made = true
             if r.purpose == .Compare {
@@ -532,11 +618,18 @@ priv fn read_run(t: Tree, mut r: Reader, i: u64, scope: u32, mut out: Items) {
         c = next
     }
     if text.len() > 0 {
-        out.add(.Text { text: move text, props: move props, attrs: move attrs, fmt, scope }, .Plain)
+        out.add(.Text { text: move text, props: move props, attrs: move text_attrs, fmt, scope: text_scope }, .Plain)
     } else if !made {
         // A run without content still carries properties; keep it as it is.
         out.add(.Opaque { raw: t.raw(i), look: .Hidden, scope }, .Plain)
     }
+}
+
+/// Can one of these attributes be a binding? Most runs have a few that are not.
+priv fn may_bind(attrs: str) -> bool {
+    if attrs == "" { return false }
+    for x in ["xml", ":Ignorable", ":ProcessContent", ":MustUnderstand"] { if attrs.contains(x) { return true } }
+    false
 }
 
 priv fn note_run_props(t: Tree, mut r: Reader, i: u64) {
@@ -566,20 +659,21 @@ priv fn is_plain(t: Tree, n: Names, i: u64) -> bool {
         return true
     }
     if !std.bytes.eq(local, "t") { return false }
-    for a in t.attributes(i) { if a.0 != "xml:space" { return false } }
+    for a in t.attributes(i) { if a.0 != SPACE { return false } }
     for c in t.first(i)..t.end(i) { if !(t.nodes[c].kind is .Text | .Cdata) { return false } }
     true
 }
 
-/// Text of a node that `is_plain`.
-priv fn plain_text(t: Tree, n: Names, i: u64) -> str {
+/// Text of a node that `is_plain`. `keep`: around it `xml:space` says that white space counts.
+priv fn plain_text(t: Tree, n: Names, i: u64, keep: bool) -> str {
     if n.is(t, i, "tab") { return "\t" }
     let s = ""
     if n.is(t, i, "br") { s.push_byte(nightlife.model.LINE_BREAK); return s }
     for c in t.first(i)..t.end(i) {
         if t.nodes[c].kind is .Text { s.push(xml.decode(t.content(c))) } else { s.push(std.text.from_utf8_lossy(t.content(c))) }
     }
-    let clean = if t.attr(i, "xml:space") == .Some("preserve") { s } else { trim_xml(s) }
+    let kept = if t.attr(i, SPACE) is .Some(v) { v == "preserve" } else { keep }
+    let clean = if kept { s } else { trim_xml(s) }
     // Raw line ends inside w:t are white space, not breaks.
     if clean.contains("\n") || clean.contains("\r") { clean.replace("\r\n", " ").replace("\n", " ").replace("\r", " ") } else { clean }
 }
@@ -619,7 +713,7 @@ priv fn pair_fields(move list: Vec<nightlife.model.Inline>, roles: Vec<Role>) ->
         let mate = pair[i]
         if mate == i { continue }
         let .Opaque { raw, scope, .. } = list[i] else { continue }
-        let it: nightlife.model.Inline = if mate > i { .Open { raw: raw.clone(), close: "", splits: false, scope, inner: scope } } else { .Close { raw: raw.clone(), splits: false, scope } }
+        let it: nightlife.model.Inline = if mate > i { .Open { raw: raw.clone(), close: "", splits: false, scope, inner: scope, control: .Free } } else { .Close { raw: raw.clone(), splits: false, scope } }
         let _ = try list.replace(i, move it)
     }
     list

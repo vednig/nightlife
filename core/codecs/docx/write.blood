@@ -28,6 +28,7 @@ priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, scopes: S
     out.push_str("<${n.w}p${p.attrs}${scopes.text(p.scope)}>")
     let own = Place.at(p.scope)
     let props = scopes.place(ids.unique_props(src, n, scopes.props_of(n, p)?)?, "", 0, own)
+    if p.mark != "" { props = scopes.with_mark(n, props, ids.unique_props(src, n, p.mark)?, own)? }
     let section = if p.section == "" { "" } else {
         scopes.place(p.section, "", 0, if props == "" { own } else { scopes.enter(own, props[..first_tag(props).1 + 1], 0xFFFF_FFFF, 0) })
     }
@@ -43,8 +44,9 @@ priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, scopes: S
                 write_text(mut out, n, text)
                 out.push_str("</${n.w}r>")
             },
-            .Open { raw, close, splits, scope, inner } => {
-                let start = scopes.place(if splits { ids.unique(src, n, raw, close)? } else { raw.clone() }, close, scope, places[places.len() - 1])
+            .Open { raw: old, close, splits, scope, inner, control } => {
+                let raw = start_of(n, old, close, control)?
+                let start = scopes.place(if splits { ids.unique(src, n, raw, close)? } else { move raw }, close, scope, places[places.len() - 1])
                 out.push_str(start)
                 if splits { places.push(scopes.enter(places[places.len() - 1], start, scope, inner)) }
             },
@@ -58,8 +60,34 @@ priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, scopes: S
     out.push_str("</${n.w}p>")
 }
 
-/// The properties `p` is written with. Without any text in it only its mark can say how text typed there looks, so
-/// then the mark says that; its revision marks stay.
+/// The start of a container as it is to be written. A content control that was showing a prompt and has a text of its own
+/// now must not say that it shows the prompt: other apps throw such text away.
+priv fn start_of(n: Names, raw: str, close: str, control: nightlife.model.Control) -> str fails { DocxError } {
+    if control != .Filled { return raw.clone() }
+    let t = Tree.parse(std.bytes.of_str("$raw$close"))?
+    let out = ""
+    let from: u64 = 0
+    let c = t.first(t.root())
+    while c < t.end(t.root()) {
+        if n.is(t, c, "sdtPr") {
+            let k = t.first(c)
+            while k < t.end(c) {
+                if n.is(t, k, "showingPlcHdr") {
+                    let s = t.span(k)
+                    out.push(raw[from..s.start])
+                    from = s.end
+                }
+                k = t.next(k)
+            }
+        }
+        c = t.next(c)
+    }
+    out.push(raw[from..])
+    out
+}
+
+/// The properties `p` is written with, but for its section break and the tracked changes of its end. Without any text in it
+/// only its mark can say how text typed there looks, so then the mark says that.
 pub fn Scopes.props_of(s: Scopes, n: Names, p: nightlife.model.Paragraph) -> str fails { DocxError } {
     let (at, outside) = match empty_text(p) { .Some(x) => x, .None => return p.props.clone() }
     let .Text { props: want, fmt, scope, .. } = p.inlines[at] else { return p.props.clone() }
@@ -75,8 +103,7 @@ pub fn Scopes.props_of(s: Scopes, n: Names, p: nightlife.model.Paragraph) -> str
     }
     let mark = ""
     let have: u32 = 0
-    // Revision marks come first, but for the change of the format.
-    let first = ""
+    // What is recorded about the format of the mark before a tracked change.
     let last = ""
     let bound = has_bindings(t, root)
     if old is .Some(k) {
@@ -84,20 +111,19 @@ pub fn Scopes.props_of(s: Scopes, n: Names, p: nightlife.model.Paragraph) -> str
         have = read_format(n, t, k)
         c = t.first(k)
         while c < t.end(k) {
-            let local = n.local(t, c) ?? ""
-            if local == "rPrChange" { last.push(t.raw(c)) } else if is_revision(local) { first.push(t.raw(c)) }
+            if n.is(t, c, "rPrChange") { last.push(t.raw(c)) }
             c = t.next(c)
         }
-        bound = bound || (first != "" || last != "") && (scope != 0 || has_bindings(t, k))
+        bound = bound || last != "" && (scope != 0 || has_bindings(t, k))
     }
-    if mark == want && have == fmt { return p.props.clone() }
+    if mark == want && have == fmt && (scope == 0 || want == "" || s.means_mark(n, t, old, want, scope)?) { return p.props.clone() }
     // Text typed beside a container gets no more than the format. Nor does the mark if names could change their meaning.
-    let full = outside && !bound && !((first != "" || last != "") && want.contains("xmlns"))
+    let full = outside && !bound && !(last != "" && want.contains("xmlns"))
     let fresh = write_format(n, if full { want } else { mark }, fmt)?
     let made = ""
-    if fresh != "" || first != "" || last != "" {
+    if fresh != "" || last != "" {
         let kids = ""
-        // What the old mark declares goes on holding for its revision marks.
+        // What the old mark declares goes on holding for that record.
         let attrs = if full { "" } else if old is .Some(k) { attr_text(bindings_in(t.attributes(k))) } else { "" }
         if fresh != "" {
             let f = Tree.parse(std.bytes.of_str(fresh))?
@@ -109,12 +135,26 @@ pub fn Scopes.props_of(s: Scopes, n: Names, p: nightlife.model.Paragraph) -> str
                 c = f.next(c)
             }
         }
-        made = "<${n.w}rPr$attrs>$first$kids$last</${n.w}rPr>"
+        made = "<${n.w}rPr$attrs>$kids$last</${n.w}rPr>"
         if full { made = s.place(made, "", scope, Place.at(0)) }
     }
     if p.props == "" { return if made == "" { "" } else { "<${n.w}pPr>$made</${n.w}pPr>" } }
     let (from, to) = if old is .Some(k) { (t.span(k).start, t.span(k).end) } else { (slot, slot) }
     "${p.props[..from]}$made${p.props[to..]}"
+}
+
+/// Do the names in `want`, read in scope `scope`, mean what those of the mark `old` in the properties `t` do?
+priv fn Scopes.means_mark(s: Scopes, n: Names, t: Tree, old: Option<u64>, want: str, scope: u32) -> bool fails { DocxError } {
+    let .Some(k) = old else { return false }
+    let mine: Vec<u64> = []
+    let _ = s.names_of_raw(n, want, "", scope, mut mine)?
+    // Not those of records about the format.
+    let skip: Vec<nightlife.model.Span> = []
+    let c = t.first(k)
+    while c < t.end(k) { if is_revision(n.local(t, c) ?? "") { skip.push(t.span(c)) }; c = t.next(c) }
+    let own = t.span(k)
+    let theirs = [x.1 for x in s.foreign_names(n, t, 0, t.nodes.len(), 0) if x.0 >= own.start && x.0 < own.end && !skip.any({ r => r.start <= x.0 && x.0 < r.end })]
+    mine == theirs
 }
 
 priv fn has_bindings(t: Tree, i: u64) -> bool { t.attributes(i).any({ a => is_binding(a.0) }) }
@@ -136,6 +176,37 @@ priv fn empty_text(p: nightlife.model.Paragraph) -> Option<(u64, bool)> {
         }
     }
     found
+}
+
+/// Where in the `w:pPr` `props` the tracked changes of the paragraph's end go: first in its `w:rPr`, node `mark`, or in a new
+/// one at `at`.
+priv struct MarkSlot { at: u64, mark: Option<u64>, t: Tree }
+
+priv fn mark_slot(n: Names, props: str) -> MarkSlot fails { DocxError } {
+    let t = Tree.parse(std.bytes.of_str(props))?
+    let root = t.root()
+    let c = t.first(root)
+    while c < t.end(root) {
+        if n.is(t, c, "rPr") { return MarkSlot { at: t.nodes[c].end.to_u64(), mark: .Some(c), t: move t } }
+        c = t.next(c)
+    }
+    MarkSlot { at: section_slot(n, props)?, mark: .None, t: move t }
+}
+
+/// `props`, already placed in the paragraph at `own`, with the tracked changes of its end put back.
+priv fn Scopes.with_mark(s: Scopes, n: Names, props: str, mark: str, own: Place) -> str fails { DocxError } {
+    let whole = if props == "" { "<${n.w}pPr></${n.w}pPr>" } else { props.clone() }
+    let MarkSlot { at, mark: old, t } = mark_slot(n, whole)?
+    let place = s.enter(own, whole[..first_tag(whole).1 + 1], 0xFFFF_FFFF, 0)
+    if old is .Some(k) { place = s.enter(place, t.slice(t.nodes[k].start.to_u64(), at), 0xFFFF_FFFF, 0) }
+    let kids = ""
+    let m = Tree.parse(std.bytes.of_str(mark))?
+    let c = m.first(m.root())
+    while c < m.end(m.root()) { kids.push(s.place(m.raw(c), "", 0, place)); c = m.next(c) }
+    let (before, after) = (whole[..at].clone(), whole[at..].clone())
+    let .Some(k) = old else { return "$before<${n.w}rPr>$kids</${n.w}rPr>$after" }
+    if t.nodes[k].kind is .StartTag { return "$before$kids$after" }
+    "${whole[..t.nodes[k].start.to_u64()]}<${n.w}rPr${t.attrs_raw(k)}>$kids</${n.w}rPr>$after"
 }
 
 /// `w:pPr` with the section break put back in its schema position (last, before `w:pPrChange`).

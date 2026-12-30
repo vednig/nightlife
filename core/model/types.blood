@@ -30,6 +30,18 @@ pub enum Look {
     Shown { kind: str }
 }
 
+/// What a container says about editing its text.
+@derive(Copy, Eq)
+pub enum Control {
+    Free
+    /// Everything in it stays as it is: it is locked, or its text stands for data kept elsewhere.
+    Locked
+    /// Its text is a prompt, not content, until somebody changes it.
+    Placeholder
+    /// It was a placeholder; its text has changed.
+    Filled
+}
+
 /// One item of a paragraph. Only `Text` has a length; everything else is a zero-width anchor that
 /// editing moves along with the text around it and never deletes. `scope` is the codec's number for
 /// what the names in the raw strings mean; it goes wherever they go.
@@ -40,12 +52,18 @@ pub enum Inline {
     /// `splits`: splitting the paragraph inside it closes it in the first half and reopens it in the
     /// second; otherwise the container just spans both paragraphs (complex fields). `inner` is the
     /// scope of its content.
-    Open { raw: str, close: str, splits: bool, scope: u32, inner: u32 }
+    Open { raw: str, close: str, splits: bool, scope: u32, inner: u32, control: Control }
     /// The end of what an `Open` with the same `splits` starts. That one may be in an earlier paragraph if `splits`
     /// is false: such spans need not nest with the containers around them.
     Close { raw: str, splits: bool, scope: u32 }
     Opaque { raw: str, look: Look, scope: u32 }
 }
+
+/// How many records of earlier formats, kept for tracked changes, there are of a paragraph and of its mark.
+@derive(Copy, Eq)
+pub struct Records { pub paragraph: u32 = 0, pub mark: u32 = 0 }
+
+pub fn Records.plus(a: Records, b: Records) -> Records { Records { paragraph: a.paragraph + b.paragraph, mark: a.mark + b.mark } }
 
 @derive(Eq)
 pub struct Paragraph {
@@ -58,10 +76,17 @@ pub struct Paragraph {
     pub page_before: bool = false
     /// Raw section break carried by this paragraph, or empty.
     pub section: str = ""
+    /// Raw tracked changes of the paragraph's end itself, or empty: who added or deleted that line break. They stay with
+    /// the end, like the section break. A new line break has none.
+    pub mark: str = ""
+    /// What `props` has of these.
+    pub records: Records = Records {}
     /// Verbatim source range while the paragraph is unedited; `.None` after any edit.
     pub origin: Option<Span> = .None
     /// Section breaks that joining paragraphs forced us to drop (reported as content loss).
     pub lost_sections: u64 = 0
+    /// Records of earlier formats that went with the properties of paragraphs joined to this one (reported as well).
+    pub lost_records: Records = Records {}
     /// Set by whoever puts the paragraph into a document.
     pub weight: Weight = Weight {}
 }
@@ -95,6 +120,8 @@ pub enum EditError {
     NoRoom
     /// The paragraphs declare too many XML names of their own to become one.
     Tangled
+    /// It would change what is in a `Locked` container.
+    Locked
     /// What the transaction made of the document could not be saved. The transaction is undone and closed.
     Unsaveable
 }

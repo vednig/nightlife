@@ -132,7 +132,8 @@ pub fn carry_out(move cur: Vec<Block>, move x: Recipe, costs: Costs) -> (Vec<Blo
                         same[src.to_u64()] = .Some(.Made { head: .Same { src: at, origin: open[s].origin, weight: .Some(open[s].weight) }, from: 0, to: 0 })
                         let q = Paragraph {
                             inlines: move items, props: std.mem.take(mut open[s].props), attrs: std.mem.take(mut open[s].attrs), scope: open[s].scope,
-                            page_before: open[s].page_before, section: std.mem.take(mut open[s].section), origin, lost_sections: open[s].lost_sections,
+                            page_before: open[s].page_before, section: std.mem.take(mut open[s].section), mark: std.mem.take(mut open[s].mark), origin,
+                            records: open[s].records, lost_sections: open[s].lost_sections, lost_records: open[s].lost_records,
                         }
                         q.weight = weight ?? weigh(q, costs)
                         move q
