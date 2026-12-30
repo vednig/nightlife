@@ -32,15 +32,18 @@ scripts/build-app.sh ios-sim Debug build-for-testing && scripts/test-ios.sh SIMU
 `test-app.sh` runs tests **inside the real app**: they send `NSEvent`s through `NSApp.sendEvent` and photograph the
 windows. The separate XCUITest (`UITests/macOS`, scheme `NightWordUI`) needs someone to approve Automation Mode.
 
-## Status: contract v1.4, on the real core
+## Status: contract v1.5, on the real core
 
-The app needs a v1.4 core (`nl_ctx_new` refuses an older one) and `nightlife.h`; `scripts/use-core.sh` supplies both.
+The app needs a v1.5 core (`nl_ctx_new` refuses an older one) and `nightlife.h`; `scripts/use-core.sh` supplies both.
 
 | Suite | Real core | Test double |
 |---|---|---|
-| Kit, 43 tests | Core 986fe57 (v1.4): 40 pass, 3 skipped (they need a core that fails on request) | 38 pass, 4 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 |
-| macOS hosted, 20 tests | Core 986fe57 (v1.4): 20 pass | Not run on this core version |
-| iOS UI, 17 tests; iOS in-app, 9 tests | Core 986fe57 (v1.4), commit c311b6b, on iPhone 16 and on iPad Pro 11-inch, each: UI 16 pass, 1 skipped (needs the double); in-app 9 pass | Not run on this core version |
+| Kit, 46 tests | Core 38d9d61 (v1.5): 43 pass, 3 skipped (they need a core that fails on request) | 38 pass, 7 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 and accepts the damaged file 95 |
+| macOS hosted, 23 tests | Core 38d9d61 (v1.5): 23 pass | Not run on this core version |
+| iOS UI, 17 tests; iOS in-app, 9 tests | **Core 986fe57 (v1.4)**, commit c311b6b, on iPhone 16 and on iPad Pro 11-inch, each: UI 16 pass, 1 skipped (needs the double); in-app 9 pass | Not run on this core version |
+
+iOS has not run on v1.5. The app and its tests compile with it, with 3 more UI tests and 2 more in-app tests for v1.5, which **have
+never run**.
 
 The final iOS logs are `ui-c311b6b-*` in `reports/g1/ios`; the app logged ABI 1.4 and was built for 1.4. These tests found three
 faults in the app, all fixed. A text size changed while a document was open was applied one change late
@@ -71,6 +74,11 @@ How the shell uses the core:
   For Backspace, iOS selects what is before the caret and deletes that selection; if that is refused, the caret and the
   pending format from before are put back.
   A refused `nl_txn_commit` has already closed its transaction, so no `nl_txn_abort` follows; caret and selection stay.
+- **Read-only text (v1.5):** an edit that touches text bound to data or locked is refused inside a transaction that stays open, so
+  the shell aborts it, and everything is as it was before the edit. The core's message is shown. Nothing marks such text on the page: the
+  display list does not say where it is. The banner and Details say that there is some.
+- **Paragraphs the core can't edit (v1.5)** are labelled boxes, like tables, and are listed for assistive apps.
+- **Content loss** is read again after every edit, because a join can cause it. The warning before a save names only what is lost.
 - **Pending format:** Bold, Italic or Underline at a caret is held by the shell and applied to the next text in the same
   transaction. Moving the caret drops it.
 - **Edit menu on iOS:** UIKit opens it for a tap on the caret only if the finger lifts within about 0.07 s. After that its
@@ -93,12 +101,12 @@ the same conditions, so the reason is not known. Neither Release nor iOS was mea
 
 | Library | SHA-256 starts |
 |---|---|
-| macOS arm64 | `986ecce5` |
-| iOS arm64 | `024686c9` |
-| iOS Simulator arm64 | `985ba904` |
-| `nightlife.h` | `30e963f4` |
+| macOS arm64 | `d066263d` |
+| iOS arm64 | `1d51d611` |
+| iOS Simulator arm64 | `5bb38921` |
+| `nightlife.h` | `fd07f60f` |
 
-These are core 986fe57, contract v1.4.
+These are core 38d9d61, contract v1.5. The iOS runs used core 986fe57: simulator library `985ba904`, header `30e963f4`.
 
 **Test-only:** `testsupport/nightlife_FAKE_core.cpp` is a test double. Only the `Debug-FAKE` configuration links it,
 and that build shows "TEST CORE, not the product engine" in the window. It is not a feature. Its marker strings are
@@ -106,7 +114,8 @@ absent from both Release executables; the same search does find them in the `Deb
 
 ## Evidence
 
-Both columns are from core 986fe57 (v1.4), except 10 to 12 on iPhone, which are older, from the v1.0 core.
+The macOS column is from core 38d9d61 (v1.5). The iOS column is from core 986fe57 (v1.4), except 10 to 12 on iPhone, which are
+older, from the v1.0 core.
 
 "Hosted" is a hosted macOS test, "UI test" is XCUITest on simulators with iOS 18.5 (iPhone 16, and iPad Pro
 11-inch where it says iPad), and "kit" is a NightlifeKit test. Screenshots are in `reports/g1/macos`,
@@ -125,8 +134,9 @@ Both columns are from core 986fe57 (v1.4), except 10 to 12 on iPhone, which are 
 | Ribbon, menus, command bar | Verified: hosted, menus checked against the registry | Verified: iPhone command bar, iPad ribbon (ipad/01) |
 | Shortcuts from `nl_command_list` | Verified: hosted, including ⌘B, ⌘Z and ⌘S | ⌘Z and ⇧⌘Z verified by UI test on iPhone and iPad. **Not verified:** the others |
 | Fidelity banner and Details | Verified: hosted (05, 06) | Verified: UI test on iPhone and iPad (04, 05) |
-| Warning before a save that loses content | **Test double only** (`test-double/07`); Cancel leaves the file untouched. The real core never reported a loss | **Test double only** (`ipad/test-double/15`): Cancel keeps the edits, Save Anyway saves |
-| An edit the core refuses | Verified: hosted (18), and by kit test for typing and formatting. A refused commit: hosted (19) and kit test on the real core, with `refused-commit.docx` | A refused commit: UI test (26) and in-app test on the real core. Other refusals: kit test only |
+| Warning before a save that loses content | Verified: hosted, on the real core after a join that gives up a tracked change (07): Cancel leaves the file untouched, Save Anyway saves | **Test double only** (`ipad/test-double/15`): Cancel keeps the edits, Save Anyway saves |
+| An edit the core refuses | Verified: hosted (18), and by kit test for typing and formatting. A refused commit: hosted (19) and kit test on the real core, with `refused-commit.docx`. Read-only text: hosted (20, 21) and kit test | A refused commit: UI test (26) and in-app test on the real core. Other refusals: kit test only |
+| A paragraph the core can't edit | Verified: hosted, with its label for assistive apps (22), and kit test | **Not run** |
 | Reflow and Page views (DR-0006) | n/a: always the page | Verified: UI test (21, 22; zoomed 23), and in-app tests that typing keeps the width |
 | Edit menu for a tap on the caret | n/a | Verified: UI test with short and long touches, one menu, closed by a further tap (24) |
 | Accessibility | Role, value, selection and labels verified through the API in process; focus ring contrast by kit test. **Not verified:** VoiceOver itself | Labels and value verified through XCUITest. **Not verified:** VoiceOver itself |
@@ -134,8 +144,8 @@ Both columns are from core 986fe57 (v1.4), except 10 to 12 on iPhone, which are 
 | Errors | Verified: a corrupt file shows the engine's sentence and the app keeps running (15). A trap and a failed save were simulated with the **test double only** | Verified: corrupt file (08). **Not verified:** a real trap |
 | Release build | Builds for arm64, macOS 15.0. The tests ran on Debug | Device build compiles unsigned for arm64, iOS 17.4. **Never run on a device** |
 
-Logs: `hosted-real-v1.4.log` and `kit-real-v1.4.log` in `reports/g1/macos`, and the same for the double in `test-double`.
-With the real core the corpus test opened, edited, saved and reopened 17 files with the same text, and 5 damaged or
+Logs: `hosted-real-v1.5.log` and `kit-real-v1.5.log` in `reports/g1/macos`, and the same for the double in `test-double`.
+With the real core the corpus test opened, edited, saved and reopened 26 files with the same text, and 6 damaged or
 unsupported files were refused with typed errors.
 
 ## Input methods

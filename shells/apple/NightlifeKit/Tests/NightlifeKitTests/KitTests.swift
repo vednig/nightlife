@@ -224,6 +224,7 @@ final class KitTests: XCTestCase {
         XCTAssertEqual(try text(["placeholder-rendered", "not-rendered"]), "Some content appears as a placeholder and is kept when you save. Some isn’t shown.")
         XCTAssertEqual(try text(["not-rendered"]), "Some of this document isn’t shown.")
         XCTAssertEqual(try text(["placeholder-rendered"], loss: true), "Saving will remove parts of this document.")
+        XCTAssertEqual(try text([]), "Some of this document isn’t shown.")
     }
 
     func testTypingFormatWithCollapsedCaret() throws {
@@ -533,6 +534,136 @@ final class KitTests: XCTestCase {
         XCTAssertEqual(editor.format, [.bold])
         XCTAssertTrue(editor.undo())
         XCTAssertEqual(try text(editor), before)
+    }
+
+    private static let locked = "This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed."
+
+    /// Contract v1.5: text in a bound or locked content control can't be changed. The transaction stays open, so the
+    /// shell has to abort it. content-controls.docx is file 22 of the core's corpus.
+    func testReadOnlyContentControls() throws {
+        guard ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] != "fake" else { throw XCTSkip("the double has no limits") }
+        let editor = try open("content-controls.docx"), document = editor.document
+        let before = try text(editor), saved = try document.saveDocx()
+        XCTAssertEqual(before, ["Report: Old Title.", "Customer Example Ltd pays.", "Approved wording and free text",
+                                "Name: Click here to enter a name", "The control stays, its text is free"])
+
+        // The contract itself: refused, still open, and still holding what it held.
+        try document.transaction { txn in
+            try txn.insert("My ", paragraph: 0, byteOffset: 0)
+            XCTAssertThrowsError(try txn.insert("x", paragraph: 0, byteOffset: 15)) {
+                guard case NightlifeError.unsupported(Self.locked) = $0 else { return XCTFail("\($0)") }
+            }
+        }
+        XCTAssertEqual(try document.paragraphText(0), "My Report: Old Title.")
+        XCTAssertTrue(try document.undo())
+
+        var errors: [Error] = [], redraws = 0
+        editor.onError = { errors.append($0) }
+        editor.onTextDidChange = { redraws += 1 }
+        func at(_ para: Int, _ byte: Int) -> TextPosition { TextPosition(para: para, byte: byte) }
+        func select(_ from: TextPosition, _ to: TextPosition) { editor.select(anchor: from, head: to) }
+        let bound = (at(0, 8), at(0, 17)), inside = at(0, 11), lockedText = at(2, 4)
+        let edits: [(String, TextPosition, TextPosition, () -> Void)] = [
+            ("type in bound text", inside, inside, { editor.insert("x") }),
+            ("type in locked text", lockedText, lockedText, { editor.insert("x") }),
+            ("Enter", inside, inside, { editor.insert("\n") }),
+            ("Backspace", inside, inside, { editor.deleteBackward() }),
+            ("forward delete", inside, inside, { editor.deleteForward() }),
+            ("delete it all", bound.0, bound.1, { editor.deleteSelection() }),
+            ("type over a part and free text", at(0, 2), inside, { editor.insert("x") }),
+            ("bold", bound.0, bound.1, { editor.toggle(.bold) }),
+            // The free text of the first paragraph is formatted before the second one is refused.
+            ("bold over two paragraphs", at(1, 21), lockedText, { editor.toggle(.bold) }),
+        ]
+        for (name, anchor, head, edit) in edits {
+            select(anchor, head)
+            let format = editor.format
+            errors = []; redraws = 0
+            edit()
+            XCTAssertEqual(errors.map { ($0 as? EditRefused)?.failureReason }, [Self.locked], name)
+            XCTAssertGreaterThan(redraws, 0, name)
+            XCTAssertEqual(try text(editor), before, name)
+            XCTAssertEqual(editor.anchor, anchor, name)
+            XCTAssertEqual(editor.head, head, name)
+            XCTAssertEqual(editor.format, format, name)
+            XCTAssertFalse(try document.isDirty(), name)
+            XCTAssertEqual(try document.saveDocx(), saved, "\(name): nothing is left of it, and no transaction is open")
+        }
+
+        select(inside, inside)
+        editor.toggle(.bold)
+        errors = []
+        editor.insert("x")
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(editor.format, [.bold], "the pending format is kept")
+
+        // At either edge typing goes beside the control, and other controls can be edited.
+        errors = []
+        for (place, typed) in [(bound.1, "R"), (bound.0, "L")] { select(place, place); editor.insert(typed) }
+        select(at(3, 6), at(3, 32)); editor.insert("Kim")
+        select(at(4, 0), at(4, 3)); editor.insert("This")
+        XCTAssertEqual(errors.count, 0)
+        XCTAssertEqual(try text(editor), ["Report: LOld TitleR.", before[1], before[2], "Name: Kim", "This control stays, its text is free"])
+        XCTAssertEqual(try text(EditorController(document: core.openDocx(document.saveDocx()))), try text(editor))
+
+        let report = editor.report
+        XCTAssertEqual(report.bannerText, "Some of this document isn’t shown. Some text can’t be changed here.")
+        let readOnly = try XCTUnwrap(report.unsupported.first { $0.construct == "w:sdt-read-only" })
+        XCTAssertEqual(readOnly.count, 3)
+        XCTAssertEqual(readOnly.name, "Locked or linked text")
+        XCTAssertEqual(readOnly.handlingDescription, "Shown, but can’t be changed here")
+    }
+
+    /// Contract v1.5: a paragraph the core can't edit is a box between the others. crowded-paragraph.docx is file 26 of
+    /// the core's corpus.
+    func testOpaqueParagraphIsDrawnAsABox() throws {
+        guard ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] != "fake" else { throw XCTSkip("the double has no limits") }
+        let editor = try open("crowded-paragraph.docx")
+        XCTAssertEqual(try text(editor), ["before", "after"])
+        func check() throws {
+            let list = editor.displayList, box = try XCTUnwrap(list.placeholders.first), frame = list.rect(of: box)
+            XCTAssertEqual(list.placeholders.count, 1)
+            XCTAssertEqual(box.label, "Paragraph — not editable in this version")
+            XCTAssertGreaterThanOrEqual(box.y, list.lines[0].y + list.lines[0].h)
+            XCTAssertLessThanOrEqual(box.y + box.h, list.lines[1].y)
+            let size = CGSize(width: CGFloat(list.page.w) / 1000, height: CGFloat(list.page.h) / 1000), width = Int(size.width)
+            let context = CGContext(data: nil, width: width, height: Int(size.height), bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
+            context.translateBy(x: 0, y: size.height); context.scaleBy(x: 1, y: -1)
+            let renderer = PageRenderer(displayList: list, theme: .current(dark: false, highContrast: false))
+            renderer.drawSheet(in: context, focused: false)
+            renderer.drawPlaceholders(in: context, dirty: CGRect(origin: .zero, size: size))
+            let pixels = context.data!.assumingMemoryBound(to: UInt8.self), rows = Int(frame.minY) + 3..<Int(frame.maxY) - 3
+            let label = rows.reduce(0) { sum, y in sum + (Int(frame.minX) + 3..<Int(frame.maxX) - 3).filter { pixels[y * width + $0] < 128 }.count }
+            XCTAssertGreaterThan(label, 100, "the label is drawn in the box")
+        }
+        try check()
+        editor.move(.documentEnd)
+        editor.insert("!")
+        editor.select(anchor: TextPosition(para: 0, byte: 6), head: TextPosition(para: 0, byte: 6))
+        editor.insert("\nmore")
+        XCTAssertEqual(try text(editor), ["before", "more", "after!"])
+        let again = try EditorController(document: core.openDocx(editor.document.saveDocx()))
+        XCTAssertEqual(try text(again), try text(editor))
+        XCTAssertEqual(again.displayList.placeholders.map(\.label), ["Paragraph — not editable in this version"])
+        XCTAssertEqual(again.report.contentNames.first, "Paragraphs")
+        XCTAssertEqual(again.report.bannerText, "Some content appears as a placeholder and is kept when you save.")
+    }
+
+    /// Contract v1.5: a join can give up records of an earlier format. The report says so from then on, and the warning
+    /// before a save names only what is lost. tracked-ends.docx is file 25 of the core's corpus.
+    func testAJoinThatLosesContentIsReported() throws {
+        guard ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] != "fake" else { throw XCTSkip("the double has no limits") }
+        let editor = try open("tracked-ends.docx"), before = try text(editor), start = TextPosition(para: 2, byte: 0)
+        XCTAssertFalse(editor.report.contentLoss)
+        editor.select(anchor: start, head: start)
+        editor.deleteBackward()
+        XCTAssertEqual(try text(editor), ["a", "added linedeleted break", "moved here", "c"])
+        XCTAssertTrue(editor.report.contentLoss)
+        XCTAssertEqual(editor.report.bannerText, "Saving will remove parts of this document.")
+        XCTAssertTrue(editor.report.lossWarning.hasSuffix("may be missing: Tracked changes."), editor.report.lossWarning)
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(try text(editor), before)
+        XCTAssertFalse(editor.report.contentLoss, "undone, so nothing is lost")
     }
 
     /// Contract: a refused commit is already undone and closed, so no abort follows. The double refuses any

@@ -1,0 +1,118 @@
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project NightWord.xcodeproj -scheme NightWord -configuration Debug -destination platform=macOS,arch=arm64 -derivedDataPath build/xcode "-only-testing:NightWordHostedTests"
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  NightlifeKit: NightlifeKit
+
+2026-12-30 19:59:48.096435+0530 NightWord[45593:1854635] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to ~/Library/Containers/org.nightlife.nightword/Data/tmp/org.nightlife.nightword.savedState
+Test Suite 'All tests' started at 2026-12-30 19:59:48.823.
+Test Suite 'NightWordHostedTests.xctest' started at 2026-12-30 19:59:48.823.
+Test Suite 'HostedTests' started at 2026-12-30 19:59:48.823.
+Test Case '-[NightWordHostedTests.HostedTests testAccessibility]' started.
+ACTIVATE
+2026-12-30 19:59:48.974578+0530 NightWord[45593:1854907] [logging-persist] cannot open file at line 49455 of [1b37c146ee]
+2026-12-30 19:59:48.974596+0530 NightWord[45593:1854907] [logging-persist] os_unix.c:49455: (2) open(/private/var/db/DetachedSignatures) - No such file or directory
+2026-12-30 19:59:49.166748+0530 NightWord[45593:1854907] Unable to open mach-O at path: default.metallib  Error:2
+Test Case '-[NightWordHostedTests.HostedTests testAccessibility]' passed (0.450 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testAppearancesAndResize]' started.
+2026-12-30 19:59:49.371997+0530 NightWord[45593:1854635] [CursorUI] ViewBridge to RemoteViewService Terminated: Error Domain=com.apple.ViewBridge Code=18 "(null)" UserInfo={com.apple.ViewBridge.error.hint=this process disconnected remote view controller -- benign unless unexpected, com.apple.ViewBridge.error.description=NSViewBridgeErrorCanceled}
+SNAP 10-light 2609
+SNAP 11-dark 2609
+SNAP 12-contrast-page-light 2609
+SNAP 13-contrast-page-dark 2609
+SNAP 14-narrow 2609
+Test Case '-[NightWordHostedTests.HostedTests testAppearancesAndResize]' passed (6.882 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testClosingAnEditedDocumentAsks]' started.
+SNAP 04-close-prompt 2613
+Test Case '-[NightWordHostedTests.HostedTests testClosingAnEditedDocumentAsks]' passed (1.846 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testCorruptFileFailsWithAReadableMessage]' started.
+2026-12-30 19:59:58.016901+0530 NightWord[45593:1854635] [engine] format: This file is damaged or is not a DOCX document, so it cannot be opened.
+CORRUPT ["The document “corrupt.docx” could not be opened. This file is damaged or is not a DOCX document, so it cannot be opened.", "This file is damaged or is not a DOCX document, so it cannot be opened.", ""]
+SNAP 15-error 2618
+Test Case '-[NightWordHostedTests.HostedTests testCorruptFileFailsWithAReadableMessage]' passed (1.569 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testEditingKeys]' started.
+Test Case '-[NightWordHostedTests.HostedTests testEditingKeys]' passed (1.112 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testFailedSaveStaysEdited]' started.
+Test Case '-[NightWordHostedTests.HostedTests testFailedSaveStaysEdited]' passed (0.283 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testFidelityBannerDetailsAndLossWarning]' started.
+SNAP 05-fidelity-banner 2625
+SNAP 06-fidelity-details 2625
+NOTE this core reports content_loss=false; warning path not exercised
+Test Case '-[NightWordHostedTests.HostedTests testFidelityBannerDetailsAndLossWarning]' passed (3.051 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testInputMethodComposition]' started.
+SNAP 09-ime-composition 2628
+Test Case '-[NightWordHostedTests.HostedTests testInputMethodComposition]' passed (1.562 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testLongDocumentScrolls]' started.
+SNAP 16-long-document 2631
+SNAP 17-long-selection 2631
+Test Case '-[NightWordHostedTests.HostedTests testLongDocumentScrolls]' passed (4.339 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testMenuBarMirrorsTheRegistry]' started.
+MENUS NightWord[] | About NightWord[] | [] | Settings…[,] | [] | Services[] | [] | Hide NightWord[h] | Hide Others[h] | Show All[] | [] | Quit NightWord[q] | File[] | New[n] | Open…[o] | Open Recent[] | [] | Clear Menu[] | [] | Close[w] | Save[s] | Save As…[s] | [] | Info[] | Edit[] | Undo[z] | Redo[z] | [] | Cut[x] | Copy[c] | Paste[v] | Delete[] | Select All[a] | [] | AutoFill[] | Contact…[] | Passwords…[] | Start Dictation…[🎤] | Start Dictation…[d] | Emoji & Symbols[ ] | Emoji & Symbols[ ] | Emoji & Symbols[e] | View[] | Format[] | Bold[b] | Italic[i] | Underline[u] | Window[] | Minimize[m] | Zoom[] | [] | Bring All to Front[] | [] | Untitled[] | Help[] | NightWord Help[?] | Toggle Sidebar[s]
+Test Case '-[NightWordHostedTests.HostedTests testMenuBarMirrorsTheRegistry]' passed (0.291 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testMenuCommandsFollowTheFrontDocument]' started.
+Test Case '-[NightWordHostedTests.HostedTests testMenuCommandsFollowTheFrontDocument]' passed (0.905 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testMouseSelection]' started.
+SNAP 08-selection 2637
+Test Case '-[NightWordHostedTests.HostedTests testMouseSelection]' passed (1.574 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testOpaqueParagraphIsShown]' started.
+SNAP 22-opaque-paragraph 2639
+Test Case '-[NightWordHostedTests.HostedTests testOpaqueParagraphIsShown]' passed (1.600 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testOpenTypeBoldUndoSaveAsReopen]' started.
+NOTE core is the test double: false
+SNAP 01-opened 2641
+SNAP 02-typed-bold 2641
+2026-12-30 20:00:17.718291+0530 NightWord[45593:1854635] [default] [ERROR] open() failed for path '~/Library/Containers/org.nightlife.nightword/Data/tmp/86ECBDB2-30C2-4570-805F-41567E1BAA09/edited.docx'
+; error 2 (No such file or directory)
+SNAP 03-reopened 2643
+Test Case '-[NightWordHostedTests.HostedTests testOpenTypeBoldUndoSaveAsReopen]' passed (5.136 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testPasteboard]' started.
+Test Case '-[NightWordHostedTests.HostedTests testPasteboard]' passed (0.336 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testReadOnlyControlShowsAMessageAndKeepsTheDocument]' started.
+2026-12-30 20:00:20.075297+0530 NightWord[45593:1854635] [engine] unsupported: This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed.
+SNAP 20-read-only-control 2647
+2026-12-30 20:00:21.443718+0530 NightWord[45593:1854635] [engine] unsupported: This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed.
+2026-12-30 20:00:21.513933+0530 NightWord[45593:1854635] [engine] unsupported: This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed.
+SNAP 21-read-only-details 2647
+Test Case '-[NightWordHostedTests.HostedTests testReadOnlyControlShowsAMessageAndKeepsTheDocument]' passed (3.348 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testRefusedCommitShowsAMessageAndKeepsTheDocument]' started.
+2026-12-30 20:00:23.463097+0530 NightWord[45593:1854635] [engine] unsupported: This change can't be saved correctly, so it was not made. Nothing was changed.
+SNAP 19-refused-commit 2656
+Test Case '-[NightWordHostedTests.HostedTests testRefusedCommitShowsAMessageAndKeepsTheDocument]' passed (1.838 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testRefusedCompositionStaysAndStopsASave]' started.
+2026-12-30 20:00:25.210174+0530 NightWord[45593:1854635] [engine] unsupported: The paragraph is too long for that: typing and formatting work up to 3 MiB. Split it or delete part of it. Nothing was changed.
+2026-12-30 20:00:25.780972+0530 NightWord[45593:1854635] [engine] unsupported: The paragraph is too long for that: typing and formatting work up to 3 MiB. Split it or delete part of it. Nothing was changed.
+Test Case '-[NightWordHostedTests.HostedTests testRefusedCompositionStaysAndStopsASave]' passed (0.885 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testRefusedEditShowsAMessageAndKeepsTheDocument]' started.
+2026-12-30 20:00:26.123318+0530 NightWord[45593:1854635] [engine] unsupported: The paragraph is too long for that: typing and formatting work up to 3 MiB. Split it or delete part of it. Nothing was changed.
+SNAP 18-refused-edit 2665
+Test Case '-[NightWordHostedTests.HostedTests testRefusedEditShowsAMessageAndKeepsTheDocument]' passed (1.769 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testReportsKeystrokeToPaint]' started.
+TIMING keystroke-to-paint sample.docx lines=7 0.001044525 seconds
+TIMING keystroke-to-paint long.docx lines=3300 0.0097213916 seconds
+Test Case '-[NightWordHostedTests.HostedTests testReportsKeystrokeToPaint]' passed (0.713 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testSaveAfterAJoinThatLosesContentWarns]' started.
+SNAP 07-loss-warning 2673
+Test Case '-[NightWordHostedTests.HostedTests testSaveAfterAJoinThatLosesContentWarns]' passed (2.071 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testSaveCommandWritesInPlace]' started.
+Test Case '-[NightWordHostedTests.HostedTests testSaveCommandWritesInPlace]' passed (0.384 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testToolbarFormatControl]' started.
+Test Case '-[NightWordHostedTests.HostedTests testToolbarFormatControl]' passed (0.325 seconds).
+Test Suite 'HostedTests' passed at 2026-12-30 20:00:31.103.
+	 Executed 23 tests, with 0 failures (0 unexpected) in 42.270 (42.280) seconds
+Test Suite 'NightWordHostedTests.xctest' passed at 2026-12-30 20:00:31.104.
+	 Executed 23 tests, with 0 failures (0 unexpected) in 42.270 (42.281) seconds
+Test Suite 'All tests' passed at 2026-12-30 20:00:31.104.
+	 Executed 23 tests, with 0 failures (0 unexpected) in 42.270 (42.282) seconds
+2026-12-30 20:00:31.457 xcodebuild[45517:1854279] [MT] IDETestOperationsObserverDebug: 44.954 elapsed -- Testing started completed.
+2026-12-30 20:00:31.457 xcodebuild[45517:1854279] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-30 20:00:31.457 xcodebuild[45517:1854279] [MT] IDETestOperationsObserverDebug: 44.954 sec, +44.954 sec -- end
+
+Test session results, code coverage, and logs:
+	build/xcode/Logs/Test/Test-NightWord-2026.12.30_19-59-43-+0530.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started

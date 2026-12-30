@@ -310,7 +310,8 @@ public struct InfoView: View {
 public extension FidelityReport {
     /// Body text of the warning shown before a save that would lose content.
     var lossWarning: String {
-        "This version can’t write everything in the original file. The saved copy may be missing: "
-            + (unsupported.isEmpty ? "some of its content" : contentNames.joined(separator: ", ")) + "."
+        let lost = names(of: { $0.handling == "dropped-on-edit" })
+        return "This version can’t write everything in the original file. The saved copy may be missing: "
+            + (lost.isEmpty ? "some of its content" : lost.joined(separator: ", ")) + "."
     }
 }

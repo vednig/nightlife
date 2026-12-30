@@ -165,6 +165,50 @@ final class MobileHostedTests: XCTestCase {
         XCTAssertEqual(errors.count, 2)
     }
 
+    /// Text that is bound to data or locked can't be changed (contract v1.5), nor by the way the system does a Backspace.
+    func testReadOnlyControl() throws {
+        try XCTSkipIf(Engine.isTestDouble, "the double has no limits")
+        try show(.reflow, CGSize(width: 393, height: 700), file: "content-controls")
+        let canvas = scroll.canvas, document = editor.document, inside = TextPosition(para: 0, byte: 11)
+        let reason = "This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed."
+        var errors: [Error] = []
+        editor.onError = { errors.append($0) }
+        XCTAssertTrue(canvas.becomeFirstResponder())
+        editor.select(anchor: inside, head: inside)
+        editor.toggle(.bold)
+        let caret = canvas.selectedTextRange!.start
+        let edits: [() -> Void] = [{ canvas.insertText("x") }, {
+            canvas.selectedTextRange = canvas.textRange(from: canvas.position(from: caret, offset: -1)!, to: caret)
+            canvas.deleteBackward()
+        }]
+        for edit in edits {
+            errors = []
+            edit()
+            layOut()
+            XCTAssertEqual(errors.map { ($0 as? EditRefused)?.failureReason }, [reason])
+            XCTAssertEqual(try document.paragraphText(0), "Report: Old Title.")
+            XCTAssertFalse(try document.isDirty())
+            XCTAssertFalse(editor.hasSelection)
+            XCTAssertEqual(editor.head, inside)
+            XCTAssertEqual(editor.format, [.bold], "the pending format is kept")
+        }
+    }
+
+    /// A paragraph the core can't edit is a labelled box between the others in both views (contract v1.5).
+    func testOpaqueParagraph() throws {
+        try XCTSkipIf(Engine.isTestDouble, "the double has no limits")
+        try show(.reflow, CGSize(width: 393, height: 700), file: "crowded-paragraph")
+        for mode in [PageMode.reflow, .page] {
+            scroll.mode = mode
+            layOut()
+            let box = try XCTUnwrap(scroll.canvas.placeholders.first)
+            XCTAssertEqual(box.label, "Paragraph — not editable in this version")
+            XCTAssertGreaterThanOrEqual(box.frame.minY, scroll.canvas.frame(of: TextPosition(para: 0, byte: 0)).maxY - 1)
+            XCTAssertLessThanOrEqual(box.frame.maxY, scroll.canvas.frame(of: TextPosition(para: 1, byte: 0)).minY + 1)
+            XCTAssertEqual(scroll.accessibilityElements?.count, 2, "the page and the box")
+        }
+    }
+
     /// How tall the first line near the top of the screen is, and how wide its first letter.
     private var glyph: CGSize {
         let line = editor.displayList.lines[0]

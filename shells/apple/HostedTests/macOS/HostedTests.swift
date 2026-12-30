@@ -143,6 +143,16 @@ final class HostedTests: XCTestCase {
         if let failure { throw failure }
     }
 
+    /// Everything written on the sheet.
+    private func sheetText(_ window: NSWindow) throws -> String {
+        let views = sequence(state: [try XCTUnwrap(window.attachedSheet?.contentView)]) { (rest: inout [NSView]) -> NSView? in
+            guard let view = rest.popLast() else { return nil }
+            rest += view.subviews
+            return view
+        }
+        return views.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "\n")
+    }
+
     // MARK: Tests
 
     func testMenuCommandsFollowTheFrontDocument() throws {
@@ -339,13 +349,8 @@ final class HostedTests: XCTestCase {
         XCTAssertEqual(editor.format, [.bold])
         try press("delete")
         wait("the message") { window.attachedSheet != nil }
-        let views = sequence(state: [try XCTUnwrap(window.attachedSheet?.contentView)]) { (rest: inout [NSView]) -> NSView? in
-            guard let view = rest.popLast() else { return nil }
-            rest += view.subviews
-            return view
-        }
-        let shown = views.compactMap { ($0 as? NSTextField)?.stringValue }
-        XCTAssertTrue(shown.contains { $0.contains("This change can't be saved correctly, so it was not made. Nothing was changed.") }, "\(shown)")
+        let shown = try sheetText(window)
+        XCTAssertTrue(shown.contains("This change can't be saved correctly, so it was not made. Nothing was changed."), shown)
         try snap("19-refused-commit", document)
         window.endSheet(try XCTUnwrap(window.attachedSheet))
         XCTAssertTrue(document.editor === editor)
@@ -356,6 +361,69 @@ final class HostedTests: XCTestCase {
         try press("x")
         XCTAssertEqual(try text(document), [before[0], "x" + before[1], before[2]])
         XCTAssertNil(window.attachedSheet)
+    }
+
+    /// The core refuses edits in text that is bound to data or locked (contract v1.5).
+    func testReadOnlyControlShowsAMessageAndKeepsTheDocument() throws {
+        try XCTSkipIf(Engine.isTestDouble, "the double has no limits")
+        let document = try open(fixture("content-controls.docx")), window = try window(document), editor = try XCTUnwrap(document.editor)
+        let before = try text(document), inside = TextPosition(para: 0, byte: 11)
+        editor.select(anchor: inside, head: inside)
+        try press("b", .command)
+        for key in ["x", "delete", "return"] {
+            try press(key)
+            wait("the message for \(key)") { window.attachedSheet != nil }
+            let shown = try sheetText(window)
+            XCTAssertTrue(shown.contains("This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed."), shown)
+            if key == "x" { try snap("20-read-only-control", document) }
+            window.endSheet(try XCTUnwrap(window.attachedSheet))
+            XCTAssertEqual(try text(document), before, key)
+            XCTAssertFalse(document.isDocumentEdited, key)
+            XCTAssertEqual(editor.head, inside, key)
+            XCTAssertFalse(editor.hasSelection, key)
+            XCTAssertEqual(editor.format, [.bold], "\(key): the pending format is kept")
+        }
+        try press("down", .command)
+        try press("!")
+        XCTAssertEqual(try text(document).last, before.last! + "!")
+        XCTAssertNil(window.attachedSheet)
+        document.showInfo()
+        wait("Info sheet") { window.attachedSheet != nil }
+        try snap("21-read-only-details", document)
+        (window.windowController as? DocumentWindowController)?.state.showsInfo = false
+        wait("Info closed") { window.attachedSheet == nil }
+    }
+
+    /// A paragraph the core can't edit is a labelled box, also for assistive apps (contract v1.5).
+    func testOpaqueParagraphIsShown() throws {
+        try XCTSkipIf(Engine.isTestDouble, "the double has no limits")
+        let document = try open(fixture("crowded-paragraph.docx"))
+        XCTAssertEqual(try text(document), ["before", "after"])
+        XCTAssertEqual((try canvas(document).accessibilityChildren() as? [NSAccessibilityElement])?.map { $0.accessibilityLabel() }, ["Paragraph — not editable in this version"])
+        try snap("22-opaque-paragraph", document)
+    }
+
+    /// The real core loses something here only once two paragraphs are joined, so the warning can't depend on the file as opened.
+    func testSaveAfterAJoinThatLosesContentWarns() throws {
+        try XCTSkipIf(Engine.isTestDouble, "the double has no limits")
+        let url = try fixture("tracked-ends.docx"), original = try Data(contentsOf: url)
+        let document = try open(url), window = try window(document), start = TextPosition(para: 2, byte: 0)
+        document.editor.select(anchor: start, head: start)
+        try press("delete")
+        XCTAssertEqual(try text(document)[1], "added linedeleted break")
+        try press("s", .command)
+        wait("loss warning") { window.attachedSheet != nil }
+        XCTAssertTrue(try sheetText(window).contains("may be missing: Tracked changes."))
+        try snap("07-loss-warning", document)
+        window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: .alertFirstButtonReturn)
+        pause(0.3)
+        XCTAssertEqual(try Data(contentsOf: url), original, "Cancel leaves the file alone")
+        XCTAssertTrue(document.isDocumentEdited)
+        try press("s", .command)
+        wait("loss warning again") { window.attachedSheet != nil }
+        window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: .alertSecondButtonReturn)
+        wait("saved") { !document.isDocumentEdited }
+        XCTAssertNotEqual(try Data(contentsOf: url), original, "Save Anyway saves")
     }
 
     /// The word being composed stays on screen, its message appears once, and a save doesn't leave the word out.

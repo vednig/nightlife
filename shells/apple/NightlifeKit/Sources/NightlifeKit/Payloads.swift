@@ -17,7 +17,7 @@ public struct FidelityReport: Decodable, Equatable, Sendable {
             case "w:endnoteReference", "endnotes": return "Endnotes"
             case "w:hyperlink": return "Links"
             case "w:fldChar", "w:instrText", "w:fldSimple": return "Fields"
-            case "w:ins", "w:del", "w:moveFrom", "w:moveTo", "w:trackRevisions": return "Tracked changes"
+            case "w:ins", "w:del", "w:moveFrom", "w:moveTo", "w:pPrChange", "w:rPrChange", "w:trackRevisions": return "Tracked changes"
             case "w:commentRangeStart", "w:commentRangeEnd", "w:commentReference", "comments": return "Comments"
             case "w:bookmarkStart", "w:bookmarkEnd": return "Bookmarks"
             case "w:color": return "Text color"
@@ -26,6 +26,8 @@ public struct FidelityReport: Decodable, Equatable, Sendable {
             case "w:numPr", "numbering": return "Lists and numbering"
             case "w:sectPr": return "Page setup"
             case "w:sdt": return "Form fields and content controls"
+            case "w:sdt-read-only": return "Locked or linked text"
+            case "w:p": return "Paragraphs"
             case "header", "footer": return "Headers and footers"
             case "vbaProject.bin": return "Macros"
             case "digital-signature": return "Digital signature"
@@ -35,7 +37,11 @@ public struct FidelityReport: Decodable, Equatable, Sendable {
             }
         }
 
+        /// Its text is on the page, unlike that of other content that is `preserved-verbatim` (contract v1.5).
+        var isReadOnly: Bool { construct == "w:sdt-read-only" }
+
         public var handlingDescription: String {
+            if isReadOnly { return "Shown, but can’t be changed here" }
             switch handling {
             case "preserved-verbatim": return "Kept unchanged in the file, not shown here"
             case "dropped-on-edit": return "Lost if the surrounding text is edited"
@@ -47,9 +53,11 @@ public struct FidelityReport: Decodable, Equatable, Sendable {
     }
 
     /// Names of the unsupported content in plain words, each once, in the engine's order.
-    public var contentNames: [String] {
+    public var contentNames: [String] { names(of: { _ in true }) }
+
+    func names(of included: (Construct) -> Bool) -> [String] {
         var seen: Set<String> = []
-        return unsupported.map(\.name).filter { seen.insert($0).inserted }
+        return unsupported.filter(included).map(\.name).filter { seen.insert($0).inserted }
     }
 
     public let format: String
@@ -60,10 +68,12 @@ public struct FidelityReport: Decodable, Equatable, Sendable {
 
     public var bannerText: String {
         if contentLoss { return "Saving will remove parts of this document." }
-        let placeholders = unsupported.filter { $0.handling == "placeholder-rendered" }.count
-        if placeholders == 0 { return "Some of this document isn’t shown." }
-        let kept = "Some content appears as a placeholder and is kept when you save."
-        return placeholders == unsupported.count ? kept : kept + " Some isn’t shown."
+        let hidden = unsupported.filter { !$0.isReadOnly }, placeholders = hidden.filter { $0.handling == "placeholder-rendered" }.count
+        var sentences: [String] = []
+        if placeholders > 0 { sentences.append("Some content appears as a placeholder and is kept when you save.") }
+        if placeholders < hidden.count { sentences.append(placeholders == 0 ? "Some of this document isn’t shown." : "Some isn’t shown.") }
+        if hidden.count < unsupported.count { sentences.append("Some text can’t be changed here.") }
+        return sentences.isEmpty ? "Some of this document isn’t shown." : sentences.joined(separator: " ")
     }
 
     enum CodingKeys: String, CodingKey {

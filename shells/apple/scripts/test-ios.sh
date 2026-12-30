@@ -12,7 +12,7 @@ mkdir -p "$out"
 xcrun simctl install "$device" "$app" || exit 1
 documents="$(xcrun simctl get_app_container "$device" $id data)/Documents"
 mkdir -p "$documents"
-cp UITests/Fixtures/{sample,table,corrupt,long,refused-commit}.docx "$documents/"
+cp UITests/Fixtures/{sample,table,corrupt,long,refused-commit,content-controls,crowded-paragraph,tracked-ends}.docx "$documents/"
 cp UITests/Fixtures/sample.docx "$documents/editing.docx" # the only one a test saves into
 only=(); for test in "$@"; do case $test in MobileHostedTests*) bundle=NightWordMobileHostedTests ;; *) bundle=NightWordMobileUITests ;; esac
     only+=("-only-testing:$bundle/$test"); done

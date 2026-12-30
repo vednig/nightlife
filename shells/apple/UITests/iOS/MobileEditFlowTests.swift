@@ -390,6 +390,60 @@ final class MobileEditFlowTests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 
+    /// Opens a fixture in Reflow, where the lines are 18 points tall and start at the gutter, and taps into one.
+    private func open(_ name: String, startingWith start: String, tapLine line: CGFloat, at x: CGFloat) {
+        file("menu.file.open")
+        pickFromFiles(name)
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text.hasPrefix(start) }, evaluatedWith: nil)], timeout: 10)
+        if mode.label != "View: Reflow" { mode.tap() }
+        sleep(1)
+        let gutter: CGFloat = app.frame.width < 500 ? 8 : 24
+        canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: gutter + x, dy: gutter + (line + 0.5) * 17.9)).tap()
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        let tip = app.buttons["Continue"].firstMatch
+        if tip.exists { tip.tap() }
+    }
+
+    /// Text in a locked content control can't be changed (contract v1.5).
+    func testReadOnlyControl() {
+        open("content-controls", startingWith: "Report: Old Title.", tapLine: 2, at: 60) // the end of "Approved"
+        let opened = text, bold = app.buttons["format.bold"].firstMatch
+        bold.tap()
+        for (key, shot) in [("x", "27-read-only-control"), (XCUIKeyboardKey.delete.rawValue, "28-read-only-backspace")] {
+            app.typeText(key)
+            XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.alerts.staticTexts["This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed."].exists, app.alerts.firstMatch.debugDescription)
+            sleep(1)
+            attach(shot)
+            app.alerts.buttons.firstMatch.tap()
+            XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(text, opened)
+            XCTAssertTrue(bold.isSelected, "the pending format is kept")
+        }
+    }
+
+    /// The box for a paragraph the core can't edit is there for assistive apps too (contract v1.5).
+    func testOpaqueParagraph() {
+        file("menu.file.open")
+        pickFromFiles("crowded-paragraph")
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text == "before\nafter" }, evaluatedWith: nil)], timeout: 10)
+        XCTAssertTrue(app.descendants(matching: .any)["Paragraph — not editable in this version"].firstMatch.waitForExistence(timeout: 5))
+        attach("29-opaque-paragraph")
+    }
+
+    /// Joining these paragraphs gives up a tracked change, so the real core reports a loss from then on (contract v1.5).
+    func testLossAfterAJoin() {
+        open("tracked-ends", startingWith: "a\nadded line\ndeleted break", tapLine: 2, at: 2)
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(text.hasPrefix("a\nadded linedeleted break"), text)
+        file("menu.file.save")
+        let alert = app.alerts["Saving will remove content from this document"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        attach("30-loss-after-a-join")
+        alert.buttons["Cancel"].tap() // this file is a fixture
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Edited'")).firstMatch.exists, "Cancel saves nothing")
+    }
+
     func testCorruptFile() {
         file("menu.file.open")
         pickFromFiles("corrupt")
