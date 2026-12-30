@@ -235,6 +235,104 @@ static void test_pl008_json_v11_blocks_and_banner(void) {
   nl_display_list_free(&dl);
 }
 
+#ifndef NIGHTLIFE_FAKE_CORE
+static void on_test_bridge_error(NightWordCanvas *c, const char *msg, gpointer ud) {
+  (void)c;
+  char **dst = (char **)ud;
+  g_free(*dst);
+  *dst = g_strdup(msg);
+}
+
+static void test_v14_refused_commit_real_core(NlBridge *bridge) {
+  const char *rc_path = g_getenv("NL_REFUSED_COMMIT_DOCX");
+  NL_TEST_ASSERT(rc_path && g_file_test(rc_path, G_FILE_TEST_EXISTS));
+
+  GError *err = NULL;
+  AdwApplication *rc_app = adw_application_new("io.nightlife.NightWord.RefusedCommitTest",
+                                               G_APPLICATION_DEFAULT_FLAGS);
+  NL_TEST_ASSERT(g_application_register(G_APPLICATION(rc_app), NULL, &err));
+  GtkWidget *rc_win_w = night_word_window_new(rc_app, bridge);
+  NightWordWindow *rc_win = NIGHT_WORD_WINDOW(rc_win_w);
+  NightWordCanvas *rc_canvas = NIGHT_WORD_CANVAS(night_word_window_get_canvas(rc_win));
+  gtk_window_present(GTK_WINDOW(rc_win));
+  pump_main_loop(20);
+
+  NL_TEST_ASSERT(night_word_window_open_path(rc_win, rc_path, &err));
+  uint64_t rc_doc = night_word_window_get_doc(rc_win);
+  uint64_t pcount0 = 0;
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_count(bridge, rc_doc, &pcount0, &err));
+  NL_TEST_ASSERT(pcount0 >= 2);
+  char *rc_p0 = NULL, *rc_p1 = NULL;
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, rc_doc, 0, &rc_p0, &err));
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, rc_doc, 1, &rc_p1, &err));
+  NL_TEST_ASSERT(strlen(rc_p0) == 31);
+
+  /* Direct C ABI check: delete(0, 31, 1) -> nl_txn_commit == NL_E_UNSUPPORTED (already closed & undone) */
+  uint64_t rtxn = 0;
+  NL_TEST_ASSERT(nl_check(nl_txn_begin(bridge->ctx, rc_doc, &rtxn)) == NL_OK);
+  NL_TEST_ASSERT(nl_check(nl_txn_delete_text(bridge->ctx, rtxn, 0, 31, 1)) == NL_OK);
+  int32_t commit_rc = nl_check(nl_txn_commit(bridge->ctx, rtxn));
+  NL_TEST_ASSERT(commit_rc == NL_E_UNSUPPORTED);
+
+  char *shown_msg = NULL;
+  gulong sig_id = g_signal_connect(rc_canvas, "bridge-error",
+                                   G_CALLBACK(on_test_bridge_error), &shown_msg);
+
+  /* 1. Collapsed caret at (1, 0): Backspace deletes (0, 31, 1), commit refuses with NL_E_UNSUPPORTED, no abort */
+  night_word_canvas_select_range(rc_canvas, 1, 0, 1, 0);
+  night_word_canvas_press_backspace(rc_canvas);
+  pump_main_loop(10);
+
+  NL_TEST_ASSERT(shown_msg != NULL);
+  NL_TEST_ASSERT(strstr(shown_msg, "can't be saved correctly") != NULL);
+  NL_TEST_ASSERT(!bridge->trapped);
+  uint64_t cp = 99, cb = 99;
+  night_word_canvas_get_caret(rc_canvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 1 && cb == 0);
+  NL_TEST_ASSERT(night_word_canvas_get_selected_text(rc_canvas) == NULL);
+
+  /* 2. Cross-paragraph selection (0, 31)..(1, 0): Backspace refuses, selection/caret restored, doc clean */
+  g_clear_pointer(&shown_msg, g_free);
+  night_word_canvas_select_range(rc_canvas, 0, 31, 1, 0);
+  night_word_canvas_press_backspace(rc_canvas);
+  pump_main_loop(10);
+
+  NL_TEST_ASSERT(shown_msg != NULL);
+  NL_TEST_ASSERT(strstr(shown_msg, "can't be saved correctly") != NULL);
+  night_word_canvas_get_caret(rc_canvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 1 && cb == 0);
+  char *sel = night_word_canvas_get_selected_text(rc_canvas);
+  NL_TEST_ASSERT(sel != NULL && strcmp(sel, "\n") == 0);
+  g_free(sel);
+
+  /* Assert document unchanged and not marked dirty */
+  uint64_t pcount_after = 0;
+  char *after_p0 = NULL, *after_p1 = NULL;
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_count(bridge, rc_doc, &pcount_after, &err));
+  NL_TEST_ASSERT(pcount_after == pcount0);
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, rc_doc, 0, &after_p0, &err));
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, rc_doc, 1, &after_p1, &err));
+  NL_TEST_ASSERT(strcmp(after_p0, rc_p0) == 0 && strcmp(after_p1, rc_p1) == 0);
+  bool dirty = true;
+  NL_TEST_ASSERT(nl_bridge_doc_is_dirty(bridge, rc_doc, &dirty, &err));
+  NL_TEST_ASSERT(!dirty);
+  NL_TEST_ASSERT(!night_word_window_is_dirty(rc_win));
+
+  fprintf(stderr, "  real-core refused-commit.docx: shown='%s', dirty=%d, restored_sel='\\n'\n",
+          shown_msg, dirty ? 1 : 0);
+
+  g_free(after_p0);
+  g_free(after_p1);
+  g_free(rc_p0);
+  g_free(rc_p1);
+  g_free(shown_msg);
+  g_signal_handler_disconnect(rc_canvas, sig_id);
+  gtk_window_destroy(GTK_WINDOW(rc_win));
+  pump_main_loop(10);
+  g_object_unref(rc_app);
+}
+#endif
+
 static void test_pl001_pl002_pl009_pl010_pl012_window(NlBridge *bridge) {
   AdwApplication *app = adw_application_new("io.nightlife.NightWord.Test", G_APPLICATION_DEFAULT_FLAGS);
   GError *err = NULL;
@@ -605,6 +703,10 @@ int main(int argc, char **argv) {
   NL_TEST_ASSERT(strstr(bad_err->message, "Word") == NULL);
   fprintf(stderr, "  user error dialog text (NL_E_FORMAT): %s\n", bad_err->message);
   g_clear_error(&bad_err);
+
+#ifndef NIGHTLIFE_FAKE_CORE
+  test_v14_refused_commit_real_core(&bridge);
+#endif
 
   nl_bridge_doc_close(&bridge, reopened, NULL);
   nl_bridge_doc_close(&bridge, doc, NULL);

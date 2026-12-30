@@ -1399,6 +1399,14 @@ void night_word_canvas_move_word(NightWordCanvas *self, int dir, bool extend) {
   move_caret_horizontal(self, dir, true, extend);
 }
 
+void night_word_canvas_press_backspace(NightWordCanvas *self) {
+  GError *err = NULL;
+  if (!night_word_canvas_backspace(self, &err)) {
+    emit_bridge_error(self, err);
+    g_clear_error(&err);
+  }
+}
+
 static void move_caret_vertical(NightWordCanvas *self, int dir, bool extend) {
   if (!self->has_dl || self->dl.n_lines == 0) return;
   int32_t xm = 0, ym = 0, hm = 16500;

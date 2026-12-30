@@ -44,6 +44,9 @@ typedef struct {
   int32_t trap_code;
   char trap_msg[128];
 
+  bool override_abi_minor;
+  uint32_t fake_abi_minor;
+
   StubOp trap_on_op;
   int trap_after_n;
   StubOp non_trap_err_op;
@@ -143,13 +146,17 @@ int32_t blood_last_trap_code(void) { return g_stub.trap_code; }
 const char *blood_last_trap_msg(void) { return g_stub.trap_code ? g_stub.trap_msg : NULL; }
 
 uint32_t nl_abi_version(void) {
-  return (NL_ABI_MAJOR << 16) | NL_ABI_MINOR;
+  uint32_t minor = g_stub.override_abi_minor ? g_stub.fake_abi_minor : NL_ABI_MINOR;
+  return (NL_ABI_MAJOR << 16) | minor;
 }
 
 int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out_ctx) {
-  (void)major;
-  (void)minor;
   record_call(OP_CTX_NEW);
+  uint32_t core_minor = g_stub.override_abi_minor ? g_stub.fake_abi_minor : NL_ABI_MINOR;
+  if (major != NL_ABI_MAJOR || minor > core_minor) {
+    *out_ctx = 0;
+    return NL_E_VERSION;
+  }
   *out_ctx = 1;
   return NL_OK;
 }
@@ -755,10 +762,23 @@ static void test_commit_unsupported_no_abort_and_pending_caret_fmt(void) {
   nl_bridge_shutdown(&b);
 }
 
+static void test_old_core_returns_nl_e_version(void) {
+  stub_reset();
+  g_stub.override_abi_minor = true;
+  g_stub.fake_abi_minor = (NL_ABI_MINOR > 0) ? (NL_ABI_MINOR - 1u) : 0u;
+  NlBridge b = {0};
+  GError *err = NULL;
+  STUB_ASSERT(!nl_bridge_init(&b, &err));
+  STUB_ASSERT(err != NULL && err->code == NL_E_VERSION);
+  STUB_ASSERT(!b.initialized);
+  g_clear_error(&err);
+}
+
 int main(void) {
   gtk_init();
   adw_init();
 
+  test_old_core_returns_nl_e_version();
   test_pl022_trap_in_buf_len();
   test_pl022_trap_in_buf_copy();
   test_pl022_trap_in_buf_free_cleanup();

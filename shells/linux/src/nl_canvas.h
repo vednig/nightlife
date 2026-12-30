@@ -53,6 +53,7 @@ uint64_t night_word_canvas_get_layout_range_calls(NightWordCanvas *self);
 
 /* Programmatic key helper for testing navigation / drag / editing */
 void night_word_canvas_drag_select_points(NightWordCanvas *self, double x0, double y0, double x1, double y1);
+void night_word_canvas_press_backspace(NightWordCanvas *self);
 
 G_END_DECLS
 
