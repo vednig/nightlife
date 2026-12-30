@@ -128,12 +128,12 @@ priv fn Paragraph.old_split(p: Paragraph, off: u64) -> (Paragraph, Paragraph) {
                     right.push(it.clone())
                 } else {
                     left.push(it.clone())
-                    stack.push(it.clone())
+                    if old_splits(it) { stack.push(it.clone()) }
                 }
             },
             .Close { .. } => {
                 left.push(it.clone())
-                let _ = stack.try_pop()
+                if old_splits(it) { let _ = stack.try_pop() }
             },
             .Opaque { .. } => left.push(it.clone()),
         }
@@ -157,7 +157,7 @@ priv fn old_reopen(mut left: Vec<Inline>, mut right: Vec<Inline>, stack: Vec<Inl
     let i = stack.len()
     while i > 0 {
         i -= 1
-        if stack[i] is .Open { close, splits, .. } && splits { left.push(.Close { raw: close.clone(), scope: stack[i].scope() }) }
+        if stack[i] is .Open { close, splits, .. } && splits { left.push(.Close { raw: close.clone(), splits: true, scope: stack[i].scope() }) }
     }
     for it in stack {
         if it is .Open { splits, .. } && splits { right.push(it.clone()) }
@@ -177,6 +177,8 @@ priv fn old_last_text(items: Vec<Inline>) -> Option<u64> {
     .None
 }
 
+priv fn old_splits(it: Inline) -> bool { if it is .Open { splits, .. } | .Close { splits, .. } { splits } else { false } }
+
 priv fn old_is_empty_text(it: Inline) -> bool { if it is .Text { text, .. } { text.len() == 0 } else { false } }
 
 /// Index of the `Open` that the `Close` at `at` ends.
@@ -185,6 +187,7 @@ priv fn old_opening(items: Vec<Inline>, at: u64) -> Option<u64> {
     let i = at
     while i > 0 && at - i < MERGE_REACH {
         i -= 1
+        if !old_splits(items[i]) { continue }
         match items[i] {
             .Close { .. } => depth += 1,
             .Open { .. } => {
@@ -205,7 +208,7 @@ priv fn old_close_gap(mut items: Vec<Inline>, mut next: Vec<Inline>) {
         while j > 0 && old_is_empty_text(items[j - 1]) { j -= 1 }
         let k: u64 = 0
         while k < next.len() && old_is_empty_text(next[k]) { k += 1 }
-        if j == 0 || k == next.len() || !(items[j - 1] is .Close { .. }) { return }
+        if j == 0 || k == next.len() || !(items[j - 1] is .Close { splits, .. } && splits) { return }
         let .Some(o) = old_opening(items, j - 1) else { return }
         let same = if next[k] is .Open { splits, .. } { splits && items[o] == next[k] } else { false }
         if !same { return }
@@ -284,20 +287,44 @@ priv fn old_insert(p: Paragraph, off: u64, s: str) -> Vec<Block> {
     let lines = s.split("\n")
     let last = lines.len() - 1
     if last == 0 { return [weighed(p.old_inserted(off, s))] }
-    let probe = lines[0].clone()
-    probe.push(if last > 1 { "\n-\n" } else { "\n" })
-    probe.push(lines[last])
-    let (head, rest) = p.old_inserted(off, probe).old_split(off + lines[0].len())
-    let tail = rest.old_removed(0, 1)
+    // The first and the last line go where they go without lines between them.
+    let (head, rest) = p.old_inserted(off, "${lines[0]}\n${lines[last]}").old_split(off + lines[0].len())
     let out: Vec<Block> = [weighed(move head)]
     if last > 1 {
-        let (middle, end) = tail.old_split(1)
-        tail = end.old_removed(0, 1)
+        let (_, right) = p.old_inserted(off, "${lines[0]}\n-\n${lines[last]}").old_split(off + lines[0].len())
+        let (middle, _) = right.old_removed(0, 1).old_split(1)
+        middle.inlines = only_text(middle.inlines)
         for i in 1..last { out.push(weighed(middle.with_line(lines[i]))) }
     }
-    out.push(weighed(move tail))
+    out.push(weighed(rest.old_removed(0, 1)))
     out
 }
+
+/// The text in `items` and the containers around it, without anything else.
+priv fn only_text(items: Vec<Inline>) -> Vec<Inline> {
+    let out: Vec<Inline> = []
+    for it in items {
+        match it {
+            .Text { text, .. } => if text.len() > 0 { out.push(it.clone()) },
+            .Open { splits, .. } => if splits { out.push(it.clone()) },
+            .Close { splits, .. } => if splits { if out[out.len() - 1] is .Open { .. } { let _ = out.try_pop() } else { out.push(it.clone()) } },
+            .Opaque { .. } => (),
+        }
+    }
+    out
+}
+
+/// Does every container that splits start and end in the paragraph? Its save depends on that.
+priv fn is_whole(p: Paragraph) -> bool {
+    let ends: Vec<str> = []
+    for it in p.inlines {
+        if it is .Open { close, splits, .. } && splits { ends.push(close.clone()) }
+        if it is .Close { raw, splits, .. } && splits { if ends.try_pop() != .Some(raw.clone()) { return false } }
+    }
+    ends.len() == 0
+}
+
+priv fn all_whole(d: Document) -> bool { !d.blocks.any({ b => b is .Para { p } && !is_whole(p.view()) }) }
 
 priv fn old_delete(paras: Vec<Paragraph>, off: u64, len: u64) -> Vec<Block> {
     let parts: Vec<Paragraph> = []
@@ -325,18 +352,24 @@ priv fn any_text(mut tape: std.Tape) -> Inline {
 
 priv fn any_paragraph(mut tape: std.Tape) -> Paragraph {
     let items: Vec<Inline> = []
-    let ends: Vec<str> = []
-    for _ in 0..tape.pick(9) {
-        let kind = tape.pick(8)
+    let ends: Vec<(str, bool)> = []
+    for _ in 0..tape.pick(12) {
+        let kind = tape.pick(10)
         if kind < 4 { items.push(any_text(mut tape)) } else if kind == 4 {
             items.push(.Opaque { raw: ["<m1>", "<m2>", "<m3>"][tape.pick(3)].clone(), look: .Hidden, scope: 0 })
         } else if kind == 5 || ends.len() == 0 {
             let name = ["L", "I"][tape.pick(2)]
-            items.push(.Open { raw: "<$name>", close: "</$name>", splits: tape.pick(4) != 0, scope: tape.pick(2).to_u32(), inner: 0 })
-            ends.push("</$name>")
-        } else if ends.try_pop() is .Some(e) { items.push(.Close { raw: move e, scope: 0 }) }
+            items.push(.Open { raw: "<$name>", close: "</$name>", splits: true, scope: tape.pick(2).to_u32(), inner: 0 })
+            ends.push(("</$name>", true))
+        } else if kind == 6 {
+            items.push(.Open { raw: "<F>", close: "", splits: false, scope: 0, inner: 0 })
+            // Or it ends in another paragraph.
+            if tape.pick(3) > 0 { ends.push(("<E>", false)) }
+        } else if kind == 7 && tape.pick(3) == 0 {
+            items.push(.Close { raw: "<E>", splits: false, scope: 0 })
+        } else if ends.try_pop() is .Some(e) { items.push(.Close { raw: e.0.clone(), splits: e.1, scope: 0 }) }
     }
-    while ends.try_pop() is .Some(e) { items.push(.Close { raw: move e, scope: 0 }) }
+    while ends.try_pop() is .Some(e) { items.push(.Close { raw: e.0.clone(), splits: e.1, scope: 0 }) }
     let p = Paragraph { inlines: move items, props: ["", "<P>"][tape.pick(2)].clone(), attrs: ["", " a"][tape.pick(2)].clone(), scope: tape.pick(2).to_u32(), section: ["", "", "<S>"][tape.pick(3)].clone() }
     p.weight = weigh(p, Costs {})
     p
@@ -355,8 +388,7 @@ test "SEC-21: edits that move items give exactly what copying them gave" (seed: 
         let good = try {
             d.begin()?
             if kind == 0 {
-                // Three lines at the start of a paragraph used to repeat the anchors that stand there.
-                let s = ["x", "\n", "x\ny", "\nxyz", "\n\n", "x\ny\nz"][tape.pick(if off == 0 { 4 } else { 6 })]
+                let s = ["x", "\n", "x\ny", "\nxyz", "\n\n", "x\ny\nz", "\n\nt", "\ny\n\n"][tape.pick(8)]
                 want = old_insert(paras[0], off, s)
                 for i in 1..paras.len() { want.push(Block.of(paras[i].clone())) }
                 d.insert_text(0, off, s)?
@@ -387,7 +419,7 @@ test "SEC-21: edits that move items give exactly what copying them gave" (seed: 
         for _ in 0..depth { same = same && (d.undo() ?? false) }
         same = same && d.blocks == original
         for _ in 0..depth { same = same && (d.redo() ?? false) }
-        same && d.blocks == want && d.total == weight_of(d.blocks)
+        same && d.blocks == want && all_whole(d) && d.total == weight_of(d.blocks)
     }
 }
 
@@ -433,7 +465,7 @@ test "SEC-21: what several edits took apart goes back together" (seed: u64) {
                 }
                 true
             } catch { _ => false }
-            good = good && ok && d.total == weight_of(d.blocks) && d.sections == sections_in(d.blocks)
+            good = good && ok && all_whole(d) && d.total == weight_of(d.blocks) && d.sections == sections_in(d.blocks)
         }
         for _ in 0..2 {
             let k = states.len() - 1

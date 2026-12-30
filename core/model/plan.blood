@@ -159,6 +159,8 @@ priv enum Slot {
 
 priv fn find_slot(p: Paragraph, off: u64) -> Slot {
     let pos: u64 = 0
+    // The `splits` of each open container, and their number.
+    let open: Vec<bool> = []
     let depth: u64 = 0
     let outer: u64 = 0
     let left: Option<(u64, u64)> = .None
@@ -190,12 +192,17 @@ priv fn find_slot(p: Paragraph, off: u64) -> Slot {
                     pos += n
                 }
             },
-            .Open { .. } => {
+            .Open { splits, .. } => {
                 if depth == 0 { outer = i }
-                depth += 1
+                open.push(splits)
+                depth = open.len()
             },
-            .Close { .. } => {
-                if depth > 0 { depth -= 1 }
+            .Close { splits, .. } => {
+                // It ends the innermost one of its kind; if there is none, that is in another paragraph.
+                let k = open.len()
+                while k > 0 && open[k - 1] != splits { k -= 1 }
+                if k > 0 { open.truncate(k - 1) }
+                depth = open.len()
                 if depth == 0 && left.is_some() && left_exit.is_none() { left_exit = .Some(i + 1) }
             },
             .Opaque { .. } => (),
@@ -315,12 +322,12 @@ pub fn Plan.split(mut x: Plan, list: Vec<Ref>, rest: Rest, off: u64) -> ((Vec<Re
                     right.push(r)
                 } else {
                     left.push(r)
-                    stack.push(r)
+                    if x.splits(r) { stack.push(r) }
                 }
             },
             .Close => {
                 left.push(r)
-                let _ = stack.try_pop()
+                if x.splits(r) { let _ = stack.try_pop() }
             },
             .Anchor => left.push(r),
         }
@@ -343,16 +350,20 @@ pub fn Plan.split(mut x: Plan, list: Vec<Ref>, rest: Rest, off: u64) -> ((Vec<Re
     ((x.tidy(left), a), (x.tidy(right), b))
 }
 
+/// `stack` has the containers open here, all of which split.
 priv fn Plan.reopen(mut x: Plan, mut left: Vec<Ref>, mut right: Vec<Ref>, stack: Vec<Ref>) {
     let i = stack.len()
     while i > 0 {
         i -= 1
-        if x.splits(stack[i]) { left.push(x.again(stack[i], .Close)) }
+        left.push(x.again(stack[i], .Close))
     }
-    for r in stack { if x.splits(r) { right.push(x.again(r, .Open)) } }
+    for r in stack { right.push(x.again(r, .Open)) }
 }
 
-priv fn Plan.splits(x: Plan, r: Ref) -> bool { if x.under(r) is .Open { splits, .. } { splits } else { false } }
+/// Is it the start or the end of a container that splitting the paragraph has to split?
+priv fn Plan.splits(x: Plan, r: Ref) -> bool {
+    match x.kind(r) { .Open | .Close => if x.under(r) is .Open { splits, .. } | .Close { splits, .. } { splits } else { false }, .Text | .Anchor => false }
+}
 
 priv fn Plan.again(mut x: Plan, r: Ref, kind: Kind) -> Ref {
     let scope = x.scope(r)
@@ -371,6 +382,7 @@ priv fn Plan.opening(x: Plan, items: Vec<Ref>, at: u64) -> Option<u64> {
     let i = at
     while i > 0 && at - i < MERGE_REACH {
         i -= 1
+        if !x.splits(items[i]) { continue }
         match x.kind(items[i]) {
             .Close => depth += 1,
             .Open => {
@@ -391,7 +403,7 @@ priv fn Plan.close_gap(x: Plan, mut items: Vec<Ref>, mut next: Vec<Ref>) {
         while j > 0 && x.is_empty_text(items[j - 1]) { j -= 1 }
         let k: u64 = 0
         while k < next.len() && x.is_empty_text(next[k]) { k += 1 }
-        if j == 0 || k == next.len() || x.kind(items[j - 1]) != .Close { return }
+        if j == 0 || k == next.len() || x.kind(items[j - 1]) != .Close || !x.splits(items[j - 1]) { return }
         let .Some(o) = x.opening(items, j - 1) else { return }
         if x.kind(next[k]) != .Open || !x.splits(next[k]) || x.under(items[o]) != x.under(next[k]) { return }
         let _ = items.try_remove(j - 1)
@@ -428,9 +440,22 @@ pub fn Plan.join(mut x: Plan, move lists: Vec<Vec<Ref>>, keep_last: bool) -> (Ve
     (x.tidy(items), rest)
 }
 
-/// Those of `list` that are not old items, and the old ones.
-pub fn Plan.apart(_x: Plan, list: Vec<Ref>) -> (Vec<Ref>, Vec<Ref>) {
-    ([r for r in list if r.src == FRESH], [r for r in list if r.src != FRESH])
+/// The first character of `list` alone, in the containers around it: all that a line between two others takes over.
+pub fn Plan.around_first(mut x: Plan, list: Vec<Ref>) -> Vec<Ref> {
+    let stack: Vec<Ref> = []
+    for r in list {
+        if x.kind(r) == .Text && x.len(r) > 0 {
+            let out: Vec<Ref> = []
+            for o in stack { out.push(x.again(o, .Open)) }
+            out.push(x.text_like(r, x.cuts(r, 0, 1), x.fmt(r)))
+            let i = stack.len()
+            while i > 0 { i -= 1; out.push(x.again(stack[i], .Close)) }
+            return out
+        }
+        if !x.splits(r) { continue }
+        if x.kind(r) == .Open { stack.push(r) } else { let _ = stack.try_pop() }
+    }
+    []
 }
 
 /// What an item costs a keystroke in its paragraph, in bytes of text.
@@ -475,7 +500,7 @@ priv fn Plan.build(x: Plan, i: u64) -> Inline {
         return .Text { text: move words, props: "", attrs: "", fmt: d.fmt, scope: d.scope }
     }
     if like[d.i.to_u64()] is .Open { raw, close, splits, scope, inner } {
-        if d.kind == .Close { return .Close { raw: close.clone(), scope } }
+        if d.kind == .Close { return .Close { raw: close.clone(), splits, scope } }
         return .Open { raw: raw.clone(), close: close.clone(), splits, scope, inner }
     }
     nothing()

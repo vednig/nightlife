@@ -145,13 +145,13 @@ pub fn weigh(p: Paragraph, c: Costs) -> Weight {
         }
         if !mixed { continue }
         // Anything may have to declare what holds where it came from and undo what holds here.
-        if it is .Close { .. } && around.len() > 1 { let _ = around.try_pop() }
+        if it is .Close { splits, .. } && splits && around.len() > 1 { let _ = around.try_pop() }
         let top = around[around.len() - 1]
         let others = if it.scope() == top.0 { top.1 } else { top.1.plus(c.of(top.0)) }
         let all = others.plus(c.of(it.scope()))
         w.held += all.text
         w.out += all.text
-        if it is .Open { inner, .. } {
+        if it is .Open { inner, splits, .. } && splits {
             let within = others.plus(c.of(inner))
             if within.names > c.crowd.names || within.text > c.crowd.text { w.out += NEVER }
             // It may make a scope of its own.
@@ -166,9 +166,9 @@ pub fn weigh(p: Paragraph, c: Costs) -> Weight {
 priv fn is_mixed(p: Paragraph) -> bool {
     let around: Vec<u32> = [p.scope]
     for it in p.inlines {
-        if it is .Close { .. } && around.len() > 1 { let _ = around.try_pop() }
+        if it is .Close { splits, .. } && splits && around.len() > 1 { let _ = around.try_pop() }
         if it.scope() != around[around.len() - 1] { return true }
-        if it is .Open { inner, .. } { around.push(inner) }
+        if it is .Open { inner, splits, .. } && splits { around.push(inner) }
     }
     false
 }

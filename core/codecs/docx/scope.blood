@@ -311,7 +311,7 @@ pub fn Scopes.names_of_paragraph(s: Scopes, n: Names, p: nightlife.model.Paragra
                 let tail = s.names_of_raw(n, raw, close, scope, mut out)?
                 if splits { ends.push(move tail) }
             },
-            .Close { raw, scope } => if raw.starts_with("</") {
+            .Close { raw, splits, scope } => if splits {
                 if ends.try_pop() is .Some(tail) { for x in tail { out.push(x) } }
             } else { let _ = s.names_of_raw(n, raw, "", scope, mut out)? },
             .Opaque { raw, scope, .. } => { let _ = s.names_of_raw(n, raw, "", scope, mut out)? },

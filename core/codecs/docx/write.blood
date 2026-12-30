@@ -48,7 +48,7 @@ priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, scopes: S
                 out.push_str(start)
                 if splits { places.push(scopes.enter(places[places.len() - 1], start, scope, inner)) }
             },
-            .Close { raw, scope } => if raw.starts_with("</") {
+            .Close { raw, splits, scope } => if splits {
                 out.push_str(raw)
                 if places.len() > 1 { let _ = places.try_pop() }
             } else { out.push_str(scopes.place(raw, "", scope, places[places.len() - 1])) },

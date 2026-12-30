@@ -41,7 +41,9 @@ pub enum Inline {
     /// second; otherwise the container just spans both paragraphs (complex fields). `inner` is the
     /// scope of its content.
     Open { raw: str, close: str, splits: bool, scope: u32, inner: u32 }
-    Close { raw: str, scope: u32 }
+    /// The end of what an `Open` with the same `splits` starts. That one may be in an earlier paragraph if `splits`
+    /// is false: such spans need not nest with the containers around them.
+    Close { raw: str, splits: bool, scope: u32 }
     Opaque { raw: str, look: Look, scope: u32 }
 }
 

@@ -404,8 +404,8 @@ priv fn insertion_texts(n: Names, blocks: [nightlife.model.Block]) -> Map<u64, u
         let open: Vec<(u64, u64, u64)> = []
         for it in p.inlines {
             match it {
-                .Open { raw, .. } => open.push((if n.is_insertion(raw) { std.hash.wyhash(raw, 0) | 1 } else { 0 }, sum, len)),
-                .Close { .. } => if open.try_pop() is .Some(o) && o.0 != 0 && len > o.2 {
+                .Open { raw, splits, .. } => if splits { open.push((if n.is_insertion(raw) { std.hash.wyhash(raw, 0) | 1 } else { 0 }, sum, len)) },
+                .Close { splits, .. } => if splits && open.try_pop() is .Some(o) && o.0 != 0 && len > o.2 {
                     let size = power(len - o.2)
                     out.insert(o.0, (out.lookup(o.0) ?? 0) * size + sum - o.1 * size)
                 },

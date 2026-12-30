@@ -404,13 +404,14 @@ pub fn Document.insert_text(mut d: Document, para: u64, off: u64, s: str) fails 
         let ((head, rest_a), (right, rest_b)) = x.split(list, x.rest(0), off + lines[0].len())
         let tail = x.remove(right, 0, 1)
         if last > 1 {
-            let ((one, rest_m), (end, rest_c)) = x.split(tail, rest_b, 1)
-            // What stood before the text at the start of the paragraph stays with the text.
-            let (new, old) = x.apart(one)
-            rest_b = rest_c
-            tail = move old
-            for r in x.remove(end, 0, 1) { tail.push(r) }
-            let line = x.paragraph(new, rest_m)
+            // Everything that was there stays together, behind the text.
+            let line = {
+                let new = x.around_first(tail)
+                let rest_m = rest_b
+                rest_m.section = .None
+                x.paragraph(new, rest_m)
+            }
+            tail = x.remove(tail, 0, 2)
             // Every line may repeat what stands around the text.
             let sum = d.total.total()
             let full = d.limits.document + d.paragraph(para)?.weight.total()

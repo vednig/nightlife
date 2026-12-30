@@ -3,7 +3,7 @@ namespace nightlife.model
 priv fn t(text: str, fmt: u32) -> Inline { .Text { text: text.clone(), props: "", attrs: "", fmt, scope: 0 } }
 priv fn mark(name: str) -> Inline { .Opaque { raw: name.clone(), look: .Hidden, scope: 0 } }
 priv fn link_open() -> Inline { .Open { raw: "<L>", close: "</L>", splits: true, scope: 0, inner: 0 } }
-priv fn link_close() -> Inline { .Close { raw: "</L>", scope: 0 } }
+priv fn link_close() -> Inline { .Close { raw: "</L>", splits: true, scope: 0 } }
 
 priv fn doc_of(move paras: Vec<Vec<Inline>>) -> Document {
     let blocks: Vec<Block> = []
@@ -321,24 +321,6 @@ priv fn anchors(d: Document) -> u64 {
     n
 }
 
-priv fn balanced(d: Document) -> bool {
-    for b in d.blocks() {
-        if b is .Para { p: boxed } {
-            let p = boxed.view()
-            let depth: u64 = 0
-            for it in p.inlines {
-                if it is .Open { .. } { depth += 1 }
-                if it is .Close { .. } {
-                    if depth == 0 { return false }
-                    depth -= 1
-                }
-            }
-            if depth != 0 { return false }
-        }
-    }
-    true
-}
-
 test "random edits match a string oracle, and undo-all restores the original exactly" (seed: u64) {
     verify.property(seed: seed + 1, trials: 60) { mut tape =>
         let d = Document.new([
@@ -384,7 +366,7 @@ test "random edits match a string oracle, and undo-all restores the original exa
                 }
                 true
             } catch { _ => false }
-            good = good && ok && flat(d) == want && balanced(d) && anchors(d) == 3 && d.sections == sections_in(d.blocks)
+            good = good && ok && flat(d) == want && all_whole(d) && anchors(d) == 3 && d.sections == sections_in(d.blocks)
             if tape.pick(3) == 0 {
                 good = good && (try d.abort()).is_ok() && d.blocks == before
                 want = move before_text

@@ -1,0 +1,130 @@
+/// Whatever is accepted as an edit can be saved: links, tracked changes, fields and pictures in each other.
+namespace nightlife.docx
+
+const R_NS: str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+priv fn doc_of(inner: str) -> Docx fails { DocxError, zip.Error } {
+    with_main(std.bytes.of_str("<w:document xmlns:w=\"$W_NS\" xmlns:r=\"$R_NS\"><w:body>$inner</w:body></w:document>"))?
+}
+
+/// Would a save of the document as it is now succeed?
+priv fn saves(d: Docx) -> bool { (try { d.read_back(d.main_xml()?)? }).is_ok() }
+
+const PICTURE: str = "<w:r><w:drawing/></w:r>"
+const BEGIN: str = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF _Toc1 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#
+const END: str = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#
+
+test "SEC-30: line breaks beside a link in a tracked insertion leave a document that saves" {
+    let link = "<w:hyperlink r:id=\"rId4\">$PICTURE</w:hyperlink>"
+    let abc = "<w:r><w:t>abc</w:t></w:r>"
+    for inner in [
+        "<w:ins w:id=\"6\" w:author=\"A\">$abc$link</w:ins>",
+        "<w:ins w:id=\"6\" w:author=\"A\">$abc<w:hyperlink r:id=\"rId4\"/></w:ins>",
+        "<w:ins w:id=\"6\" w:author=\"A\">$abc<w:hyperlink r:id=\"rId4\"></w:hyperlink></w:ins>",
+        "<w:hyperlink r:id=\"rId4\">$abc<w:ins w:id=\"6\" w:author=\"A\">$PICTURE</w:ins></w:hyperlink>",
+        "<w:ins w:id=\"6\" w:author=\"A\">$abc$BEGIN$END</w:ins>",
+    ] {
+        for s in ["\n\n", "\n\n\n", "\r\n\r\n", "\n\ntail", "\nmiddle\n", "x\ny\nz"] {
+            let d = doc_of("<w:p>$inner</w:p>")?
+            edit(mut d, { mut m => try m.insert_text(0, 3, s) })?
+            let again = Docx.open(d.save()?)?
+            assert texts(again)? == texts(d)?
+            // The picture is there once: behind the line breaks, or before text, which goes behind the link.
+            let last = again.doc.paragraph(if s.starts_with("x") { 0 } else { again.doc.paragraph_count() - 1 })?
+            assert xml_of(d)?.split("<w:drawing/>").len() == inner.split("<w:drawing/>").len()
+            assert inner.contains("drawing") == last.inlines.any({ it => if it is .Opaque { raw, .. } { raw.contains("drawing") } else { false } })
+        }
+    }
+}
+
+test "SEC-29: a link around a field splits again and again, each part with text in a link of its own" {
+    let toc = "<w:p><w:hyperlink w:anchor=\"_Toc1\"><w:r><w:t>Chapter one</w:t></w:r><w:r><w:tab/></w:r>$BEGIN<w:r><w:t>12</w:t></w:r>$END</w:hyperlink></w:p>"
+    let d = doc_of(toc)?
+    edit(mut d, { mut m => try m.insert_text(0, 13, "\n") })?
+    edit(mut d, { mut m => try m.insert_text(1, 1, "\n") })?
+    assert texts(Docx.open(d.save()?)?)? == ["Chapter one\t1", "2", ""]
+    // The last line started behind the link.
+    let xml = xml_of(d)?
+    assert xml.split("<w:hyperlink w:anchor=\"_Toc1\">").len() == 3 && xml.split("</w:hyperlink>").len() == 3
+    // Joining takes the additional links out again.
+    edit(mut d, { mut m => try m.delete_text(1, 1, 1) })?
+    edit(mut d, { mut m => try m.delete_text(0, 13, 1) })?
+    assert xml_of(d)?.split("</w:hyperlink>").len() == 2 && saves(d)
+    let once = doc_of(toc)?
+    edit(mut once, { mut m => try m.insert_text(0, 13, "\n\n") })?
+    assert texts(Docx.open(once.save()?)?)? == ["Chapter one\t1", "", "2"]
+}
+
+/// Content of a paragraph, containers in containers. Now and then a field starts or ends in another paragraph.
+priv fn any_content(mut tape: std.Tape, depth: u64) -> str {
+    let out = ""
+    for _ in 0..tape.pick(4) + (if depth == 0 { 1 } else { 0 }) {
+        let kind = tape.pick(if depth < 4 { 16 } else { 8 })
+        let id = tape.pick(4)
+        match kind {
+            0 | 1 | 2 => out.push("<w:r><w:t>${["a", "bc", "déf", "漢"][tape.pick(4)]}</w:t></w:r>"),
+            3 => out.push("<w:r><w:rPr><w:b/></w:rPr><w:t>bold</w:t><w:tab/><w:drawing/></w:r>"),
+            4 => out.push(PICTURE),
+            5 => out.push("<w:bookmarkStart w:id=\"$id\" w:name=\"m\"/>"),
+            6 => out.push("<w:r><w:tab/><w:t xml:space=\"preserve\"> &amp; </w:t></w:r><w:proofErr w:type=\"spellEnd\"/>"),
+            7 => out.push(if tape.pick(2) == 0 { BEGIN } else { END }),
+            8 | 9 => out.push("<w:hyperlink r:id=\"rId$id\">${any_content(mut tape, depth + 1)}</w:hyperlink>"),
+            10 | 11 => out.push("<w:ins w:id=\"$id\" w:author=\"A\">${any_content(mut tape, depth + 1)}</w:ins>"),
+            12 => out.push("<w:moveTo w:id=\"$id\" xmlns:z=\"urn:$id\" z:k=\"1\">${any_content(mut tape, depth + 1)}</w:moveTo>"),
+            13 => out.push("<w:sdt><w:sdtPr><w:id w:val=\"$id\"/></w:sdtPr><w:sdtContent>${any_content(mut tape, depth + 1)}</w:sdtContent></w:sdt>"),
+            _ => out.push("$BEGIN${any_content(mut tape, depth + 1)}$END"),
+        }
+    }
+    out
+}
+
+priv fn any_body(mut tape: std.Tape) -> str {
+    let out = ""
+    for _ in 0..1 + tape.pick(3) {
+        let props = ["", "", "<w:pPr><w:keepNext/></w:pPr>", "<w:pPr><w:sectPr/></w:pPr>"][tape.pick(4)]
+        out.push("<w:p>$props${any_content(mut tape, 0)}</w:p>")
+        if tape.pick(6) == 0 { out.push("<w:tbl/>") }
+    }
+    out
+}
+
+/// One edit somewhere, line breaks more often than others.
+priv fn any_change(mut m: nightlife.model.Document, mut tape: std.Tape) fails { nightlife.model.EditError } {
+    let p = tape.pick(m.paragraph_count())
+    let text = m.paragraph(p)?.text()
+    let a = text.floor_char_boundary(tape.pick(text.len() + 1))
+    let b = text.floor_char_boundary(a + tape.pick(text.len() - a + 1))
+    match tape.pick(8) {
+        0 | 1 => m.insert_text(p, a, "\n")?,
+        2 => m.insert_text(p, a, ["\n\n", "\n\n\n", "\nx\n", "x\ny\nz", "\r\n\r\nt"][tape.pick(5)])?,
+        3 => m.insert_text(p, a, PIECES[tape.pick(7)])?,
+        4 => m.delete_text(p, a, b - a)?,
+        5 => m.set_format(p, a, b - a, tape.pick(8).to_u32(), tape.pick(8).to_u32())?,
+        _ => if p + 1 < m.paragraph_count() {
+            let next = m.paragraph(p + 1)?.text()
+            m.delete_text(p, a, text.len() - a + 1 + next.floor_char_boundary(tape.pick(next.len() + 1)))?
+        },
+    }
+}
+
+priv fn edits_save(mut tape: std.Tape) -> bool fails { DocxError, zip.Error, nightlife.model.EditError } {
+    let inner = any_body(mut tape)
+    let d = doc_of(inner)?
+    let pictures = inner.split("<w:drawing/>").len()
+    let good = saves(d)
+    for _ in 0..1 + tape.pick(5) {
+        d.doc.begin()?
+        for _ in 0..1 + tape.pick(3) { any_change(mut d.doc, mut tape)? }
+        d.doc.commit()?
+        good = good && saves(d) && xml_of(d)?.split("<w:drawing/>").len() == pictures
+        if tape.pick(5) == 0 { let _ = d.doc.undo()?; good = good && saves(d) }
+    }
+    let again = Docx.open(d.save()?)?
+    good = good && texts(again)? == texts(d)?
+    while d.doc.undo()? {}
+    good && d.main_xml()? == d.src
+}
+
+test "SEC-29, SEC-30: after every commit the document can be saved" (seed: u64) {
+    verify.property(seed: seed + 1, trials: 200) { mut tape => edits_save(mut tape) ?? false }
+}

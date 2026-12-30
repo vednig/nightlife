@@ -367,7 +367,7 @@ priv fn read_inlines(t: Tree, mut r: Reader, from: u64, to: u64, depth: u64, sco
             if inner != c { below = r.below(below, t.attributes(inner), mut out) }
             out.add(.Open { raw: t.slice(s.start, start.end.to_u64()), close: close.clone(), splits: true, scope, inner: below }, .Plain)
             read_inlines(t, mut r, t.first(inner), t.end(inner), depth + 1, below, mut out)
-            out.add(.Close { raw: move close, scope }, .Plain)
+            out.add(.Close { raw: move close, splits: true, scope }, .Plain)
         } else if t.is_element(c) || !blank(t.content(c)) || t.nodes[c].kind is .Comment | .Pi {
             let look = look_of(r.n, t, c)
             r.note_seen(t, c, look)
@@ -546,7 +546,7 @@ priv fn pair_fields(move list: Vec<nightlife.model.Inline>, roles: Vec<Role>) ->
         let mate = pair[i]
         if mate == i { continue }
         let .Opaque { raw, scope, .. } = list[i] else { continue }
-        let it: nightlife.model.Inline = if mate > i { .Open { raw: raw.clone(), close: "", splits: false, scope, inner: scope } } else { .Close { raw: raw.clone(), scope } }
+        let it: nightlife.model.Inline = if mate > i { .Open { raw: raw.clone(), close: "", splits: false, scope, inner: scope } } else { .Close { raw: raw.clone(), splits: false, scope } }
         let _ = try list.replace(i, move it)
     }
     list
