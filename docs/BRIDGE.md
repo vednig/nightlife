@@ -291,3 +291,6 @@ What the core assumes about drawing, and what it does not do (LR-001, LR-008):
 - **Free a context on its own thread, before that thread ends.** Afterwards every thread gets `NL_E_THREAD` for it. Each context takes one
   thread-specific key of the system, of which Android has 128 per process.
 - **`nl_command_list`** is generated from `docs/registry/commands.tsv` by `core/tools/gen_commands.py`.
+- **Pending caret format (orchestrator decision):** zero-length `nl_txn_set_format` stays a no-op. Shells hold a
+  "pending format" at a collapsed caret (e.g. Ctrl+B on an empty line) and apply it to the next inserted text in the
+  same transaction. No contract change.
