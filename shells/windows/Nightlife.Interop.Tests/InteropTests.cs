@@ -402,7 +402,13 @@ public partial class InteropTests
         Assert.Contains("visible as a placeholder and preserved on save", FidelityText.Banner(report));
         Assert.DoesNotContain("lose", FidelityText.Banner(report));
         Assert.Contains("w:tbl × 2", FidelityText.Details(report));
-        Assert.Contains("lose content", FidelityText.Banner(report with { content_loss = true }));
+        Assert.DoesNotContain("saved file will not have it", FidelityText.Banner(report));
+        Assert.Contains("saved file will not have it", FidelityText.Banner(report with { content_loss = true }));
+
+        // Not a loss, but no banner may be empty.
+        var credited = report with { unsupported = [new("w:ins-attribution", 1, "dropped-on-edit", "word/document.xml")] };
+        Assert.StartsWith("You changed text in a tracked insertion.", FidelityText.Banner(credited));
+        Assert.Contains("w:ins-attribution × 1: changed by you", FidelityText.Details(credited));
 
         // Text in a read-only control is shown, so it must not be listed as hidden.
         report = report with { unsupported = [new("w:sdt-read-only", 3, "preserved-verbatim", "word/document.xml")] };

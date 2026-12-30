@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer _recoveryTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly ThemeSettings _theme;
     private DocumentHost? _host;
+    private FidelityReport? _shownFidelity;
     private bool _busy, _reporting, _closeConfirmed;
 
     public MainWindow()
@@ -123,12 +124,24 @@ public sealed partial class MainWindow : Window
     private void ShowDocument()
     {
         if (_host is null) return;
-        FidelityBanner.Message = FidelityText.Banner(_host.Fidelity);
-        FidelityBanner.IsOpen = FidelityText.NeedsBanner(_host.Fidelity);
+        FidelityBanner.IsOpen = false;
+        ShowFidelity(opened: true);
         CloseBackstage();
         Document.Attach(_host.Session);
         UpdateChrome();
         Document.FocusInput();
+    }
+
+    /// <summary>The banner as the report is now. One the user closed comes back only when an edit starts to lose content.</summary>
+    private void ShowFidelity(bool opened = false)
+    {
+        if (_host is null) return;
+        var before = _shownFidelity;
+        var report = _shownFidelity = _host.RefreshFidelity();
+        FidelityBanner.Message = FidelityText.Banner(report);
+        InfoFidelity.Text = FidelityText.Details(report);
+        if (!FidelityText.NeedsBanner(report)) FidelityBanner.IsOpen = false;
+        else if (opened || (report.content_loss && before is not { content_loss: true })) FidelityBanner.IsOpen = true;
     }
 
     private void OnDocumentChanged(EditorChange change)
@@ -151,7 +164,6 @@ public sealed partial class MainWindow : Window
             Document.DocumentName = _host.DisplayName;
             InfoName.Text = name;
             InfoPath.Text = _host.FilePath ?? "Not saved yet";
-            InfoFidelity.Text = FidelityText.Details(_host.Fidelity);
         }
         catch (Exception e) { Report(e); }
     }
@@ -159,7 +171,12 @@ public sealed partial class MainWindow : Window
     private void CaptureRecoveryPoint()
     {
         _recoveryTimer.Stop();
-        try { _host?.CaptureRecoveryPoint(); }
+        if (_host is null) return;
+        try
+        {
+            ShowFidelity(); // an edit can cost content; say so within seconds, not only when saving
+            _host.CaptureRecoveryPoint();
+        }
         catch (BridgeException e) when (!e.ContextLost) { } // no recovery point this time; saving will tell the user why
         catch (Exception e) { Report(e); }
     }
@@ -269,17 +286,28 @@ public sealed partial class MainWindow : Window
     private async Task<bool> SaveAsync(bool chooseFile)
     {
         var host = _host!;
-        if (host.Fidelity.content_loss && await AskAsync("Some content will be lost",
-                $"{FidelityText.Details(host.Fidelity)}\n\nSave anyway?", "Save", "Cancel") != ContentDialogResult.Primary) return false;
+        // Before the file picker, which makes an empty file at a new name even if nothing is saved in the end.
+        if (!await host.ConfirmLossAsync(AskAboutLossAsync)) return false;
         var path = chooseFile || host.FilePath is null || !host.CanSaveAs(host.FilePath) ? await ChooseFileAsync() : host.FilePath;
-        if (path is null) return false;
+        // Asks again only if there is another loss since.
+        if (path is null || !await host.ConfirmLossAsync(AskAboutLossAsync)) return false;
         try { await host.SaveAsync(path); }
         catch (Exception e) when (IsExpected(e))
         {
             await MessageAsync($"Can't save {Path.GetFileName(path)}", $"{e.Message}\n\nYour changes are still open here, and a file that was there before has not been changed.");
             return false;
         }
+        ShowFidelity();
         return true;
+
+        async Task<bool> AskAboutLossAsync(string text)
+        {
+            ShowFidelity();
+            var copy = !chooseFile && host.FilePath is not null;
+            var answer = await AskAsync("Saving will lose content", text, "Save anyway", "Cancel", copy ? "Save a copy" : null, ContentDialogButton.Close);
+            chooseFile |= answer == ContentDialogResult.Secondary;
+            return answer != ContentDialogResult.None;
+        }
     }
 
     private async Task<string?> ChooseFileAsync()
@@ -382,7 +410,7 @@ public sealed partial class MainWindow : Window
     private Task MessageAsync(string title, string text) => AskAsync(title, text, primary: null, close: "OK");
 
     /// <summary>The only place that opens a dialog. WinUI allows one per window at a time, so they queue.</summary>
-    private async Task<ContentDialogResult> AskAsync(string title, string text, string? primary, string close, string? secondary = null)
+    private async Task<ContentDialogResult> AskAsync(string title, string text, string? primary, string close, string? secondary = null, ContentDialogButton? standard = null)
     {
         await _dialogs.WaitAsync();
         try
@@ -394,7 +422,7 @@ public sealed partial class MainWindow : Window
                 PrimaryButtonText = primary ?? "",
                 SecondaryButtonText = secondary ?? "",
                 CloseButtonText = close,
-                DefaultButton = primary is null ? ContentDialogButton.Close : ContentDialogButton.Primary,
+                DefaultButton = standard is { } button ? button : primary is null ? ContentDialogButton.Close : ContentDialogButton.Primary,
                 XamlRoot = Root.XamlRoot,
             }.ShowAsync();
         }
@@ -413,6 +441,12 @@ public sealed partial class MainWindow : Window
     {
         Document.CommitTyping();
         UpdateChrome();
+        try { ShowFidelity(); }
+        catch (Exception error)
+        {
+            Report(error);
+            return;
+        }
         Workspace.Visibility = Visibility.Collapsed;
         Backstage.Visibility = Visibility.Visible;
         BackButton.Focus(FocusState.Programmatic);
@@ -425,7 +459,7 @@ public sealed partial class MainWindow : Window
     }
 
     private void FidelityDetails_Click(object sender, RoutedEventArgs e) =>
-        Run(() => MessageAsync("Document fidelity", FidelityText.Details(_host!.Fidelity)));
+        Run(() => MessageAsync("Document fidelity", FidelityText.Details(_host!.RefreshFidelity())));
 
     private void New_Click(object sender, RoutedEventArgs e) => Execute(CommandIds.New);
     private void Open_Click(object sender, RoutedEventArgs e) => Execute(CommandIds.Open);

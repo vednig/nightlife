@@ -483,6 +483,111 @@ public class RealCoreTests
         Assert.Equal(3, again.Fidelity().unsupported!.Single(u => u.construct == "w:sdt-read-only").count);
     }
 
+    /// <summary>FF-018. Joining paragraph 1 or 2 with the next one gives up a record of a tracked format.</summary>
+    [Theory]
+    [InlineData(2, "w:pPrChange", "Tracked change of a paragraph's format")]
+    [InlineData(3, "w:rPrChange", "Tracked change of a text's format")]
+    public void EditThatCostsContentWarnsBeforeSaving(ulong joined, string construct, string named) => UiThread.Run(async () =>
+    {
+        using var folder = new TempFolder();
+        using var host = new DocumentHost();
+        var path = folder.File("tracked.docx");
+        var original = Bytes("25-tracked-ends.docx");
+        File.WriteAllBytes(path, original);
+        host.Open(original, path);
+        var asked = new List<string>();
+        Func<string, Task<bool>> Answer(bool yes) => async text =>
+        {
+            Assert.Equal(original, File.ReadAllBytes(path)); // the question comes first
+            asked.Add(text);
+            await Task.Yield();
+            return yes;
+        };
+
+        // Without an edit, or after one that costs nothing, there is no question.
+        Assert.True(await host.ConfirmLossAsync(Answer(false)));
+        host.Session.MoveTo(new(0, 0));
+        host.Session.Insert("x");
+        Assert.True(await host.ConfirmLossAsync(Answer(false)));
+        Assert.True(host.Session.Undo());
+        Assert.Empty(asked);
+        Assert.DoesNotContain("saved file will not have it", FidelityText.Banner(host.RefreshFidelity()));
+
+        host.Session.MoveTo(new(joined, 0));
+        host.Session.Erase(BoundaryDirection.Previous);
+        Assert.False(await host.ConfirmLossAsync(Answer(false)));
+        Assert.Contains($"{named} ({construct}) × 1", Assert.Single(asked));
+        Assert.Contains("saved file will not have it", FidelityText.Banner(host.Fidelity));
+        Assert.Contains($"{construct} × 1: removed by your changes", FidelityText.Details(host.Fidelity));
+
+        // A caller that does not ask, or goes on after a no, cannot write the file.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.SaveAsync(path));
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.True(host.HasUnsavedChanges);
+
+        // Undo brings the record back, and with it the question goes away. Redo is a loss again.
+        Assert.True(host.Session.Undo());
+        Assert.True(await host.ConfirmLossAsync(Answer(false)));
+        Assert.True(host.Session.Redo());
+        Assert.True(await host.ConfirmLossAsync(Answer(true)));
+        Assert.Equal(2, asked.Count);
+        await host.SaveAsync(path);
+        Assert.False(host.HasUnsavedChanges);
+        Assert.Contains($"<{construct} ", DocumentXml(original));
+        Assert.Equal(Regex.Count(DocumentXml(original), $"<{construct} ") - 1, Regex.Count(DocumentXml(File.ReadAllBytes(path)), $"<{construct} "));
+    });
+
+    [Fact]
+    public void ALossIsAskedAboutOnceAndNotForgottenByARecovery() => UiThread.Run(async () =>
+    {
+        using var folder = new TempFolder();
+        using var host = new DocumentHost();
+        var path = folder.File("tracked.docx");
+        host.Open(Bytes("25-tracked-ends.docx"), path);
+        var asked = new List<string>();
+        Task<bool> Yes(string text) { asked.Add(text); return Task.FromResult(true); }
+        void Join(ulong paragraph)
+        {
+            host.Session.MoveTo(new(paragraph, 0));
+            host.Session.Erase(BoundaryDirection.Previous);
+        }
+
+        Join(3);
+        Assert.True(await host.ConfirmLossAsync(Yes));
+        await host.SaveAsync(path);
+        host.Session.Insert("x");
+        Assert.True(await host.ConfirmLossAsync(Yes));
+        await host.SaveAsync(path);
+        Assert.Single(asked);
+
+        // Another loss is another question, which names both.
+        Join(2);
+        Assert.True(await host.ConfirmLossAsync(Yes));
+        Assert.Equal(2, asked.Count);
+        Assert.Contains("w:pPrChange", asked[1]);
+        Assert.Contains("w:rPrChange", asked[1]);
+
+        // The core sees a recovered document as opened that way. The file still has what is lost.
+        host.Open(Bytes("25-tracked-ends.docx"), path);
+        Assert.False(host.Fidelity.content_loss);
+        Join(2);
+        host.CaptureRecoveryPoint();
+        Assert.Equal(Recovery.Restored, host.Recover());
+        Assert.False(host.Session.Document.Fidelity().content_loss);
+        Assert.True(host.Fidelity.content_loss);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.SaveAsync(path));
+        Assert.True(await host.ConfirmLossAsync(Yes));
+        Assert.Equal(3, asked.Count);
+        Assert.Contains("w:pPrChange", asked[2]);
+        await host.SaveAsync(path);
+
+        // The next document starts clean.
+        host.Open(Bytes("25-tracked-ends.docx"), path);
+        Assert.False(host.RefreshFidelity().content_loss);
+        host.New();
+        Assert.False(host.RefreshFidelity().content_loss);
+    });
+
     [Fact]
     public void AParagraphTheCoreCannotEditIsABox()
     {
