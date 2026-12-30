@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 . bridge/env.sh
 out=bridge/out/header
 mkdir -p "$out"
-(cd core && blood build . --emit staticlib --emit-header "../$out/generated.h" -o "../$out/libheader.a") >/dev/null
+(cd core && blood_alone build . --emit staticlib --emit-header "../$out/generated.h" -o "../$out/libheader.a") >/dev/null
 
 # Print each nl_* prototype on one line, without comments, `extern` or varying white space, sorted.
 prototypes() {

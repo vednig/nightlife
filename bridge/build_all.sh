@@ -30,7 +30,7 @@ exports() {
 # build TARGET KIND FILE NMFLAG
 build() {
     mkdir -p "$out/$1"
-    (cd core && blood build . --release --target "$1" --emit "$2" -o "$out/$1/$3") || return 1
+    (cd core && blood_alone build . --release --target "$1" --emit "$2" -o "$out/$1/$3") || return 1
     file "$out/$1/$3" | sed "s|$root/||"
     exports "$out/$1/$3" "$4" && sh "$root/bridge/tests/names_check.sh" "$out/$1/$3"
 }
@@ -69,8 +69,7 @@ run() {
 
 [ $# -gt 0 ] || set -- macos-arm64 macos-x64 ios-arm64 ios-sim-arm64 android-arm64 linux-x64 xcframework
 rm -f "$logs"/*.verdict
-# The targets are independent, except that the XCFramework packs three of them.
-export BLOOD_JOBS="${BLOOD_JOBS:-2}"
+# The targets are independent, except that the XCFramework packs three of them. Their builds take turns.
 for t in "$@"; do [ "$t" = xcframework ] || run "$t" & done
 wait
 for t in "$@"; do [ "$t" != xcframework ] || run "$t"; done

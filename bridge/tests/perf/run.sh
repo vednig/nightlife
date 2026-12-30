@@ -10,7 +10,7 @@ out=$root/bridge/out/perf
 mkdir -p "$out"
 BLOOD_CPU=generic
 export BLOOD_CPU
-(cd core && blood build . --release --target macos-arm64 --emit staticlib -o "$out/libcore.a") >/dev/null
+(cd core && blood_alone build . --release --target macos-arm64 --emit staticlib -o "$out/libcore.a") >/dev/null
 xcrun clang -std=c11 -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Werror -Ibridge/include bridge/tests/perf/perf.c "$out/libcore.a" -o "$out/perf"
 python3 -I bridge/tests/perf/fixtures.py "$out/fixtures"
 echo "$(sysctl -n machdep.cpu.brand_string), macOS $(sw_vers -productVersion), $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- core || echo ' + local changes'), $(pmset -g ps | sed -n "s/.*from '\(.*\)'.*/\1/p"), load$(uptime | sed 's/.*averages*://')"
