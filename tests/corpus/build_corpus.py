@@ -348,6 +348,19 @@ def build():
         para(run("before")) + para(run("kept"), ppr=f"<w:pPr><w:rPr>{five}</w:rPr></w:pPr>") + para(run("after")) + SECT)),
         "A paragraph end with five tracked changes: kept as it is, and not editable", ["before", "after"], constructs=["w:p"])
 
+    # FF-019: prefixes that mean WordprocessingML in one place and something else on a run.
+    add("27-two-meanings.docx", package(document(
+        para('<w:r xmlns:a="urn:1"><w:t>cd</w:t></w:r>') + f'<w:p><w:r xmlns:a="{W}"></w:r></w:p>'
+        + para('<w:r xmlns:ns0="urn:1"><w:t>ef</w:t></w:r>') + f'<w:p xmlns:ns0="{W}"><ns0:r><ns0:t>kept</ns0:t></ns0:r></w:p>' + para(run("end")) + SECT)),
+        "Prefixes that are bound to WordprocessingML in one paragraph and to another namespace in others", ["cd", "ef", "end"], constructs=["w:p"])
+    # FF-020: the locked control ends with something without text, in a container of its own.
+    picture = "<w:r><w:drawing/></w:r>"
+    inner = f'<w:sdt><w:sdtPr><w:id w:val="72"/></w:sdtPr><w:sdtContent>{picture}</w:sdtContent></w:sdt>'
+    add("28-locked-nested.docx", package(document(
+        f'<w:p><w:sdt><w:sdtPr><w:id w:val="71"/><w:lock w:val="contentLocked"/></w:sdtPr><w:sdtContent>{run("Old")}{inner}</w:sdtContent></w:sdt></w:p>'
+        + para(run("end")) + SECT)),
+        "A locked content control whose content ends with a picture in another control", ["Old", "end"], constructs=["w:sdt-read-only", "w:drawing"])
+
     good = files["01-plain-text.docx"][0]
     at = good.index(b"word/document.xml") + len("word/document.xml") + 12
     broken = bytearray(good)

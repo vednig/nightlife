@@ -52,6 +52,9 @@ MORE = {
     "ff14-prompts": [KEYS],
     "ff14-prompts-deep": [KEYS],
     "ff15-ascii": [KEYS],
+    "ff19-large": [KEYS, "enter:1 bold delete:0:1 save reopen"],
+    "ff19-many": [KEYS],
+    "ff19-fits": [KEYS, "enter:1 save reopen"],
 }
 # Tighter than the bounds above: {step: ms}, "peak": MB, "open": ms, "status": what open must return.
 TIGHT = {
@@ -93,7 +96,7 @@ TIGHT = {
     "ff13-spaces": {"status": OK, "edits": True},
     "ff15-ascii": {"status": OK, "edits": True},
 }
-FILES = 86
+FILES = 89
 
 
 def run(binary, path, steps):

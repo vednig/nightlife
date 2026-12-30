@@ -162,6 +162,11 @@ def files():
                                  + '<w:r xml:space="default"><w:t> a </w:t></w:r><w:r><w:t> b </w:t></w:r>' * 40_000 + "</w:p></w:body></w:document>")
     yield "ff15-ascii", package("", main=f'<?xml version="1.0" encoding="us-ascii"?><w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>'
                                 + "&#233;" * 1_500_000 + "</w:t></w:r></w:p></w:body></w:document>")
+    # reports/round-3/format-fidelity-targeted.json: prefixes with two meanings. Their edits are checked with the whole document.
+    torn = f'<w:p><w:r xmlns:a="urn:1"><w:t>a</w:t></w:r></w:p><w:p xmlns:a="{W}"/>'
+    yield "ff19-large", package(torn + text * 100_000)
+    yield "ff19-many", package(text + "".join(f'<w:p><w:r xmlns:a{i}="urn:1"/><w:r xmlns:a{i}="{W}"/></w:p>' for i in range(100_000)))
+    yield "ff19-fits", package(text + "".join(f'<w:p><w:r xmlns:a{i}="urn:1"/><w:r xmlns:a{i}="{W}"/></w:p>' for i in range(5_000)))
     # Scanning costs that grow with the square of something.
     yield "nested-names", package("<w:p>" + "".join(f'<a xmlns:p{i}="u">' for i in range(20_000)) + "<w:x/>" + "</a>" * 20_000 + "<w:r><w:t>a</w:t></w:r></w:p>")
     # Joined with the paragraph before, every run may have to declare what the containers declared.

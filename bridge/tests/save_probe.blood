@@ -13,3 +13,10 @@ pub fn Docx.swap_frame(mut d: Docx, end: str) -> str {
     d.frame.1 = end.clone()
     old
 }
+
+/// The mistake of FF-019: a save no longer says that a prefix has two meanings when an edit takes one of them away.
+pub fn Docx.unpin(mut d: Docx) {
+    d.frame.0 = d.frame.0.replace(d.names.pins, "")
+    d.names.pins = ""
+    d.pinned = ""
+}

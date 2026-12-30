@@ -25,6 +25,18 @@ pub fn nl_test_failing_commit(ctx: u64, doc: u64, txn: u64) -> i32 {
     provide { PosixThreads, WindowsThreads } { run(ctx, { mut s => try spoiled_commit(mut s, doc, txn) }).code }
 }
 
+/// From now on saves of the document have the mistake of FF-019. The check at commit has to find it.
+@export("nl_test_plant")
+pub fn nl_test_plant(ctx: u64, doc: u64) -> i32 { provide { PosixThreads, WindowsThreads } { run(ctx, { mut s => Result<u64, Fault>.Ok(planted(mut s, doc)) }).code } }
+
+priv fn planted(mut s: State, doc: u64) -> u64 {
+    let taken = s.docs.remove(doc)
+    let .Some(d) = move taken else { return 0 }
+    d.unpin()
+    s.docs.insert(doc, move d)
+    0
+}
+
 priv fn spoiled_commit(mut s: State, doc: u64, txn: u64) -> u64 fails { Fault } {
     let old = spoil_frame(mut s, doc, "</w:nothing>")
     let made = try s.end_txn(txn, true)

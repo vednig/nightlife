@@ -1006,6 +1006,43 @@ static void test_odd_markup(uint64_t ctx, const char *corpus) {
     EXPECT(nl_doc_close(ctx, again), NL_OK);
 }
 
+/* FF-019: every edit beside a prefix with two meanings can be saved. FF-020: Enter behind a locked control. */
+static void test_two_meanings(uint64_t ctx, const char *corpus) {
+    for (uint64_t p = 0; p < 2; p++) {
+        for (int kind = 0; kind < 5; kind++) {
+            uint64_t txn = 0, doc = open_file(ctx, corpus, "27-two-meanings.docx");
+            EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+            if (kind == 0) EXPECT(nl_txn_insert_text(ctx, txn, p, 1, B("x"), 1), NL_OK);
+            if (kind == 1) EXPECT(nl_txn_delete_text(ctx, txn, p, 1, 1), NL_OK);
+            if (kind == 2) EXPECT(nl_txn_insert_text(ctx, txn, p, 1, B("\n"), 1), NL_OK);
+            if (kind == 3) EXPECT(nl_txn_set_format(ctx, txn, p, 0, 2, 1, 1), NL_OK);
+            if (kind == 4) EXPECT(nl_txn_delete_text(ctx, txn, p, 0, 2), NL_OK);
+            EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+            uint64_t again = saved_again(ctx, doc);
+            const char *const first[] = {p ? "exf" : "cxd", p ? "e" : "c", p ? "e" : "c", p ? "ef" : "cd", ""};
+            TRUE(para_is(ctx, again, p, first[kind]) && para_is(ctx, again, kind == 2 ? 3 : 2, "end"));
+            EXPECT(nl_doc_close(ctx, again), NL_OK);
+            EXPECT(nl_doc_close(ctx, doc), NL_OK);
+        }
+    }
+    uint64_t txn = 0, doc = open_file(ctx, corpus, "28-locked-nested.docx");
+    for (uint64_t at = 0; at <= 3; at++) {
+        int edge = at == 0 || at == 3;
+        uint32_t did = 0;
+        EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+        EXPECT(nl_txn_insert_text(ctx, txn, 0, at, B("\n"), 1), edge ? NL_OK : NL_E_UNSUPPORTED);
+        EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+        if (!edge) continue;
+        uint64_t again = saved_again(ctx, doc);
+        TRUE(para_is(ctx, again, 0, at ? "Old" : "") && para_is(ctx, again, 1, at ? "" : "Old") && para_is(ctx, again, 2, "end"));
+        TRUE(report_has(ctx, again, "\"construct\":\"w:sdt-read-only\",\"count\":1,"));
+        EXPECT(nl_doc_close(ctx, again), NL_OK);
+        EXPECT(nl_doc_undo(ctx, doc, &did), NL_OK);
+        TRUE(did == 1 && para_is(ctx, doc, 0, "Old") && para_is(ctx, doc, 1, "end"));
+    }
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+}
+
 /* LR-010, CM-07: layout, report and saved bytes of every corpus file after an edit, as one number that must
  * be the same on every platform; run_tests.sh and android.sh compare it. */
 static void print_digest(uint64_t ctx, const char *corpus) {
@@ -1110,6 +1147,32 @@ static void test_threads(uint64_t ctx) {
 int32_t nl_test_trap(uint64_t ctx, uint64_t index);
 int32_t nl_test_failing_save(uint64_t ctx, uint64_t doc);
 int32_t nl_test_failing_commit(uint64_t ctx, uint64_t doc, uint64_t txn);
+int32_t nl_test_plant(uint64_t ctx, uint64_t doc);
+
+/* FF-019 with the mistake planted again: no paragraph alone shows it, and still the commit is refused, with nothing changed. */
+static void test_planted_mistake(const char *corpus) {
+    uint64_t ctx = 0, txn = 0, buf = 0;
+    uint32_t flag = 1;
+    EXPECT(nl_ctx_new(1, NL_ABI_MINOR, &ctx), NL_OK);
+    uint64_t doc = open_file(ctx, corpus, "27-two-meanings.docx");
+    TRUE(nl_test_plant(ctx, doc) == NL_OK && blood_last_trap_code() == 0);
+    for (int kind = 0; kind < 4; kind++) {
+        EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+        if (kind == 0) EXPECT(nl_txn_insert_text(ctx, txn, 0, 1, B("x"), 1), NL_OK);
+        if (kind == 1) EXPECT(nl_txn_insert_text(ctx, txn, 0, 1, B("\n"), 1), NL_OK);
+        if (kind == 2) EXPECT(nl_txn_delete_text(ctx, txn, 0, 0, 2), NL_OK);
+        if (kind == 3) EXPECT(nl_txn_set_format(ctx, txn, 0, 0, 2, 1, 1), NL_OK);
+        EXPECT(nl_txn_commit(ctx, txn), NL_E_UNSUPPORTED);
+        TRUE(last_error_has(ctx, "This change can't be saved correctly, so it was not made. Nothing was changed."));
+        TRUE(para_is(ctx, doc, 0, "cd") && para_is(ctx, doc, 1, "ef"));
+        EXPECT(nl_doc_is_dirty(ctx, doc, &flag), NL_OK);
+        TRUE(flag == 0);
+        EXPECT(nl_txn_abort(ctx, txn), NL_E_TXN_STATE);
+        EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+        EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    }
+    EXPECT(nl_ctx_free(ctx), NL_OK);
+}
 
 /* A commit whose result could not be saved undoes the transaction and closes it. */
 static void test_failed_commit(void) {
@@ -1214,6 +1277,7 @@ int main(int argc, char **argv) {
     test_inherited_space(ctx, corpus);
     test_content_controls(ctx, corpus);
     test_odd_markup(ctx, corpus);
+    test_two_meanings(ctx, corpus);
     print_digest(ctx, corpus);
     test_threads(ctx);
     test_contention(ctx);
@@ -1221,6 +1285,7 @@ int main(int argc, char **argv) {
 #ifdef NL_TRAP_PROBE
     test_failed_save();
     test_failed_commit();
+    test_planted_mistake(corpus);
     test_trap();
 #endif
     test_ended_owner();
