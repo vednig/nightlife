@@ -13,11 +13,10 @@ public sealed class HeaderFactAttribute : FactAttribute
 }
 
 /// <summary>
-/// Every public method of Bridge.cs against the real core. Everything but the [CoreV11Fact] tests also runs on a 1.0 core.
+/// Every public method of Bridge.cs against the real core. Everything but the [Fact] tests also runs on a 1.0 core.
 /// </summary>
 public class RealCoreTests
 {
-    private static NightlifeContext Context() => new(Math.Min(NightlifeContext.AbiMinor, NightlifeContext.CoreVersion.Minor));
     private const uint Letter = 612_000;
     private static byte[] Bytes(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "corpus", name));
 
@@ -38,7 +37,7 @@ public class RealCoreTests
     [Fact] // WIN-02
     public void CommandsParseWithTheirShortcuts()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         var commands = ctx.Commands();
         Assert.Equal(14, commands.Count);
         Assert.All(commands, c => Assert.NotNull(Shortcut.Parse(c.shortcut?.@default)));
@@ -83,10 +82,12 @@ public class RealCoreTests
             .ToDictionary(m => m.Name!, m => $"{m.Method.ReturnType.Name}({string.Join(", ", m.Method.GetParameters().Select(p => p.ParameterType.Name))})");
         Assert.Equal(expected.OrderBy(e => e.Key), actual.OrderBy(e => e.Key));
 
+        // The app, the header and the library under test are of one version.
+        Assert.Equal((NightlifeContext.AbiMajor, NightlifeContext.AbiMinor), NightlifeContext.CoreVersion);
         var constants = Regex.Matches(header, @"#define (NL_(?:ABI|FORMAT|BOUNDARY|DIR)_\w+) (\d+)u?\b").ToDictionary(m => m.Groups[1].Value, m => uint.Parse(m.Groups[2].Value));
         Assert.Equal(new Dictionary<string, uint>
         {
-            ["NL_ABI_MAJOR"] = NightlifeContext.AbiMajor, ["NL_ABI_MINOR"] = NightlifeContext.CoreVersion.Minor,
+            ["NL_ABI_MAJOR"] = NightlifeContext.AbiMajor, ["NL_ABI_MINOR"] = NightlifeContext.AbiMinor,
             ["NL_FORMAT_BOLD"] = (uint)TextFormat.Bold, ["NL_FORMAT_ITALIC"] = (uint)TextFormat.Italic, ["NL_FORMAT_UNDERLINE"] = (uint)TextFormat.Underline,
             ["NL_BOUNDARY_GRAPHEME"] = (uint)BoundaryKind.Grapheme, ["NL_BOUNDARY_WORD"] = (uint)BoundaryKind.Word,
             ["NL_BOUNDARY_WORD_START"] = (uint)BoundaryKind.WordStart, ["NL_BOUNDARY_WORD_END"] = (uint)BoundaryKind.WordEnd,
@@ -97,7 +98,7 @@ public class RealCoreTests
     [Fact]
     public void LayoutParsesAndItsAdvancesAddUp()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         using var doc = ctx.OpenDocx(Bytes("02-formatted-runs.docx"));
         var display = doc.Layout(Letter);
         Assert.Equal((612_000, 792_000, 72_000), (display.page.w, display.page.h, display.page.margin));
@@ -120,7 +121,7 @@ public class RealCoreTests
     [Fact] // WIN-14
     public void ThePageWidthDecidesTheLineBreaks()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         using var doc = ctx.NewDocument();
         Edit(doc, t => t.InsertText(0, 0, Encoding.UTF8.GetBytes(string.Join(' ', Enumerable.Repeat("repeated", 60)))));
         var letter = doc.Layout(Letter);
@@ -129,7 +130,7 @@ public class RealCoreTests
         Assert.Equal(NlStatus.Range, Assert.Throws<BridgeException>(() => doc.Layout(1)).Status);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void ThePageComesFromTheDocument()
     {
         using var host = new DocumentHost();
@@ -156,7 +157,7 @@ public class RealCoreTests
     [Fact]
     public void EveryCorpusDocumentThatOpensCanBeLaidOutReadAndSaved()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         var opened = 0;
         foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "corpus"), "*.doc*"))
         {
@@ -180,7 +181,7 @@ public class RealCoreTests
     [Fact]
     public void InsertDeleteUndoRedo()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         using var doc = ctx.NewDocument();
         Assert.Equal(1ul, doc.ParagraphCount);
         Assert.Equal("", doc.ParagraphText(0));
@@ -206,7 +207,7 @@ public class RealCoreTests
     [Fact]
     public void FormattingReachesTheLayoutAndTheFile()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         using var doc = ctx.NewDocument();
         Edit(doc, t =>
         {
@@ -225,7 +226,7 @@ public class RealCoreTests
     [Fact]
     public void TransactionsAbortAndRejectBadInput()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         using var doc = ctx.NewDocument();
         using (var txn = doc.BeginTransaction())
         {
@@ -242,7 +243,7 @@ public class RealCoreTests
     [Fact]
     public void TableSurvivesAnEditAndSave()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         using var doc = ctx.OpenDocx(Bytes("03-table.docx"));
         Edit(doc, t => t.InsertText(0, 0, "Edited "u8));
         Assert.Contains("<w:tbl", DocumentXml(doc.SaveDocx()));
@@ -252,7 +253,7 @@ public class RealCoreTests
     [Fact] // SEC-10
     public void MacroDocumentReportsMacros()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         using var macros = ctx.OpenDocx(Bytes("10-macros.docm"));
         Assert.True(macros.Fidelity().HasMacros);
         using var plain = ctx.OpenDocx(Bytes("01-plain-text.docx"));
@@ -265,19 +266,19 @@ public class RealCoreTests
     [InlineData("93-legacy.doc", NlStatus.Unsupported)]
     public void UnreadableFilesGiveAStatusAndAMessage(string name, int status)
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         var e = Assert.Throws<BridgeException>(() => ctx.OpenDocx(Bytes(name)));
         Assert.Equal(status, e.Status);
         Assert.False(e.ContextLost);
         Assert.DoesNotContain("reported error", e.Message); // the core's own message, not the fallback
     }
 
-    // ---- Contract 1.1 ----
+    // ---- Saving, boundaries ----
 
-    [CoreV11Fact]
+    [Fact]
     public void SavingLeavesTheDocumentDirtyUntilMarkSaved()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         using var doc = ctx.NewDocument();
         Edit(doc, t => t.InsertText(0, 0, "x"u8));
         doc.SaveDocx();
@@ -286,10 +287,10 @@ public class RealCoreTests
         Assert.False(doc.IsDirty);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void BoundariesFollowUserCharactersAndWords()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         using var doc = ctx.NewDocument();
         const string family = "👩‍👩‍👧";
         Edit(doc, t => t.InsertText(0, 0, Encoding.UTF8.GetBytes(family + " two")));
@@ -300,7 +301,7 @@ public class RealCoreTests
         Assert.Equal(length + 4, doc.Boundary(0, length + 4, BoundaryKind.Word, BoundaryDirection.Next));
     }
 
-    // ---- Contract 1.3 ----
+    // ---- Limits and refusals ----
 
     /// <summary>01-plain-text.docx with other paragraphs.</summary>
     private static byte[] Docx(IEnumerable<string> paragraphs)
@@ -319,7 +320,7 @@ public class RealCoreTests
         return docx.ToArray();
     }
 
-    [CoreV13Fact]
+    [Fact]
     public void AParagraphOverTheLimitCanBeSplitAndDeletedFromButNotTypedIn()
     {
         using var host = new DocumentHost();
@@ -327,7 +328,77 @@ public class RealCoreTests
         EditorTests.RefusedEditsChangeNothing(host);
     }
 
-    [CoreV13Fact]
+    private const string Unsaveable = "This change can't be saved correctly, so it was not made. Nothing was changed.";
+
+    /// <summary>
+    /// refused-commit.docx is made so that joining its first two paragraphs can never be saved (docs/BRIDGE.md). Every other
+    /// edit of it works.
+    /// </summary>
+    [Fact]
+    public void ARefusedCommitIsNotAborted()
+    {
+        using var ctx = new NightlifeContext();
+        using var doc = ctx.OpenDocx(Bytes("refused-commit.docx"));
+        string[] Texts() => [.. Enumerable.Range(0, (int)doc.ParagraphCount).Select(i => doc.ParagraphText((ulong)i))];
+        string LastError()
+        {
+            Assert.Equal(0, Native.CtxLastError(ctx.Handle, out var buffer));
+            return ctx.ReadString(buffer);
+        }
+        var before = Texts();
+        Assert.Equal((3, 31), (before.Length, Encoding.UTF8.GetByteCount(before[0])));
+
+        ulong handle;
+        using (var txn = doc.BeginTransaction())
+        {
+            handle = txn.Handle;
+            txn.DeleteText(0, 31, 1);
+            Assert.Equal(2ul, doc.ParagraphCount);
+            var e = Assert.Throws<BridgeException>(txn.Commit);
+            Assert.Equal((NlStatus.Unsupported, Unsaveable, false), (e.Status, e.Message, e.ContextLost));
+        }
+        // An abort would have failed with NL_E_TXN_STATE and left its own message; the next line shows that.
+        Assert.Equal(Unsaveable, LastError());
+        Assert.Equal(NlStatus.TxnState, Native.TxnAbort(ctx.Handle, handle));
+        Assert.NotEqual(Unsaveable, LastError());
+
+        Assert.Equal(before, Texts());
+        Assert.False(doc.IsDirty);
+        Assert.False(doc.Undo());
+        Edit(doc, t => t.InsertText(0, 0, "x"u8)); // no transaction is left open
+        Assert.Equal("x" + before[0], doc.ParagraphText(0));
+    }
+
+    /// <summary>The same as the user meets it: Backspace at the start of the second paragraph, and other ways to join.</summary>
+    [Fact]
+    public void JoiningParagraphsThatCannotBeSavedKeepsEverything()
+    {
+        using var host = new DocumentHost();
+        host.Open(Bytes("refused-commit.docx"), "refused-commit.docx");
+        var s = host.Session;
+        var third = s.Document.ParagraphText(2);
+        s.MoveTo(new(2, 0));
+        s.Insert("x");
+        s.Undo();
+
+        EditorTests.Refused(s, new(1, 0), new(1, 0), Unsaveable, () => s.Erase(BoundaryDirection.Previous));
+        EditorTests.Refused(s, new(0, 31), new(0, 31), Unsaveable, () => s.Erase(BoundaryDirection.Next));
+        EditorTests.Refused(s, new(1, 2), new(0, 30), Unsaveable, () => s.Erase(BoundaryDirection.Previous));
+        EditorTests.Refused(s, new(0, 30), new(1, 2), Unsaveable, () => s.Insert("typed over"));
+
+        // The step to redo is still there, and the document can be edited and saved.
+        Assert.False(host.HasUnsavedChanges);
+        Assert.True(s.Redo());
+        Assert.Equal("x" + third, s.Document.ParagraphText(2));
+        s.MoveTo(new(1, 0));
+        s.ToggleFormat(TextFormat.Bold);
+        s.Insert("new ");
+        using var ctx = new NightlifeContext();
+        using var again = ctx.OpenDocx(s.Document.SaveDocx());
+        Assert.StartsWith("new ", again.ParagraphText(1));
+    }
+
+    [Fact]
     public void ADocumentTooLongForOneLayoutCanStillBeEdited()
     {
         using var host = new DocumentHost();
@@ -353,10 +424,10 @@ public class RealCoreTests
         Assert.Equal((ulong)count, saved.ParagraphCount);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void ATableHasAPlaceholder()
     {
-        using var ctx = Context();
+        using var ctx = new NightlifeContext();
         using var doc = ctx.OpenDocx(Bytes("03-table.docx"));
         var block = Assert.Single(doc.Layout(Letter).blocks!);
         Assert.Equal("table", block.kind);

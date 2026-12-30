@@ -3,40 +3,8 @@ using NightWord.Editing;
 using Xunit;
 
 /// <summary>
-/// Needs nl_doc_boundary, so contract 1.1. Skipped, visibly, on an older core.
-/// </summary>
-public sealed class CoreV11FactAttribute : FactAttribute
-{
-    public CoreV11FactAttribute()
-    {
-        var (major, minor) = NightlifeContext.CoreVersion;
-        if (minor < 1) Skip = $"needs core 1.1, the core under test is {major}.{minor}";
-    }
-}
-
-/// <summary>Needs nl_doc_layout_range, so contract 1.2. Skipped, visibly, on an older core.</summary>
-public sealed class CoreV12FactAttribute : FactAttribute
-{
-    public CoreV12FactAttribute()
-    {
-        var (major, minor) = NightlifeContext.CoreVersion;
-        if (minor < 2) Skip = $"needs core 1.2, the core under test is {major}.{minor}";
-    }
-}
-
-/// <summary>Needs word starts and ends, so contract 1.3. Skipped, visibly, on an older core.</summary>
-public sealed class CoreV13FactAttribute : FactAttribute
-{
-    public CoreV13FactAttribute()
-    {
-        var (major, minor) = NightlifeContext.CoreVersion;
-        if (minor < 3) Skip = $"needs core 1.3, the core under test is {major}.{minor}";
-    }
-}
-
-/// <summary>
-/// The editor as the user drives it. This file is compiled into both suites: it runs against the fake core and, once that
-/// implements contract 1.1, against the real one.
+/// The editor as the user drives it. This file is compiled into both suites: it runs against the fake core and
+/// against the real one.
 /// </summary>
 public class EditorTests
 {
@@ -57,7 +25,7 @@ public class EditorTests
 
     // ---- WIN-03: the critic's three probes, and the same through the mouse and vertical movement ----
 
-    [CoreV11Fact]
+    [Fact]
     public void ShiftLeftAcrossAParagraphBreakSelectsOnlyTheBreak()
     {
         using var host = Host("abcdefgh\nXYZ");
@@ -71,7 +39,7 @@ public class EditorTests
         Assert.Equal(new TextPosition(0, 8), s.Caret);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void EnterReplacesExactlyTheSelectionAcrossParagraphs()
     {
         using var host = Host("abcdefgh\nXYZ");
@@ -85,7 +53,7 @@ public class EditorTests
         Assert.Equal(new TextPosition(1, 0), s.Caret);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void ShiftRightIntoAShorterParagraphThenDelete()
     {
         using var host = Host("abcdefgh\nXYZ");
@@ -97,7 +65,7 @@ public class EditorTests
         Assert.Equal(["abcdefgYZ"], Paragraphs(host));
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void ShiftDownAndShiftClickSelectAcrossParagraphs()
     {
         using var host = Host("abcdefgh\nXYZ\nlast one");
@@ -118,7 +86,7 @@ public class EditorTests
 
     // ---- WIN-04: a stale caret after undo ----
 
-    [CoreV11Fact]
+    [Fact]
     public void TypingAfterUndoWorks()
     {
         using var host = Host("hello");
@@ -135,7 +103,7 @@ public class EditorTests
         Assert.Equal(["", ""], Paragraphs(host));
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void UndoOfASplitBringsTheCaretBackIntoTheText()
     {
         using var host = Host("one");
@@ -150,7 +118,7 @@ public class EditorTests
 
     // ---- Editing keys ----
 
-    [CoreV11Fact]
+    [Fact]
     public void BackspaceRemovesAWholeUserCharacter()
     {
         using var host = Host("xe\u0301");
@@ -161,7 +129,7 @@ public class EditorTests
         Assert.Equal([""], Paragraphs(host));
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void BackspaceAndDeleteJoinParagraphs()
     {
         using var host = Host("one\ntwo\nthree");
@@ -178,7 +146,7 @@ public class EditorTests
         Assert.Equal(["onetwothree"], Paragraphs(host));
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void WordMovementAndWordErase()
     {
         using var host = Host("one two");
@@ -191,9 +159,9 @@ public class EditorTests
         Assert.Equal("one", s.SelectedText());
     }
 
-    // ---- Contract v1.3: word starts and ends, refused edits ----
+    // ---- Word starts and ends, refused edits ----
 
-    [CoreV13Fact]
+    [Fact]
     public void WordStartsAndEndsSkipSpacesAndPunctuation()
     {
         using var host = Host("one, two  (three).");
@@ -213,7 +181,7 @@ public class EditorTests
         Assert.Equal([16, 8, 3, 0], Stops(BoundaryKind.WordEnd, Back));
     }
 
-    [CoreV13Fact]
+    [Fact]
     public void ControlArrowsGoFromWordToWord()
     {
         using var host = Host("one, two  (three).\n four");
@@ -324,7 +292,7 @@ public class EditorTests
         Assert.Equal(first, s.Document.ParagraphText(0));
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void ArrowsCollapseASelectionToItsEdge()
     {
         using var host = Host("abcdef");
@@ -338,7 +306,7 @@ public class EditorTests
         Assert.True(s.Selection.IsEmpty);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void HomeAndEndStayOnTheVisualLine()
     {
         using var host = Host(string.Join(' ', Enumerable.Repeat("wrapped", 40)));
@@ -353,7 +321,7 @@ public class EditorTests
         Assert.Equal(new TextRange(Whole(s).LineStart(1), Whole(s).LineEnd(1)), s.Selection);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void VerticalMovementKeepsItsColumn()
     {
         using var host = Host("a long first line\nx\na long third line");
@@ -366,7 +334,7 @@ public class EditorTests
         Assert.InRange(Math.Abs(Whole(s).CaretAt(s.Caret).X - x), 0, 4000);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void PastedTextIsCleanedAndSplit()
     {
         using var host = Host("a\r\nb\rc\u0000\u0007d\te");
@@ -376,7 +344,7 @@ public class EditorTests
 
     // ---- WIN-17: formatting toggles ----
 
-    [CoreV11Fact]
+    [Fact]
     public void ToggleTwiceRestoresAndTracksTheSelection()
     {
         using var host = Host("plain text\nsecond");
@@ -394,7 +362,7 @@ public class EditorTests
         Assert.DoesNotContain(s.Runs(s.Selection), r => r.b != 0);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void ToggleWithoutASelectionAppliesToTypedText()
     {
         using var host = Host("a");
@@ -414,7 +382,7 @@ public class EditorTests
     }
 
     /// <summary>What the user switches on at a caret is the shell's to hold; the core gets it with the text, as one undo step.</summary>
-    [CoreV11Fact]
+    [Fact]
     public void APendingFormatGoesInWithTheNextText()
     {
         using var host = Host("");
@@ -468,7 +436,7 @@ public class EditorTests
         }
     }
 
-    [CoreV13Fact]
+    [Fact]
     public void AnEmptyLineShowsTheFormatThatTypingContinues()
     {
         using var host = Host("");
@@ -488,7 +456,7 @@ public class EditorTests
 
     // ---- WIN-11, WIN-14: geometry ----
 
-    [CoreV11Fact]
+    [Fact]
     public void EveryCaretPositionSurvivesAClickOnIt()
     {
         using var host = Host("Grüße, 日本語 😀!\n\nline two");
@@ -506,7 +474,7 @@ public class EditorTests
         } while (s.Caret != last);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void PagesAreLaidOutOnceWithTheCoresMargins()
     {
         using var host = Host(string.Join('\n', Enumerable.Range(0, 120)));
@@ -528,7 +496,7 @@ public class EditorTests
 
     // ---- Drawing: marks the font lacks ----
 
-    [CoreV11Fact]
+    [Fact]
     public void MarksAreComposedForDrawingAndNothingAfterThemMoves()
     {
         // Carlito has none of the common marks (U+0301, U+030C ...) but has U+0305 and the composed letters.
@@ -545,9 +513,9 @@ public class EditorTests
         Assert.Equal(("plain text", (long)run.x), Assert.Single(DrawnText.Pieces(run with { text = "plain text", advances = new int[10] }, FontHas)));
     }
 
-    // ---- Contract v1.2: a session that lays out only the viewport behaves like one that lays out everything ----
+    // ---- A session that lays out only the viewport behaves like one that lays out everything ----
 
-    [CoreV12Fact]
+    [Fact]
     public void AWindowedLayoutChangesNothingButTheCost()
     {
         var random = new Random(12);
@@ -559,7 +527,7 @@ public class EditorTests
         using var wholeDocument = context.NewDocument();
         using var partDocument = context.NewDocument();
         var whole = new EditorSession(wholeDocument, ranged: false);
-        var part = new EditorSession(partDocument, ranged: true);
+        var part = new EditorSession(partDocument);
         void Both(Action<EditorSession> action) { action(whole); action(part); }
         Both(s => s.Insert(text));
         Both(s => s.MoveTo(default));
@@ -606,7 +574,7 @@ public class EditorTests
         Assert.Equal(wholeDocument.SaveDocx(), partDocument.SaveDocx());
     }
 
-    [CoreV12Fact]
+    [Fact]
     public void AWindowThatEndsInAWrappedParagraphKnowsWhatItLacks()
     {
         using var host = Host(string.Join(' ', Enumerable.Repeat("wrapped", 200)));
@@ -616,7 +584,7 @@ public class EditorTests
                 foreach (var upstream in new[] { false, true })
                     foreach (var end in whole.Covering(0, 1).Display.lines.Select(l => l.y + l.h))
                     {
-                        var part = new EditorSession(host.Session.Document, ranged: true);
+                        var part = new EditorSession(host.Session.Document);
                         part.Show(end - 30_000, end - 15_000); // with its spare room it ends inside or after a line
                         whole.MoveTo(position, false, upstream);
                         part.MoveTo(position, false, upstream);
@@ -632,7 +600,7 @@ public class EditorTests
         return new(() => text, start, end);
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void ABackwardSelectionIsANormalRange()
     {
         using var host = Host("héllo\nworld");
@@ -646,7 +614,7 @@ public class EditorTests
         for (var i = 0; i <= text.Length; i++) Assert.Equal(i, text.OffsetOf(text.PositionOf(i)));
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void RangesMoveByUnitsAndStopAtTheEnds()
     {
         using var host = Host("one two\nthree");
@@ -673,7 +641,7 @@ public class EditorTests
         Assert.Equal("two", Range(host, 0, 13).Find("TWO", false, true)?.GetText(-1));
     }
 
-    [CoreV12Fact]
+    [Fact]
     public void LinesPagesAndFormatsAreFoundWithoutTheWholeLayout()
     {
         var random = new Random(3);
@@ -715,7 +683,7 @@ public class EditorTests
         }
     }
 
-    [CoreV11Fact]
+    [Fact]
     public void RangesReportFormatAndRectangles()
     {
         using var host = Host("one two\nthree");
@@ -736,7 +704,7 @@ public class EditorTests
 
     // ---- WIN-19 and WIN-04: files ----
 
-    [CoreV11Fact]
+    [Fact]
     public void AFailedSaveLeavesTheFileAndTheDirtyDocument() => UiThread.Run(async () =>
     {
         using var folder = new TempFolder();
@@ -756,7 +724,7 @@ public class EditorTests
         Assert.Equal([path], Directory.GetFiles(folder.Path));
     });
 
-    [CoreV11Fact]
+    [Fact]
     public void EditsMadeDuringASaveStayUnsaved() => UiThread.Run(async () =>
     {
         using var folder = new TempFolder();
@@ -773,7 +741,7 @@ public class EditorTests
     /// The core marks its latest nl_doc_save_docx as saved. A recovery point taken while the file is being written is a later
     /// one, with edits that are not in the file.
     /// </summary>
-    [CoreV11Fact]
+    [Fact]
     public void ARecoveryPointDuringASaveDoesNotHideUnsavedEdits() => UiThread.Run(async () =>
     {
         using var folder = new TempFolder();
@@ -788,7 +756,7 @@ public class EditorTests
         Assert.False(host.HasUnsavedChanges);
     });
 
-    [CoreV11Fact]
+    [Fact]
     public void ARecoveryPointDoesNotCountAsSaving()
     {
         using var host = Host("text");

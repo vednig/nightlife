@@ -10,12 +10,12 @@ public enum EditorChange { Selection, Text }
 /// character and word boundaries come from nl_doc_boundary. The only state kept here is the selection and the display list.
 /// </summary>
 /// <remarks>
-/// Laying out and parsing a long document takes longer than a frame (PERF-001), and the core refuses it for a very long one
-/// (v1.3). With a v1.2 core the session therefore only ever asks for a few pages: those around the viewport, and for a line
+/// Laying out and parsing a long document takes longer than a frame (PERF-001), and the core refuses it for a very long
+/// one. The session therefore only ever asks for a few pages: those around the viewport, and for a line
 /// elsewhere, such as a caret that is scrolled away, those around it, which it finds by bisection.
 /// </remarks>
-/// <param name="ranged">For tests; by default it depends on the core's version.</param>
-public sealed class EditorSession(NightlifeDocument document, bool? ranged = null)
+/// <param name="ranged">False only in tests: the whole layout, to compare with.</param>
+public sealed class EditorSession(NightlifeDocument document, bool ranged = true)
 {
     /// <summary>Lay the document out at its own page width.</summary>
     public const uint DocumentWidth = 0;
@@ -23,8 +23,7 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
     /// <summary>How much to lay out at a time away from the viewport: about a page.</summary>
     private const long Span = 800_000;
 
-    private readonly bool _ranged = ranged ?? NightlifeContext.HasLayoutRange;
-    // The whole layout (old cores only), the part around the viewport, and the part looked at last elsewhere.
+    // The whole layout (tests only), the part around the viewport, and the part looked at last elsewhere.
     private DisplayGeometry? _whole, _part, _elsewhere;
     private (long From, long To) _viewport = (0, 1_000_000);
     private long? _goalX;
@@ -33,8 +32,8 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
 
     public NightlifeDocument Document { get; } = document;
 
-    /// <summary>Where Ctrl+Left and Ctrl+Right stop: at the starts of words, as Windows apps do. Old cores know only every boundary.</summary>
-    internal BoundaryKind WordStop { get; } = NightlifeContext.HasWordStops ? BoundaryKind.WordStart : BoundaryKind.Word;
+    /// <summary>Where Ctrl+Left and Ctrl+Right stop: at the starts of words, as Windows apps do.</summary>
+    internal const BoundaryKind WordStop = BoundaryKind.WordStart;
 
     /// <summary>Tells the session what is on screen, in display-list coordinates.</summary>
     public DisplayGeometry Show(long from, long to)
@@ -46,7 +45,7 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
     /// <summary>A layout that has at least the lines and blocks in [from, to).</summary>
     public DisplayGeometry Covering(long from, long to)
     {
-        if (!_ranged) return Whole;
+        if (!ranged) return Whole;
         if (_part?.Covers(from, to) == true) return _part;
         // Half a viewport more on each side, so that scrolling a little needs no new layout.
         var spare = (to - from) / 2;
@@ -90,7 +89,7 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
 
     private DisplayGeometry? Known(Func<DisplayGeometry, bool> suits)
     {
-        if (!_ranged) return Whole;
+        if (!ranged) return Whole;
         var part = _part ?? Covering(_viewport.From, _viewport.To);
         return suits(part) ? part : _elsewhere is not null && suits(_elsewhere) ? _elsewhere : null;
     }

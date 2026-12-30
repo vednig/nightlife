@@ -5,4 +5,5 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup><InternalsVisibleTo Include="Nightlife.Interop.RealCore.Tests" /></ItemGroup>
 </Project>

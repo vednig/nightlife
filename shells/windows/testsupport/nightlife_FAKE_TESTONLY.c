@@ -1,5 +1,5 @@
 /*
- * TEST ONLY. A stand-in for the document core, contract v1.3, so that the managed code can be tested without it.
+ * TEST ONLY. A stand-in for the document core, contract v1.4, so that the managed code can be tested without it.
  * Never package it and never use it as evidence for the product: "DOCX" bytes here are plain UTF-8 text with '\n' between
  * paragraphs, every character is 5000 milli-points wide, and boundaries are far simpler than UAX #29.
  * It does no locking, holds a fixed number of objects and does not check every argument the real core checks.
@@ -85,8 +85,8 @@ static int para(const Model *m, uint64_t p, size_t *start, size_t *end) {
     return 1;
 }
 
-uint32_t nl_abi_version(void) { trap = 0; return 0x10003; }
-int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) { trap = 0; lost = 0; calls_after_trap = 0; *out = 0; if (major != 1 || minor > 3) return VERSION; *out = 1; return OK; }
+uint32_t nl_abi_version(void) { trap = 0; return 0x10004; }
+int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) { trap = 0; lost = 0; calls_after_trap = 0; *out = 0; if (major != 1 || minor > 4) return VERSION; *out = 1; return OK; }
 int32_t nl_ctx_free(uint64_t c) {
     (void)c; trap = 0; lost = 0;
     for (int i = 0; i < MAX; i++) {

@@ -62,9 +62,9 @@ public partial class InteropTests
     [Fact]
     public void ANewerClientIsRefusedWithAClearMessage()
     {
-        var e = Assert.Throws<BridgeException>(() => new NightlifeContext(clientMinor: 9));
+        var e = Assert.Throws<BridgeException>(() => new NightlifeContext(clientMinor: NightlifeContext.AbiMinor + 1));
         Assert.Equal(NlStatus.Version, e.Status);
-        Assert.Contains("1.9", e.Detail);
+        Assert.Equal("needs core 1.5, found 1.4", e.Detail);
         Assert.Equal(NlStatus.Text(NlStatus.Version), e.Message);
     }
 
@@ -246,7 +246,7 @@ public partial class InteropTests
         Assert.Equal(before, nl_fake_whole_layouts());
     }
 
-    [Fact] // v1.3: the core refuses the whole layout of a very long document
+    [Fact] // the core refuses the whole layout of a very long document
     public void NothingTheUserDoesNeedsTheWholeLayout()
     {
         nl_fake_refuse_whole_layout(1);
@@ -292,7 +292,7 @@ public partial class InteropTests
         finally { nl_fake_paragraph_limit(0); }
     }
 
-    /// <summary>The core has then already undone and closed the transaction. No real document is known to cause this.</summary>
+    /// <summary>The core has then already undone and closed the transaction. RealCoreTests does it with a real file; this is for all kinds of edits.</summary>
     [Fact]
     public void ARefusedCommitChangesNothingAndIsNotAborted()
     {

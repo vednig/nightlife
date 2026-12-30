@@ -11,16 +11,14 @@ public enum Recovery { Restored, StartedEmpty }
 /// </summary>
 public sealed class DocumentHost : IDisposable
 {
-    private readonly uint _clientMinor;
     private NightlifeContext _context;
     private byte[]? _recoveryPoint;
     private int _recoveryRevision;
     private bool _recoveredUnsaved;
 
-    public DocumentHost(uint clientMinor = NightlifeContext.AbiMinor)
+    public DocumentHost()
     {
-        _clientMinor = clientMinor;
-        _context = new(clientMinor);
+        _context = new();
         try
         {
             Commands = new(_context.Commands());
@@ -120,7 +118,7 @@ public sealed class DocumentHost : IDisposable
     private void Restart(byte[]? bytes)
     {
         _context.Dispose();
-        _context = new(_clientMinor);
+        _context = new();
         var document = bytes is null ? _context.NewDocument() : _context.OpenDocx(bytes);
         Fidelity = document.Fidelity();
         Session = new(document);

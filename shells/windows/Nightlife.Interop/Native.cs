@@ -64,7 +64,6 @@ internal static partial class Native
     internal static partial int Redo(ulong ctx, ulong doc, out uint did);
     [LibraryImport(Library, EntryPoint = "nl_doc_layout")]
     internal static partial int Layout(ulong ctx, ulong doc, uint width, out ulong buffer);
-    /// <summary>Contract v1.2. An older core has no such export; <see cref="NightlifeContext.HasLayoutRange"/> guards it.</summary>
     [LibraryImport(Library, EntryPoint = "nl_doc_layout_range")]
     internal static partial int LayoutRange(ulong ctx, ulong doc, uint width, ulong yFrom, ulong yTo, out ulong buffer);
     [LibraryImport(Library, EntryPoint = "nl_command_list")]

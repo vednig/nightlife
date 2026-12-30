@@ -19,14 +19,19 @@ against the real core.
 cd shells/windows
 dotnet test Nightlife.Interop.Tests                       # managed code against the test double; needs cc
 dotnet build NightWord.TypeCheck && dotnet run --project NightWord.XamlLint -- --self-test
-dotnet test Nightlife.Interop.RealCore.Tests -p:NightlifeCore=<core library> [-p:CorpusDir=<folder>] [-p:NightlifeHeader=<nightlife.h>]
+dotnet test Nightlife.Interop.RealCore.Tests -p:NightlifeCore=<core library> [-p:NightlifeHeader=<nightlife.h>]
 ```
 
-Relative paths are relative to the repository root. To make the core library on a Mac, run in `core/`:
+Relative paths are relative to the repository root. The header is `bridge/include/nightlife.h` unless given; the tests that
+compare with it are skipped when it is missing. The documents come from `tests/corpus`, copied from core `986fe57`. To make the core library on a Mac, run in `core/`:
 `blood build . --release --target macos-arm64 --emit cdylib -o <path>/libnightlife_core.dylib`, or link the shipped archive:
 `cc -dynamiclib -Wl,-all_load bridge/out/macos-arm64/libnightlife_core.a -o <path>/libnightlife_core.dylib`.
 
 ## Building the app (Windows only)
+
+The core must be contract **v1.4 or later: commit `986fe57` or a later one**. The app asks for 1.4, and an older core refuses to
+start with `NL_E_VERSION`. Do not use a build between `652d4a5` and v1.4: it behaves in part like 1.4 but says 1.3. Check that
+`bridge/include/nightlife.h` says `NL_ABI_MINOR 4` or more, and always build the DLL from the sources beside that header.
 
 ```powershell
 cd core
@@ -37,7 +42,7 @@ python shells/windows/check_msix.py x64 <the .msix>
 ```
 
 **Linking the core.** Blood links it with `kernel32`, `synchronization`, `bcrypt`, `ws2_32`, `ucrt`, `vcruntime` and `msvcrt`
-from the Windows SDK and the MSVC build tools; nothing has to be added for v1.3. `memcpy`, which the core imports, comes from
+from the Windows SDK and the MSVC build tools; nothing has to be added. `memcpy`, which the core imports, comes from
 `VCRUNTIME140.dll`, together with `memmove`, `memset`, `memcmp` and `setjmp`. That DLL is not part of Windows, so the manifest
 depends on the framework package
 [`Microsoft.VCLibs.140.00.UWPDesktop`](https://learn.microsoft.com/troubleshoot/developer/visualstudio/cpp/libraries/c-runtime-packages-desktop-bridge).
@@ -85,10 +90,9 @@ already closed, so the shell does not abort it.
 shows it, and the next text that is typed or pasted gets it in the same transaction, so both are one undo step. It lasts through
 Enter and a refused edit, and ends when the caret moves or something is deleted or undone.
 
-**Long documents.** The core refuses a layout over 64 MiB, so with a v1.2 or later core the shell never asks for the whole one:
-only for the surroundings of the viewport (PERF-001), and for lines elsewhere a page or so at a time, found by bisection. That
-includes the caret when it is scrolled away, formats of a long selection, and a screen reader's lines and pages. On a v1.1 core
-it still works, but every edit lays out the whole document. Time from key to paint has not been measured in this shell.
+**Long documents.** The core refuses a layout over 64 MiB, so the shell never asks for the whole one: only for the surroundings of the viewport (PERF-001), and for lines elsewhere a page or so at a time, found by bisection. That
+includes the caret when it is scrolled away, formats of a long selection, and a screen reader's lines and pages.
+Time from key to paint has not been measured in this shell.
 
 **Macros** are kept but never run. A document that has them can only be saved as `.docm`.
 
@@ -96,12 +100,12 @@ it still works, but every edit lays out the whole document. Time from key to pai
 
 | Behaviour | Evidence | Status |
 |---|---|---|
-| Bridge calls, statuses, buffers, traps, threads | `InteropTests`, `RealCoreTests` | tested, fake core and real cores 1.1, 1.2 and 1.3 (`727bce5`) |
-| P/Invoke declarations, constants, status texts | `RealCoreTests.DeclarationsAndConstantsAreThoseOfTheHeader`, `StatusTextsAreThoseOfTheHeader` | same as `nightlife.h` 1.3 |
-| Selection, typing, undo, word and line movement, formatting | `EditorTests` | tested, fake core and real cores 1.1, 1.2 and 1.3 |
-| Refused edits; documents too long for one layout | `RefusedEditsChangeNothing`, `ARefusedCommitChangesNothingAndIsNotAborted`, `NothingTheUserDoesNeedsTheWholeLayout`, `RealCoreTests` with a 3.4 MB paragraph and with 150,000 paragraphs | tested, fake core and real core 1.3; a refused commit only with the fake, as no real edit is known to cause one; the error dialog not |
-| Pending format | `EditorTests.APendingFormatGoesInWithTheNextText`, `AnEmptyLineShowsTheFormatThatTypingContinues` | tested, fake core and real core 1.3 |
-| Range layout (v1.2) | `EditorTests.AWindowedLayoutChangesNothingButTheCost`, `InteropTests.TypingInALongDocumentNeverLaysOutAllOfIt` | first test on the real core too; the second needs the fake's counters |
+| Bridge calls, statuses, buffers, traps, threads | `InteropTests`, `RealCoreTests` | tested, fake core and real core 1.4 (`986fe57`) |
+| P/Invoke declarations, constants, status texts | `RealCoreTests.DeclarationsAndConstantsAreThoseOfTheHeader`, `StatusTextsAreThoseOfTheHeader` | same as `nightlife.h` 1.4 |
+| Selection, typing, undo, word and line movement, formatting | `EditorTests` | tested, fake core and real core |
+| Refused edits; documents too long for one layout | `RefusedEditsChangeNothing`, `ARefusedCommitChangesNothingAndIsNotAborted`, `NothingTheUserDoesNeedsTheWholeLayout`, `RealCoreTests` with a 3.4 MB paragraph, with 150,000 paragraphs and with `refused-commit.docx` | tested, fake core and real core; the error dialog not |
+| Pending format | `EditorTests.APendingFormatGoesInWithTheNextText`, `AnEmptyLineShowsTheFormatThatTypingContinues` | tested, fake core and real core |
+| Range layout | `EditorTests.AWindowedLayoutChangesNothingButTheCost`, `InteropTests.TypingInALongDocumentNeverLaysOutAllOfIt` | first test on the real core too; the second needs the fake's counters |
 | Pieces and positions of accented text | `EditorTests.MarksAreComposedForDrawingAndNothingAfterThemMoves` | tested; the drawn glyphs not |
 | Atomic save, failed save, `.docm` rule, recovery | `EditorTests`, `InteropTests` | tested; `File.Replace` on NTFS not |
 | UI Automation text ranges and movement | `EditorTests` | logic tested; no UIA client has seen it |

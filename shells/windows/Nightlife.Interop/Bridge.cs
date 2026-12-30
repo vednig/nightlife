@@ -29,7 +29,7 @@ public enum TextFormat : uint { None = 0, Bold = 1, Italic = 2, Underline = 4 }
 
 /// <summary>
 /// NL_BOUNDARY_*. <see cref="Word"/> stops at every UAX #29 boundary, so on both sides of a space; <see cref="WordStart"/> and
-/// <see cref="WordEnd"/> (v1.3) only at words that have a letter or digit.
+/// <see cref="WordEnd"/> only at words that have a letter or digit.
 /// </summary>
 public enum BoundaryKind : uint { Grapheme = 1, Word = 2, WordStart = 3, WordEnd = 4 }
 
@@ -60,7 +60,8 @@ public sealed class BridgeException(int status, string? detail, bool contextLost
 /// </summary>
 public sealed class NightlifeContext : IDisposable
 {
-    public const uint AbiMajor = 1, AbiMinor = 1;
+    /// <summary>NL_ABI_MAJOR and NL_ABI_MINOR of the nightlife.h this was written for. An older core is refused.</summary>
+    public const uint AbiMajor = 1, AbiMinor = 4;
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly int _thread = Environment.CurrentManagedThreadId;
@@ -78,15 +79,9 @@ public sealed class NightlifeContext : IDisposable
         }
     }
 
-    /// <summary>nl_doc_layout_range exists since v1.2. The app works without it, only slower on long documents.</summary>
-    public static bool HasLayoutRange => CoreVersion is (AbiMajor, >= 2);
-
-    /// <summary><see cref="BoundaryKind.WordStart"/> and <see cref="BoundaryKind.WordEnd"/> exist since v1.3.</summary>
-    public static bool HasWordStops => CoreVersion is (AbiMajor, >= 3);
-
     public NightlifeContext() : this(AbiMinor) { }
 
-    /// <param name="clientMinor">Lowest core minor version the caller can work with. The app needs 1.1.</param>
+    /// <param name="clientMinor">Lowest core minor version the caller can work with.</param>
     public NightlifeContext(uint clientMinor)
     {
         // nightlife.h: a thread the core did not create must enter before its first nl_* call.
@@ -258,8 +253,8 @@ public sealed class NightlifeDocument : IDisposable
     }
 
     /// <summary>
-    /// The whole document. Since v1.3 the core refuses this when the reply would be over 64 MiB, so it is only for cores
-    /// without <see cref="LayoutRange"/>.
+    /// The whole document. The core refuses this when the reply would be over 64 MiB, so the app uses
+    /// <see cref="LayoutRange"/>; this is for tests.
     /// </summary>
     /// <param name="pageWidth">Width of the page, margins included, in milli-points; 0 takes it from the document (v1.1).</param>
     public DisplayList Layout(uint pageWidth)
@@ -268,7 +263,7 @@ public sealed class NightlifeDocument : IDisposable
         return _context.Parse(buffer, JsonContext.Default.DisplayList);
     }
 
-    /// <summary>Only the lines and blocks that touch [yFrom, yTo). Needs <see cref="NightlifeContext.HasLayoutRange"/>.</summary>
+    /// <summary>Only the lines and blocks that touch [yFrom, yTo).</summary>
     public DisplayList LayoutRange(uint pageWidth, ulong yFrom, ulong yTo)
     {
         _context.Check(Native.LayoutRange(_context.Handle, Handle, pageWidth, yFrom, yTo, out var buffer));
@@ -294,7 +289,7 @@ public sealed class NightlifeDocument : IDisposable
 }
 
 /// <summary>
-/// One undo step. Disposing without <see cref="Commit"/> restores the document. Since v1.3 every change may be refused with
+/// One undo step. Disposing without <see cref="Commit"/> restores the document. Every change may be refused with
 /// NL_E_UNSUPPORTED, when the document or the paragraph is too large for it; so may the commit.
 /// </summary>
 public sealed class NightlifeTransaction : IDisposable
@@ -304,7 +299,7 @@ public sealed class NightlifeTransaction : IDisposable
 
     internal NightlifeTransaction(NightlifeContext context, ulong handle) { _context = context; _handle = handle; }
 
-    private ulong Handle => _handle != 0 ? _handle : throw new ObjectDisposedException(nameof(NightlifeTransaction));
+    internal ulong Handle => _handle != 0 ? _handle : throw new ObjectDisposedException(nameof(NightlifeTransaction));
 
     public unsafe void InsertText(ulong paragraph, ulong offset, ReadOnlySpan<byte> utf8)
     {

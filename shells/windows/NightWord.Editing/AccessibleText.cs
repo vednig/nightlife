@@ -120,7 +120,7 @@ public sealed class AccessibleText
     }
 
     /// <summary>Words run up to the next word, so a screen reader reads what Ctrl+Right moves to and not the space between.</summary>
-    private BoundaryKind Kind(AccessibleUnit unit) => unit == AccessibleUnit.Word ? _session.WordStop : BoundaryKind.Grapheme;
+    private static BoundaryKind Kind(AccessibleUnit unit) => unit == AccessibleUnit.Word ? EditorSession.WordStop : BoundaryKind.Grapheme;
 
     private int StartOf((DisplayGeometry Geometry, int Line) at) => OffsetOf(at.Geometry.LineStart(at.Line));
     private static int PageOf((DisplayGeometry Geometry, int Line) at) => at.Geometry.PageOf(at.Geometry.Display.lines[at.Line].y);
