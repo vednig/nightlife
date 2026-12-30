@@ -49,11 +49,12 @@ final class MobileEditFlowTests: XCTestCase {
                 if cell.waitForExistence(timeout: 1) { break }
             }
         }
-        // At the largest text size the picker shows two files at a time.
-        for _ in 0..<4 where !(cell.exists && cell.isHittable) { app.swipeUp(); sleep(1) }
+        // At the largest text size the picker shows two files at a time, and its tab bar covers the middle of the next
+        // ones, which isHittable doesn't notice. So the top of the file is scrolled into view and tapped.
+        for _ in 0..<4 where !cell.exists || cell.frame.minY > app.frame.height * 0.75 { app.swipeUp(); sleep(1) }
         if !cell.exists { attach("picker-without-\(name)") }
         XCTAssertTrue(cell.exists, name)
-        cell.tap()
+        cell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: min(cell.frame.height / 2, 60))).tap()
     }
 
     func testTypeBoldUndoRedo() {
@@ -283,7 +284,10 @@ final class MobileEditFlowTests: XCTestCase {
         XCTAssertTrue(canvas.waitForExistence(timeout: 20))
         file("menu.file.open")
         pickFromFiles("sample")
-        wait(for: [expectation(for: NSPredicate { _, _ in self.text == Self.sample }, evaluatedWith: nil)], timeout: 10)
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while text != Self.sample, Date() < deadline { usleep(300_000) }
+        if text != Self.sample { attach("sample-not-open") }
+        XCTAssertEqual(text, Self.sample)
         sleep(1)
     }
 
