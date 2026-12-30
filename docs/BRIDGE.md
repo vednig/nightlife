@@ -272,18 +272,24 @@ What the core assumes about drawing, and what it does not do (LR-001, LR-008):
   | 2,000,000 and 2,000,000 | delete the break between them | accepted; typing into the result is refused |
   | 7,000,000 | Enter in the middle, again in each half | four parts, all of which can be typed in |
   | empty | insert 3,145,721 bytes without a line break | refused; 3,145,720 is accepted |
+- **A start tag of the document or its body over 256 KiB** is refused at open with `NL_E_UNSUPPORTED`. Real ones have a few thousand bytes.
 - **When deleting or splitting is refused.** Never for length, and never for lack of room for undo. Two causes are left, both only in unusual
   files. What an edit touches is written anew and can come out longer than it was in the file: if the document could then not be saved and opened
   again within the limits above, the call is `NL_E_UNSUPPORTED` ("would become too large to be saved and opened again"). And paragraphs that
-  declare more XML names of their own than one may hold cannot be joined.
+  declare more XML names of their own than one may hold cannot be joined. The size is an estimate that is never too low. A blank
+  line with a format of its own counts for up to 1.7 KB, so of blank lines pasted behind bold text about 195,000 fit into an empty document.
 - **Undo** keeps 100 steps, fewer when they hold more than 64 MiB; the last step is always kept. When an edit needs the room, the oldest steps
   are dropped first. Typing, pasting or formatting that still does not fit together with its own undo is `NL_E_UNSUPPORTED` ("too large to be
   undone later").
 - **A commit can be refused.** `nl_txn_commit` writes the edited paragraphs and reads them back. Should the result not save and open again with the
   same content, it returns `NL_E_UNSUPPORTED` with "This change can't be saved correctly, so it was not made. Nothing was changed." The document
   is then as it was at `nl_txn_begin`, undo and redo go on working, and the transaction is **closed**: do not call `nl_txn_abort` (it returns
-  `NL_E_TXN_STATE`). Show the message, and draw the document again if you drew the change before the commit. No edit is known that causes this; it is
-  a safety net, so that whatever a commit accepts can be saved.
+  `NL_E_TXN_STATE`). Show the message, and draw the document again if you drew the change before the commit. It is a safety net, so that
+  whatever a commit accepts can be saved, and no edit of an ordinary file is known that needs it. One cause is known and stays: an XML
+  element with 65,536 attributes, the most the core reads, that would have to declare one more name where the edit takes it.
+  **To test your handling with the real core**, open `tests/corpus/refused-commit.docx`, which is built that way, and join its second
+  paragraph to the first (Backspace at the start of the second, `nl_txn_delete_text(ctx, txn, 0, 31, 1)`). That commit is refused every
+  time, on every platform; every other edit of the file works. `test_refused_commit` in `bridge/tests/contract_test.c` shows the calls.
 - **An empty line keeps its format.** The `b`, `i` and `u` of its empty run in the display list say how text typed there looks, and a save keeps
   that. An empty line gets a format by what was there: Enter behind bold text, or deleting bold text. `nl_txn_set_format` over zero bytes changes
   nothing; what a user switches on at a caret is for the shell to hold until text is typed.
@@ -294,3 +300,25 @@ What the core assumes about drawing, and what it does not do (LR-001, LR-008):
 - **Pending caret format (orchestrator decision):** zero-length `nl_txn_set_format` stays a no-op. Shells hold a
   "pending format" at a collapsed caret (e.g. Ctrl+B on an empty line) and apply it to the next inserted text in the
   same transaction. No contract change.
+
+## Proposal: contract v1.4 (from the core builder; to be decided by the orchestrator)
+
+**The problem.** Cores `652d4a5` and `727bce5` both answer `nl_abi_version()` = `0x00010003`, but the later one refuses other edits, and its
+`nl_txn_commit` can return `NL_E_UNSUPPORTED` with the transaction already closed. A shell cannot tell which it has.
+
+**Recommendation: raise `NL_ABI_MINOR` to 4.** No function is added or changed; the 28 prototypes stay as they are.
+
+- A new outcome of an existing call is a change of the contract, not a patch: a shell that calls `nl_txn_abort` after every failed commit was
+  right in v1.3 and is wrong now. The minor version exists for that.
+- The mechanism is there and works in the right direction. `nl_ctx_new` refuses a shell that asks for more than the core has
+  (`NL_E_VERSION`), so a shell built for v1.4 cannot run on an older core by mistake. A shell built for v1.3 still starts on a v1.4 core.
+- `nl_abi_rules()` would be a 29th function that every shell must bind and that older cores lack, so asking them would fail at link or load
+  time. A macro in the header tells what the shell was built with, not which core it runs on. Both add a second version number beside the first.
+
+**The rule from then on.** The minor version rises whenever a function is added, a call can return a status it could not return before in the
+same situation, or what is refused changes in a way that this document states. Speed, memory and corrected mistakes do not raise it;
+the commit in `BUILD_RESULTS.md` identifies a build.
+
+**What v1.4 would contain:** a commit that is refused and closed; the format of an empty line kept through a save; the start-tag limit above.
+**What it takes:** `ABI_MINOR` in `core/bridge/context.blood`, `NL_ABI_MINOR` in `nightlife.h`, one line in `contract_test.c`, and every
+shell rebuilt with the new header. Until this is decided the core goes on reporting 1.3.
