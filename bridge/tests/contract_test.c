@@ -493,6 +493,8 @@ static uint64_t number_after(const char *s, const char *key) {
     return at ? strtoull(at + strlen(key), NULL, 10) : UINT64_MAX;
 }
 
+static uint64_t length_of(uint64_t ctx, uint64_t doc, uint64_t para);
+
 static char *range_of(uint64_t ctx, uint64_t doc, uint32_t width, uint64_t from, uint64_t to) {
     uint64_t buf = 0;
     EXPECT(nl_doc_layout_range(ctx, doc, width, from, to, &buf), NL_OK);
@@ -553,6 +555,52 @@ static void test_layout_range(uint64_t ctx) {
 }
 
 /* BA-01, LR-002: a paragraph wider than 2^32 milli-points. */
+/* A commit that the core itself refuses, in every build: joining the first two paragraphs of this file would need one
+ * attribute more than its XML reader takes. */
+static void test_refused_commit(uint64_t ctx, const char *corpus) {
+    size_t len = 0;
+    uint64_t doc = 0, txn = 0, buf = 0, n = 0;
+    uint32_t flag = 1;
+    uint8_t *d = read_file(corpus, "../refused-commit.docx", &len);
+    EXPECT(nl_doc_open_docx(ctx, d, len, &doc), NL_OK);
+    free(d);
+    uint64_t first = length_of(ctx, doc, 0);
+    /* A step to redo, which must survive. */
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 2, 0, B("x"), 1), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_undo(ctx, doc, &flag), NL_OK);
+    char *before = range_of(ctx, doc, 0, 0, 1000000);
+    for (int i = 0; i < 2; i++) {
+        EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+        EXPECT(nl_txn_insert_text(ctx, txn, 2, 0, B("more "), 5), NL_OK);
+        EXPECT(nl_txn_delete_text(ctx, txn, 0, first, 1), NL_OK);
+        EXPECT(nl_doc_paragraph_count(ctx, doc, &n), NL_OK);
+        TRUE(n == 2);
+        EXPECT(nl_txn_commit(ctx, txn), NL_E_UNSUPPORTED);
+        TRUE(last_error_has(ctx, "This change can't be saved correctly, so it was not made. Nothing was changed."));
+        EXPECT(nl_txn_abort(ctx, txn), NL_E_TXN_STATE);
+        EXPECT(nl_doc_paragraph_count(ctx, doc, &n), NL_OK);
+        TRUE(n == 3 && length_of(ctx, doc, 0) == first && para_is(ctx, doc, 2, "Every other edit works."));
+        EXPECT(nl_doc_is_dirty(ctx, doc, &flag), NL_OK);
+        TRUE(flag == 0);
+    }
+    char *after = range_of(ctx, doc, 0, 0, 1000000);
+    /* Only the revision differs. */
+    TRUE(strcmp(strstr(before, "\"lines\""), strstr(after, "\"lines\"")) == 0);
+    free(before);
+    free(after);
+    EXPECT(nl_doc_redo(ctx, doc, &flag), NL_OK);
+    TRUE(flag == 1 && para_is(ctx, doc, 2, "xEvery other edit works."));
+    /* Any other edit is fine, also in the paragraph that cannot be joined. */
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 1, 3, B("\n"), 1), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+    EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+}
+
 /* What typing into an empty line gives is the same after saving and opening again. */
 static void test_empty_line_format(uint64_t ctx) {
     uint64_t doc = doc_with(ctx, "head", 4), txn = 0, buf = 0, again = 0;
@@ -1008,6 +1056,7 @@ int main(int argc, char **argv) {
     test_boundaries(ctx);
     test_layout_range(ctx);
     test_empty_line_format(ctx);
+    test_refused_commit(ctx, corpus);
     test_endless_line(ctx);
     test_long_paragraphs(ctx);
     print_digest(ctx, corpus);

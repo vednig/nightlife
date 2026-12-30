@@ -2,11 +2,11 @@
 namespace nightlife.docx
 
 const CORPUS: str = "../tests/corpus/docx"
-const GOOD: [str; 18] = [
+const GOOD: [str; 19] = [
     "01-plain-text.docx", "02-formatted-runs.docx", "03-table.docx", "04-footnotes.docx", "05-hyperlink-field.docx",
     "06-tracked-changes.docx", "07-image.docx", "08-unicode.docx", "09-empty.docx", "10-macros.docm", "11-structure.docx",
     "12-default-namespace.docx", "13-namespaces.docx", "14-default-no-prefix.docx", "15-container-ids.docx", "16-page-breaks.docx",
-    "17-complex-script.docx", "18-scopes.docx",
+    "17-complex-script.docx", "18-scopes.docx", "19-mark-names.docx",
 ]
 
 @derive(std.Json)
@@ -554,7 +554,7 @@ const PIECES: [str; 7] = ["a", "é ", "漢字", "🙂", "\t", "x\ny", " & <b> "]
 
 test "random edits of corpus files always save, reopen and keep their text and parts" (seed: u64) {
     provide { std.sys.Host } {
-        let name = GOOD[(seed * 5 + 2) % 18]
+        let name = GOOD[(seed * 5 + 2) % 19]
         let bytes = load(name)?
         verify.property(seed: seed + 77, trials: 25) { mut tape =>
             try {

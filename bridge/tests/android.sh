@@ -37,7 +37,7 @@ if [ -z "$serial" ]; then
 fi
 dir=/data/local/tmp/nightlife_contract
 "$adb" -s "$serial" shell "rm -rf $dir && mkdir -p $dir"
-"$adb" -s "$serial" push "$t/contract_test" bridge/out/android-arm64/libnightlife_core.so tests/corpus/docx "$dir/" > /dev/null
+"$adb" -s "$serial" push "$t/contract_test" bridge/out/android-arm64/libnightlife_core.so tests/corpus/docx tests/corpus/refused-commit.docx "$dir/" > /dev/null
 status=0
 "$adb" -s "$serial" shell "cd $dir && ./contract_test docx" > "$t/log" || status=$?
 cat "$t/log"
