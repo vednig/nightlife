@@ -15,13 +15,16 @@ JDK 21, the Android SDK with platform 37.2, NDK 29.0.13846066, CMake 3.22.1. Set
 The header is read from `bridge/include/nightlife.h`. **This branch has no `bridge/`**, so until it is merged pass
 `-PnlHeaderDir=<directory containing the header that matches the .so>`. The shell needs ABI 1.3 or later.
 
-Without the core `.so`, a debug build links the test double and sets `BuildConfig.USING_FAKE_CORE`. A release build
-refuses to configure without the real library and header. `assembleRelease` produces an unsigned APK. Where Java
-stalls on downloads, add `-Djava.net.preferIPv4Stack=true` to `JAVA_OPTS` and `org.gradle.jvmargs`.
+**Only a debug build of the app may use the test double.** Without the core `.so`, `assembleDebug` links the double and
+sets `BuildConfig.USING_FAKE_CORE`. Every release and `androidTest` build (so `connectedDebugAndroidTest` too) fails in
+`:app:checkRealCore` if `libnightlife_core.so` is missing from `jniLibs/`, is not an arm64 shared library, or is the
+double (which carries the string `NIGHTLIFE_FAKE_CORE`). The library is not in git, so a clean checkout must get it
+from the core build first. `assembleRelease` produces an unsigned APK. Where Java stalls on downloads, add
+`-Djava.net.preferIPv4Stack=true` to `JAVA_OPTS` and `org.gradle.jvmargs`.
 
 ## Test
 
-On a device or arm64 emulator: `./gradlew connectedDebugAndroidTest`, and for recovery after a kill, with both debug
+On a device or arm64 emulator: `./gradlew connectedDebugAndroidTest`, and for what survives a kill, with both debug
 APKs installed, `testsupport/process_death_test.sh`.
 On the host JVM (JNI layer and editor logic on macOS, **not Android evidence**):
 `testsupport/host_tests.sh fake` or `testsupport/host_tests.sh real [REPO_ROOT]` (needs the Blood toolchain).
@@ -59,27 +62,34 @@ required. Ctrl + mouse wheel zooms.
 
 ## Saving and recovery
 
-**Save (AND-01).** Nothing touches the file until the new bytes are proved and the old ones are kept.
+**Save (AND-01).** The document's file has to be truncated and rewritten: the picker grants access to one document and
+not to its folder, so there is no sibling to write and rename, and no atomic replace. The old content is made safe first.
 
-1. The core writes the document to memory. The bytes are reopened by the core and their paragraphs compared with the
-   open document's.
-2. The file's current contents are copied to private storage and synced. If they cannot be read, nothing is written.
-3. The file is opened with mode `"wt"`, written in one pass, truncated to the bytes written, flushed, and synced where the
-   provider allows it.
-4. It is read back and compared by length and SHA-256. On any failure the old contents are written back and checked,
-   the user is told, and the document stays unsaved.
-5. Only then is the document marked saved.
+1. The core writes the document to memory. Those bytes are reopened by the core and their paragraphs compared.
+2. A directory in private storage gets the new bytes, a copy of what the file holds now, and a **save journal**: the
+   URI, both paths and `WRITING`, all synced. If any of this fails, the file is not touched.
+3. The file is opened with mode `"wt"`, written in one pass, truncated to the bytes written, flushed, and synced where
+   the provider allows it. It is read back and compared by length and SHA-256.
+4. If that fails, the old content is written back and checked, and the document stays unsaved.
+5. Only after a verified write does the journal say `DONE`, the copies go, and the document count as saved.
 
-If the old contents cannot be restored either, a dialog offers to save the kept copy somewhere else.
+**A journal still saying `WRITING` at the next start** means the process ended during a save. The app asks: "Your last
+save of <name> was interrupted. Restore the previous version, or keep the new version?" Restoring writes the copy back
+and leaves the new version on offer as unsaved changes. Keeping writes the new bytes again and opens them. If the file
+cannot be written (permission gone, file deleted), the chosen version can be saved to another file, or the question
+left for the next start. The same applies when a failed save could not be undone. The app takes a persistable URI
+permission for every file it opens or saves, where the provider offers one.
 
-There is no temporary sibling and rename: the picker grants access to one document and not to its folder, so
-`DocumentsContract.renameDocument` and `moveDocument` have nowhere to work. A save is therefore not atomic. If the
-process is killed part-way through, the file can be left damaged; the draft below still holds the new contents.
+**Unsaved changes (AND-02).** `files/draft/journal` holds what the document was made from (the bytes it was opened
+from, or "new") followed by every committed transaction, undo and redo, in order. Each is appended before the call that
+made it returns, which is enough to survive the death of the process, and synced on another thread about 50 ms later,
+for the death of the machine. Recovery opens the base and runs the edits again; the core is deterministic, so the
+result saves to the same bytes, undo history included. The journal then carries on. At the next start the app asks
+"Recover unsaved changes to <name>?" A recovered document has no file, so Save asks where to put it.
 
-**Recovery (AND-02).** Unsaved changes are written to `files/draft/` in private storage within 1.5 s of an edit, and
-in `onStop`. On the next start the app asks "Recover unsaved changes to <name>?" with Recover and Discard. A recovered
-document is unsaved and has no file, so Save asks where to put it. The draft is dropped when the changes are saved or
-discarded.
+A full snapshot replaces base and edits (**compaction**) after 5,000 edits, or after a write to the journal fails (a
+notice says so). A snapshot has no history behind it: an undo that reaches past it takes another snapshot, and
+formatting chosen on a still-empty paragraph before it is not kept (the core does not keep it across a save either).
 
 ## Editing
 
@@ -108,28 +118,27 @@ a release build.
 
 ## Evidence
 
-No physical device. Both runs are on headless arm64 emulators with the **real core** `652d4a5` (ABI 1.3,
-`libnightlife_core.so` SHA-256 `373038c0671c7b185bec384aaa06d7ec8174c9d489b8c0f9635b464f4196433c`) and the app code of
-`c8be3fd`.
+No physical device.
 
-### Instrumented suite (`am instrument`, 49 tests)
+**The save journal, the edit journal and the interrupted-save prompt have not run on a device or emulator.** Their
+logic is tested on the host; the wiring in `EditorViewModel` and the dialogs compile and no more. So do the new
+`ProcessDeathTest` cases and `testsupport/process_death_test.sh`: immediate and delayed kills after an edit, and kills
+during a save with 0, 50 and 100 % written.
 
-| AVD | Result | `testsupport/process_death_test.sh` |
-|---|---|---|
-| `Medium_Phone_API_36.0` (1080x2400) | `OK (49 tests)`: 46 passed, 3 skipped by assumption | passed |
-| `Pixel_Tablet` (2560x1600) | `OK (49 tests)`: 46 passed, 3 skipped by assumption | passed |
+### Instrumented suite on the previous code (`c8be3fd`, 49 tests)
 
-The skips are `trapsAreReportedNotSwallowed` (needs the test double) and the two halves of `ProcessDeathTest`, which
-the script runs: it types, waits for the draft, force-stops the app, starts it again and recovers the text.
+| AVD | Result |
+|---|---|
+| `Medium_Phone_API_36.0` (1080x2400) | `OK (49 tests)`: 46 passed, 3 skipped by assumption |
+| `Pixel_Tablet` (2560x1600) | `OK (49 tests)`: 46 passed, 3 skipped by assumption |
 
-`aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved` injects a provider that stops part-way through the
-write, in the app on both AVDs. The file is as before and the document stays unsaved.
-
-In the UI tests only the system file picker is stubbed, with `file://` results. No run used a cloud or other
-third-party document provider. These runs did not include the pass through the real system picker, or TalkBack.
+Real core `652d4a5` (ABI 1.3, `libnightlife_core.so` SHA-256
+`373038c0671c7b185bec384aaa06d7ec8174c9d489b8c0f9635b464f4196433c`). In the UI tests only the system file picker is
+stubbed, with `file://` results. No run used a cloud or other third-party document provider, the real system picker
+(last used on `0a72fbb`) or TalkBack.
 
 **An intermittent failure** seen once on the tablet with `0a72fbb` (`aLongDocumentFollowsTheCaretFromEndToEnd`, caret
-not reaching the last line after Ctrl+End) did not show in these runs. Its cause was never observed.
+not reaching the last line after Ctrl+End) did not show in those runs. Its cause was never observed.
 
 ### Host tests (macOS JVM, not Android evidence)
 
@@ -142,8 +151,10 @@ not reaching the last line after Ctrl+End) did not show in these runs. Its cause
 
 | Tests | Show |
 |---|---|
-| `SafeSaveTest` | A verified save; a failure part-way and a silent truncation are both restored; an unreadable file is left alone; a failed restore keeps the old copy; the draft store |
-| `CoreContractChecks` (also on the devices) | Word movement and deletion; refused edits change nothing; a cut that cannot reach the clipboard deletes nothing; oversize, broken, stalled, cancelled and late pastes change nothing; a toggle over many pages |
+| `SaveJournalTest` | Failures at open for writing, part-way, by silent truncation, at flush and at read-back all put the old file back; a kill after truncation and at several offsets, and during the restore, leaves a journal from which it is restored byte for byte |
+| `EditJournalTest` | The file format: an append is there when it returns; torn records; what a snapshot can express; syncing within the delay, grouped |
+| `CoreContractChecks`, recovery | Replaying the journal equals the live document after each scripted edit and each of 3,000 random ones (byte for byte, IME composition, undo and redo included); after compaction; after resuming a torn journal |
+| `CoreContractChecks`, the rest | Word movement and deletion; refused edits change nothing; a cut that cannot reach the clipboard deletes nothing; oversize, broken, stalled, cancelled and late pastes change nothing; a toggle over many pages |
 | `theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping`, `theReflowColumnFitsTheWindowWhateverTheDocumentsMargins` | The DR-0006 width rules, and the reflow column for margins from 0 to 2 inches |
 | `PageViewportTest`, `PageGapsTest` | Zoom, framing, panning, and the removal of page margins in Reflow |
 
@@ -151,9 +162,9 @@ not reaching the last line after Ctrl+End) did not show in these runs. Its cause
 
 | Files | From |
 |---|---|
-| 01-08, 13 | The phone run |
+| 01-08, 13 | The phone run on `c8be3fd` |
 | 14-reflow, 15-page-view | Both views of one document, phone |
-| 16-recovery-prompt, 17-save-failed | The prompt after a force-stop, and the injected save failure, phone |
+| 16-recovery-prompt, 17-save-failed | The prompt after a force-stop, and the injected save failure, phone. None yet of the interrupted-save prompt |
 | tablet-* | The same from the tablet run |
 | 09-12 | **From `0a72fbb`, not repeated:** 09-10 through the real system picker by hand, 11 dark theme, 12 the tablet ribbon. That build had neither view and cropped the side margins |
 
@@ -162,8 +173,9 @@ not reaching the last line after Ctrl+End) did not show in these runs. Its cause
 | Behaviour | Status |
 |---|---|
 | New, Open, Save, Save As, reopen | Verified (stubbed picker); Open and Save through the real picker on `0a72fbb` only |
-| Save keeps the old file on failure | Verified with an injected failure. **Not tried against a real provider** |
-| Recovery after the process dies | Verified by force-stop on both AVDs |
+| Save keeps the old file on failure | Verified with an injected failure on `c8be3fd`; the current code on the host. **Not tried against a real provider** |
+| Save survives the process dying mid-write | Host tests only. **Not run on a device** |
+| Edits survive the process dying | Host tests of the journal. **Not run on a device** in this form (`c8be3fd`'s debounced draft was) |
 | Unsaved-changes prompt | Verified on New, Open, Ctrl+W; Back seen by hand on `0a72fbb`. The dialog's Save button is not exercised |
 | Carlito at display-list positions, kerning and ligatures off | Verified |
 | Typing, Enter, Backspace, Shift+arrows, bold | Verified |
@@ -197,17 +209,18 @@ not reaching the last line after Ctrl+End) did not show in these runs. Its cause
 - Composition is minimal: the composing text is in the document (one undo step per word), a cursor position other than
   the end is not honoured, and cancelling an empty composition can leave a redo entry.
 - No selection handles, magnifier or context menu.
-- A save is not atomic (see Saving and recovery). A provider that publishes a write later than the read-back would be
-  reported as a failed save and have the old contents written back.
-- A process death within 1.5 s of an edit can lose that edit. The recovered document keeps neither its undo history
-  nor its link to the file, and content already dropped when the draft was written is not listed in its report.
-- If the dialog offering the earlier copy after a failed restore is dismissed, the copy stays in private storage with
-  no way back to it.
-- Drafts are written on the main thread. Two windows of the app would share one draft.
-- Swiping the app away does not prompt. The draft covers that case; it was tried with a force-stop, not with a swipe.
+- A save is not atomic (see Saving and recovery): after a kill mid-write the file is damaged until the app is next
+  started and the question answered. Another app reading it meanwhile sees the damage.
+- A provider that publishes a write later than the read-back would be reported as a failed save and have the old
+  content written back. One that grants no persistable permission leaves only "save to another file" after a restart.
+- A recovered document has no link to its file, and content already dropped by a compaction snapshot is not listed in
+  its report.
+- The journal's base is written and synced on the main thread when a document is opened, and each edit is appended on
+  it. Two windows of the app would share one journal.
+- Swiping the app away does not prompt. The journal covers that case; it has not been tried with a swipe.
 - The hardware Tab key moves focus and cannot type a tab. Clipboard is plain text. No print, find or replace.
 - No shaping or bidirectional layout. No per-character bounds for accessibility services.
-- After a core trap the app makes no further core calls, so changes since the last draft cannot be saved.
+- After a core trap the app makes no further core calls. Edits committed before it are in the journal.
 - Every edit still reads all paragraph texts from the core, so keystroke cost grows with document length even with
   range layout.
 - Placeholders are in the accessibility tree only while near the viewport.
