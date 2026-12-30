@@ -1,11 +1,11 @@
 # Core build and test results
 
-Measured on 2026-12-30 at commit `9c79e9c` (contract v1.4, with the refusals proposed for v1.5 in `docs/BRIDGE.md`), on macOS 15.8.3 arm64 (Apple M4) with Blood
-0.0.26. The output blocks are what `bridge/build_all.sh`, `bridge/tests/run_tests.sh` and `bridge/tests/perf/run.sh` printed, without the checkout
-path, linker warnings and the line for each hostile file.
+Measured on 2026-12-30 at commit `38d9d61` (contract v1.5), on macOS 15.8.3 arm64 (Apple M4) with Blood 0.0.26. The output blocks are what
+`bridge/build_all.sh`, `bridge/tests/run_tests.sh`, `bridge/tests/android.sh` and `bridge/tests/perf/run.sh` printed, without the checkout path,
+linker warnings and the line for each hostile file.
 
-**Not run at this commit: the iOS simulator and the Android emulator.** Both libraries were built. The last runs there were at `986fe57`, before the
-corrections of format-fidelity round 3. All of this was measured on battery in Low Power Mode, except where it says otherwise.
+The builds and tests, those in the iOS simulator and the Android emulator included, were run on battery in Low Power Mode. The speed table is from `0897050`,
+and the newest timing from `9c79e9c`; between that and `38d9d61` only the version number in the core changed.
 
 ## Targets
 
@@ -14,9 +14,9 @@ corrections of format-fidelity round 3. All of this was measured on battery in L
 | macos-arm64 | `macos-arm64/libnightlife_core.a` | yes | yes: every test. A dylib also builds and passes the contract test; it is not shipped |
 | macos-x64 | `macos-x64/libnightlife_core.dylib` | yes | contract test, under Rosetta; no Intel Mac |
 | ios-arm64 | `ios-arm64/libnightlife_core.a` | yes | no: there is no device |
-| ios-sim-arm64 | `ios-sim-arm64/libnightlife_core.a` | yes | contract test at `986fe57`, not at this commit |
+| ios-sim-arm64 | `ios-sim-arm64/libnightlife_core.a` | yes | contract test |
 | XCFramework | `NightlifeCore.xcframework` (iOS, iOS simulator, macOS arm64) | yes | as its slices |
-| android-arm64 | `android-arm64/libnightlife_core.so`, copied to `shells/android/.../jniLibs/arm64-v8a/` | yes | contract test at `986fe57`, in an emulator with Android 16; not at this commit, no device |
+| android-arm64 | `android-arm64/libnightlife_core.so`, copied to `shells/android/.../jniLibs/arm64-v8a/` | yes | contract test, in an emulator with Android 16; no device |
 | linux-x64 | `linux-x64/libnightlife_core.a` | yes | **no**: not linked or run, there is no Linux sysroot or machine here |
 | linux-x64 `.so` | none | **fails** | needs a glibc sysroot |
 | windows-x64 DLL | none | **fails** | needs the MSVC CRT import libraries |
@@ -24,28 +24,28 @@ corrections of format-fidelity round 3. All of this was measured on battery in L
 The iOS objects are built for iOS 17.4, so an app with an older deployment target gets linker warnings.
 
 ```
-== macos-arm64: OK (24 s)
+== macos-arm64: OK (3 s)
 ok: built nightlife_core -> bridge/out/macos-arm64/libnightlife_core.a
 bridge/out/macos-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-== macos-x64: OK (7 s)
+== macos-x64: OK (12 s)
 ok: built nightlife_core -> bridge/out/macos-x64/libnightlife_core.dylib
 bridge/out/macos-x64/libnightlife_core.dylib: Mach-O 64-bit dynamically linked shared library x86_64
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
 @rpath/libnightlife_core.dylib
-== ios-arm64: OK (10 s)
+== ios-arm64: OK (14 s)
 ok: built nightlife_core -> bridge/out/ios-arm64/libnightlife_core.a
 bridge/out/ios-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-== ios-sim-arm64: OK (22 s)
+== ios-sim-arm64: OK (16 s)
 ok: built nightlife_core -> bridge/out/ios-sim-arm64/libnightlife_core.a
 bridge/out/ios-sim-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-== android-arm64: OK (18 s)
+== android-arm64: OK (9 s)
 ok: built nightlife_core -> bridge/out/android-arm64/libnightlife_core.so
 bridge/out/android-arm64/libnightlife_core.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, stripped
 exports: 28 nl_* functions, same as nightlife.h
@@ -57,7 +57,7 @@ names: OK, 34 files, 1 libraries
   0x0000000000000001 (NEEDED)          Shared library: [libc.so]
   0x000000000000000e (SONAME)          Library soname: [libnightlife_core.so]
 copied to shells/android/app/src/main/jniLibs/arm64-v8a
-== linux-x64: OK (29 s)
+== linux-x64: OK (2 s)
 ok: built nightlife_core -> bridge/out/linux-x64/libnightlife_core.a
 bridge/out/linux-x64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
@@ -123,75 +123,78 @@ ok listed=0 picked=113 executed=100 passed=113 failed=0 skipped=0 refused=0 cach
 ok: built nightlife_core -> bridge/out/test/libcore.a
 == contract: ok
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2968 checks, 0 failures
-roundtrip: 25 files, 94 parts byte-identical when saved unedited; an edit changes only the main part and loses no element;
+contract_test: 3033 checks, 0 failures
+roundtrip: 26 files, 97 parts byte-identical when saved unedited; an edit changes only the main part and loses no element;
 splitting, joining and formatting keep the XML valid, the text whole and ids unique
-live heap: 454112 bytes, 24688 more with a context and an empty document
-live heap after 200 open-edit-save-free cycles over the corpus: +585456 bytes
-seed 5, resident MB: 20 20 21 21 21 21 22 22 22 22 end 23
-live heap at the end, everything freed: +767504 bytes
-rearranged XML: 12347 files, 8431 opened, edited, saved and read back
-fuzz_api: seed 5, 500000 ops, 2576460 calls, 0 failures; statuses: 0:2090192 1:149938 2:4511 3:7167 4:9877 5:1993 6:57427 7:255355
+live heap: 557888 bytes, 24784 more with a context and an empty document
+live heap after 200 open-edit-save-free cycles over the corpus: +859808 bytes
+seed 5, resident MB: 22 22 22 22 22 22 22 22 22 23 end 23
+live heap at the end, everything freed: +710576 bytes
+rearranged XML: 11923 files, 8254 opened, edited, saved and read back
+fuzz_api: seed 5, 500000 ops, 2558126 calls, 0 failures; statuses: 0:2075232 1:152273 2:4591 3:7056 4:10101 5:1928 6:56970 7:249975
 == trap_probe: ok
 ok: built nightlife_core -> bridge/out/test/libprobe.a
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 trap probe: status 0, trap code 4, message "trap: bounds_check in nightlife_core:nightlife.bridge.out_of_bounds at bridge/trap_probe.blood:13: index 5 out of bounds for len 1"
-contract_test: 3151 checks, 0 failures
+contract_test: 3216 checks, 0 failures
 == dylib: ok
 ok: built nightlife_core -> bridge/out/test/macos-arm64/libcore.dylib
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2968 checks, 0 failures
+contract_test: 3033 checks, 0 failures
 == macos_x64: ok
 ok: built nightlife_core -> bridge/out/test/macos-x64/libcore.dylib
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2968 checks, 0 failures
-== ios_sim: NOT RUN
+contract_test: 3033 checks, 0 failures
+== ios_sim: ok
 ok: built nightlife_core -> bridge/out/test/ios/libcore.a
-built, but not run (--no-device)
+digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
+contract_test: 3033 checks, 0 failures
+    iPhone 16e (7124D379-9D79-404D-BFC8-674BDE820D3D) (Shutdown) 
 == same_bytes: ok
 contract: digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 trap_probe: digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 dylib: digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 macos_x64: digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
+ios_sim: digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 == fuzz: ok
 ok: built nightlife_core -> bridge/out/test/libcore_asan.a
 planted leak found: FUZZ FAILURE seed=1 op=0: the heap grows with every open-edit-save cycle (status 0, trap 0: -)
-live heap: 54708 bytes, 29712 more with a context and an empty document
+live heap: 56879 bytes, 29712 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 1, resident MB: 380 424 469 511 513 515 515 515 513 514 end 514
+seed 1, resident MB: 395 436 483 515 518 520 523 525 508 513 end 517
 live heap at the end, everything freed: +148 bytes
-rearranged XML: 2459 files, 1681 opened, edited, saved and read back
-fuzz_api: seed 1, 100000 ops, 534316 calls, 0 failures; statuses: 0:437525 1:29789 2:950 3:1348 4:2430 5:726 6:11622 7:49926
-live heap: 54708 bytes, 29712 more with a context and an empty document
+rearranged XML: 2418 files, 1685 opened, edited, saved and read back
+fuzz_api: seed 1, 100000 ops, 549752 calls, 0 failures; statuses: 0:451424 1:29483 2:899 3:1481 4:2719 5:703 6:11487 7:51556
+live heap: 56879 bytes, 29712 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 2, resident MB: 379 424 473 507 507 508 510 510 510 510 end 510
-live heap at the end, everything freed: +220 bytes
-rearranged XML: 2399 files, 1649 opened, edited, saved and read back
-fuzz_api: seed 2, 100000 ops, 540239 calls, 0 failures; statuses: 0:441666 1:30888 2:946 3:1426 4:2438 5:740 6:11023 7:51112
-live heap: 54708 bytes, 29712 more with a context and an empty document
+seed 2, resident MB: 395 435 478 514 514 516 517 521 506 512 end 514
+live heap at the end, everything freed: +148 bytes
+rearranged XML: 2341 files, 1599 opened, edited, saved and read back
+fuzz_api: seed 2, 100000 ops, 526217 calls, 0 failures; statuses: 0:429495 1:30732 2:948 3:1372 4:2744 5:696 6:11389 7:48841
+live heap: 56879 bytes, 29712 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 3, resident MB: 379 422 470 507 507 510 514 515 514 513 end 515
+seed 3, resident MB: 395 433 480 513 518 519 521 522 501 512 end 517
 live heap at the end, everything freed: +220 bytes
-rearranged XML: 2410 files, 1638 opened, edited, saved and read back
-fuzz_api: seed 3, 100000 ops, 550574 calls, 0 failures; statuses: 0:451789 1:29590 2:927 3:1435 4:2458 5:742 6:11403 7:52230
+rearranged XML: 2335 files, 1584 opened, edited, saved and read back
+fuzz_api: seed 3, 100000 ops, 536121 calls, 0 failures; statuses: 0:439845 1:29630 2:911 3:1398 4:2698 5:696 6:11427 7:49516
 == native: ok
 native_width: 40 widths, 0 outside 0.5 pt and 0.5%, largest difference 0.002 pt (2.348 pt if not composed first)
 limits: 86 hostile files, 130 runs, all within bounds
 ```
 
-In the Android emulator, at `986fe57`:
+In the Android emulator:
 
 ```
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 1983 checks, 0 failures
+contract_test: 2433 checks, 0 failures
 same bytes as on this Mac
 Android 16, arm64-v8a, sdk_gphone64_arm64
 ```
 
-- **Fewer checks on Android** (1983 instead of 2583 at that commit): the test that opens contexts on ending threads does 50 rounds there instead of 200, with 4 checks each.
-- **Same bytes everywhere.** The digest covers layout, fidelity report and saved file of 18 of the 25 readable corpus files after an edit, the
-  same 18 as before, and it has not changed. It is the same on macOS arm64 and x64 now, and was in the iOS simulator and on Android at `986fe57`.
-  Linux and Windows were not run.
+- **Fewer checks on Android** (2433 instead of 3033): the test that opens contexts on ending threads does 50 rounds there instead of 200, with 4 checks each.
+- **Same bytes everywhere.** The digest covers layout, fidelity report and saved file of 18 of the 26 readable corpus files after an edit, the
+  same 18 as before, and it has not changed. It is the same on macOS arm64 and x64, in the iOS simulator and on Android. Linux and Windows
+  were not run.
 - **The fuzzer** also rearranges the XML of main parts (elements dropped, copied, inserted; attributes and namespace declarations added). About two
   thirds of those files open; each is edited, saved, opened again and compared.
 - **Leaks.** Counted exactly in the ASan build: 200 cycles must leave less than 100 bytes and the end less than 4096. A second build that
@@ -206,7 +209,7 @@ Android 16, arm64-v8a, sdk_gphone64_arm64
   Each must open or be refused within 2 s and 512 MB of memory; after an edit, accepted or refused, it must save and open again. The slowest open
   took 1.3 s and the largest peak was 411 MB, on this Mac. In a paragraph of 200,000 pictures the slowest key took 90 ms on battery in Low Power
   Mode, 88 ms on mains power with other builds running, and 44 to 47 ms in three runs outside the suite. The bound of 100 ms was missed in two runs of `0897050`, on battery in Low Power Mode
-  with an emulator running beside it: 110 to 118 ms. At `9c79e9c` it took 94 and 98 ms in the run above, and 101 and 102 ms, just over the bound, in the run
+  with an emulator running beside it: 110 to 118 ms. At `9c79e9c` it took 94 and 98 ms, at `38d9d61` 94 and 96 ms, and 101 and 102 ms, just over the bound, in the run
   from a long path at `3326db3`, both in Low Power Mode. Timed in turns with it, the core of `e415705` took as long: 95 to 97 ms against 95 to 98. The core of the last review, `727bce5`, took as long in turns with this one (medians 124 and 125 ms).
 - **One after the other.** The block above is `run_tests.sh --serial`. With `--no-device` the iOS test is built and not run. Without `--serial` the steps
   run side by side, but Blood builds and tests take turns through
@@ -241,7 +244,7 @@ is not in the document, so no save can keep it.
 | Safety net | `nl_txn_commit` writes the edited paragraphs and reads them back before it accepts. If text or names differ, or it does not read, everything since the begin is undone and the call says so | `save_tests.blood`: "an edit whose result would not save is undone at commit"; `test_failed_commit` in `contract_test.c` (build with `trap_probe.blood`) |
 | Random edits | after every commit a full save must work: links, tracked insertions and moves, content controls and fields in each other, stray field ends, pictures | `save_tests.blood`: "SEC-29, SEC-30: after every commit the document can be saved" |
 
-The random test covers 1,600 documents in each run of the suite. With other seeds it ran over 20,000 documents at this commit, and over 60,000
+The random test covers 1,600 documents in each run of the suite. With other seeds it ran over 20,000 documents at `0897050`, and over 60,000
 at `727bce5`, without a failed save. On the engine before the fix it failed at document 47. With one of the two bugs put back into a scratch copy the safety
 net refused the edits in question, and all accepted ones of 20,000 documents could be saved.
 
@@ -274,9 +277,9 @@ SEC-25, SEC-26 and SEC-27 are open.
 
 Eight of the new Blood tests were run on the engine before the corrections: all eight failed there. Ten mistakes were put into scratch copies of the
 engine, one at a time: nine were caught, and the tenth changes nothing, since another check covers it. The random test now also makes runs with declarations of their own,
-`xml:space`, locked controls, prompts and US-ASCII parts; with other seeds it ran over 24,000 documents at this commit.
+`xml:space`, locked controls, prompts and US-ASCII parts; with other seeds it ran over 24,000 documents at `9c79e9c`.
 
-New bounds came with this. A paragraph mark with more than the four tracked changes that the format has is kept as it is and cannot be edited. Ten hostile files
+New bounds came with this. A paragraph mark with more than the four tracked changes that the format has is kept as it is and cannot be edited (`test_odd_markup`; `26-crowded-end.docx`). Ten hostile files
 (`ff13-` to `ff18-`) cover what the corrections hold for each element.
 
 ## Speed
@@ -364,7 +367,7 @@ breaks all its lines again and is checked at commit; 7.3 ms here, about 6 ms bef
 - Splitting a paragraph copies the record of its earlier format (`w:pPrChange`, `w:rPrChange`) to both parts, each with its own id.
 - Data that a content control is bound to is never written, so such controls are read-only (NL-FU-002).
 - When a whole prompt in a content control is deleted, text typed there goes beside the control, which stays and is empty.
-- A part that is declared as US-ASCII and has other bytes is refused.
+- A part that is declared as US-ASCII and has other bytes is refused (`95-ascii-bytes.docx`).
 - Moving tracked line breaks with many declared names takes time. In 90,000 paragraphs whose marks each declare 32 names and have all four tracked changes, close to the largest
   part the core reads, opening took 1.9 s and saving 2.1 s, in Low Power Mode. Before the corrections it was 1.1 and 1.3 s. The hostile file `ff18-ends-each` has 25,000 of them.
 - Calls are synchronous. All corpus files are synthetic; no file written by another office suite has been tested, and no saved file has been opened in one.
