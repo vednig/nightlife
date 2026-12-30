@@ -25,3 +25,11 @@ Status: decided by the orchestrator (2026-12-30), following the DR-0005 and DR-0
 2. Only the **format-fidelity** critic, as owner, verifies FF-013..FF-018, using its round-3 repros. No other critic may waive them.
 3. The core becomes the integration base only once FF-013 and FF-014 are closed by that re-check.
 4. If the cycle changes refusal rules or statuses in a way BRIDGE.md states, the versioning rule applies: v1.5.
+
+## Addendum 1: targeted re-check (reports/round-3/format-fidelity-targeted.json)
+- FAIL 82 at t3/docx-core-bridge-slice@dc615c9 (code 38d9d61, contract v1.5).
+- **FF-013 and FF-014 are closed**, which meets the integration condition in item 3. FF-015, FF-017 and FF-018 are closed. The original FF-016 repros are closed.
+- **New major FF-019, a regression from the FF-016 fix:** an accepted edit (typing, delete, Enter, bold) can leave a document that cannot be saved. The commit returns OK, then save returns NL_E_INTERNAL until the edit is undone. The trigger is narrow: one prefix bound to the Word namespace in one place and to another namespace on a run.
+  - The commit-time safety net (unsaveable results are refused) did NOT catch it. That gap must be closed too.
+- New minors: FF-020 (Enter just after a locked control that ends in a nested item is wrongly refused) and FF-021 (selecting a control's whole text and typing puts the text outside the control and empties it; this predates the cycle).
+- Status: the core may NOT become the integration base while FF-019 is open (it is a major, and the same class as the former SEC-29/30 blockers). The next step is decided below.
