@@ -88,16 +88,19 @@ result saves to the same bytes, undo history included. The journal then carries 
 "Recover unsaved changes to <name>?" A recovered document has no file, so Save asks where to put it.
 
 A full snapshot replaces base and edits (**compaction**) after 5,000 edits, or after a write to the journal fails (a
-notice says so). A snapshot has no history behind it: an undo that reaches past it takes another snapshot, and
-formatting chosen on a still-empty paragraph before it is not kept (the core does not keep it across a save either).
+notice says so). A snapshot has no history behind it: an undo that reaches past it takes another snapshot.
 
 ## Editing
 
 - **By word.** Ctrl+Right goes to the end of the next word and Ctrl+Left to the start of the previous one, skipping
   spaces and punctuation, as Android text fields do. Ctrl+Delete and Ctrl+Backspace remove the same span. A double tap
   selects the word, space or punctuation run under it.
-- **Refused edits.** The core refuses an edit that would take a document over its limits. Its sentence is shown in a
-  dialog and the document is as it was.
+- **Format at a caret.** With nothing selected, Bold, Italic and Underline (buttons or Ctrl+B, I, U) are held by the
+  shell and applied to the next text inserted, in the same undo step. Moving the caret drops them. A selection set to
+  where it already is, which input methods do, does not.
+- **Refused edits.** The core refuses an edit that would take a document over its limits, when asked or at the commit.
+  Its sentence is shown in a dialog; the document, caret and selection are as they were; the edit journal does not
+  record it. A refused commit is already undone and closed by the core, so the shell does not abort it.
 - **Range layout only.** The shell never asks for a whole layout.
 - **Clipboard.** Cut and copy take at most 200,000 UTF-16 units; above that they show an error. Cut deletes only after
   reading the clipboard back, so a write that fails or is silently ignored deletes nothing. A clipboard call that
@@ -142,18 +145,20 @@ not reaching the last line after Ctrl+End) did not show in those runs. Its cause
 
 ### Host tests (macOS JVM, not Android evidence)
 
-`testsupport/host_tests.sh`, core `652d4a5`:
+`testsupport/host_tests.sh`, core `727bce5` (ABI 1.3; the Android `libnightlife_core.so` of that build has SHA-256
+`4be92ac06b40a8ba1b4da07fcccc29a53f2f26d76a28fe825b723ffd0bf8f3a2`):
 
 | Core | Tests | Failures | Skipped by assumption |
 |---|---|---|---|
-| Real, built for macOS, with its DOCX corpus | 78 | 0 | trap |
-| Test double | 78 | 0 | loss by editing; an edit over the core's limits; corpus walk |
+| Real, built for macOS, with its DOCX corpus | 101 | 0 | trap |
+| Test double | 101 | 0 | loss by editing; an edit over the core's limits; corpus walk; undo back to clean; the empty line's format (two tests) |
 
 | Tests | Show |
 |---|---|
 | `SaveJournalTest` | Failures at open for writing, part-way, by silent truncation, at flush and at read-back all put the old file back; a kill after truncation and at several offsets, and during the restore, leaves a journal from which it is restored byte for byte |
 | `EditJournalTest` | The file format: an append is there when it returns; torn records; what a snapshot can express; syncing within the delay, grouped |
-| `CoreContractChecks`, recovery | Replaying the journal equals the live document after each scripted edit and each of 3,000 random ones (byte for byte, IME composition, undo and redo included); after compaction; after resuming a torn journal |
+| `CoreContractChecks`, recovery | Replaying the journal equals the live document after each scripted edit and each of 3,000 random ones (byte for byte, IME composition, undo and redo included); after compaction, also with random edits and snapshots along the way; after resuming a torn journal |
+| `CoreContractChecks`, commit and format | A refused commit (staged: the real core is not known to refuse one) is not aborted or journalled and keeps text and selection; a format chosen at a caret goes on the next text in one undo step; an empty line keeps its format through a save |
 | `CoreContractChecks`, the rest | Word movement and deletion; refused edits change nothing; a cut that cannot reach the clipboard deletes nothing; oversize, broken, stalled, cancelled and late pastes change nothing; a toggle over many pages |
 | `theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping`, `theReflowColumnFitsTheWindowWhateverTheDocumentsMargins` | The DR-0006 width rules, and the reflow column for margins from 0 to 2 inches |
 | `PageViewportTest`, `PageGapsTest` | Zoom, framing, panning, and the removal of page margins in Reflow |
