@@ -154,6 +154,8 @@ pub fn BodyReader.new(t: Tree, location: str, limits: nightlife.model.Limits, pu
     for a in t.attributes(body) {
         if a.1 != n.uri && (a.0 == declaration_of(n.w) || (n.attr != "" && a.0 == declaration_of(n.attr))) { fail .Refused { why: ODD_NAMES } }
     }
+    // The check of an edit repeats them, and no reader of names expects them to be long.
+    for i in [root, body] { if t.nodes[i].end - t.nodes[i].start > MAX_FRAME { fail .Refused { why: ODD_NAMES } } }
     for i in [root, body] {
         for a in t.attributes(i) { if is_declaration(a.0) && (a.0.len() > MAX_URI || a.1.len() > MAX_URI) { fail .Refused { why: ODD_NAMES } } }
     }
@@ -163,6 +165,9 @@ pub fn BodyReader.new(t: Tree, location: str, limits: nightlife.model.Limits, pu
         body, at: t.first(body), paras: 0, count: 0, last_section: .None, section: "", sections: 0, base,
     }
 }
+
+/// Longest start tag of the root and of the body. Real ones have a few thousand bytes.
+const MAX_FRAME: u32 = 262_144
 
 /// Memory of a document besides its blocks, and of a block that is not a paragraph.
 const BASE: u64 = 65_536

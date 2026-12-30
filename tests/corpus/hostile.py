@@ -125,6 +125,15 @@ def files():
     yield "sec21-fat-fits", package(f"<w:p>{lean}</w:p>")
     # reports/round-3/security-ip-core-targeted.json
     yield "sec28-beside-fat", package(f"<w:p><w:r><w:t>hello ordinary paragraph</w:t></w:r></w:p><w:p>{fat * 255}</w:p>")
+    # reports/round-3/security-ip-core-targeted-2.json: a huge start tag of the root, and one just below the limit.
+    line = "<w:p><w:r><w:t>hello</w:t></w:r></w:p>" * 3
+    root = f'<w:document xmlns:w="{W}" xmlns:x="urn:x" x:a="'
+    yield "sec32-root60", package("", main=f'{root}{"s" * 62_000_000}"><w:body>{line}</w:body></w:document>')
+    yield "sec32-rootfat100", package("", main=f'{root}{"s" * 52_000_000}"><w:body>{line}<w:p>{fat * 100}</w:p></w:body></w:document>')
+    yield "sec32-body60", package("", main=f'<w:document xmlns:w="{W}"><w:body a="{"s" * 62_000_000}">{line}</w:body></w:document>')
+    yield "sec32-root-fits", package("", main=f'{root}{"s" * 261_000}"><w:body>{line}</w:body></w:document>')
+    names = "".join(f' xmlns:q{i}="u"' for i in range(16_000))
+    yield "sec32-names-fit", package("", main=f'<w:document xmlns:w="{W}"{names}><w:body>{line}</w:body></w:document>')
     yield "sec22-scopes", package("".join(
         "<w:p><w:hyperlink" + "".join(f' xmlns:p{k}="{i}"' for k in range(32)) + "></w:hyperlink></w:p>" for i in range(110_000)))
     wrong = ('<w:proofErr w:type="spellStart"/><w:r w:rsidR="00A1B2C3"><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr>'
