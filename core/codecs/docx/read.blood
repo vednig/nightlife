@@ -196,8 +196,10 @@ pub fn BodyReader.next(mut b: BodyReader, t: Tree) -> Option<nightlife.model.Blo
     if c >= t.end(b.body) { return .None }
     b.at = t.next(c)
     let span = t.span(c)
-    let made: nightlife.model.Block = if b.r.n.is(t, c, "p") && !rebinds(t, b.r.n, c) && !too_many_names(t, b.r.n, c) {
-        let p = read_paragraph(t, mut b.r, c)
+    let is_text = b.r.n.is(t, c, "p") && !rebinds(t, b.r.n, c)
+    let (crowded, props): (bool, Option<u64>) = if is_text { find_props(t, b.r.n, c) } else { (true, .None) }
+    let made: nightlife.model.Block = if !crowded {
+        let p = read_paragraph(t, mut b.r, c, props)
         if p.section != "" { b.sections += 1 }
         b.paras += 1
         p.weight = .{ held: p.weight.held, out: span.end - span.start, nodes: b.at - c }
@@ -286,18 +288,21 @@ priv fn rebinds(t: Tree, n: Names, i: u64) -> bool {
     false
 }
 
-/// More declarations on the paragraph or its properties than an edit may repeat?
-priv fn too_many_names(t: Tree, n: Names, i: u64) -> bool {
-    if is_crowded(t, i) { return true }
+/// More declarations on the paragraph or its properties than an edit may repeat? And its properties, if any.
+priv fn find_props(t: Tree, n: Names, i: u64) -> (bool, Option<u64>) {
+    let first: Option<u64> = .None
     let c = t.first(i)
     let stop = t.end(i)
     while c < stop {
         // One look at each child: a paragraph can have hundreds of thousands.
         let k = t.nodes[c]
-        if (k.end - k.name_end).to_u64() >= LEAST_CROWDED && n.is(t, c, "pPr") && is_crowded(t, c) { return true }
+        if n.is(t, c, "pPr") {
+            if is_crowded(t, c) { return (true, .None) }
+            if first.is_none() { first = .Some(c) }
+        }
         c = k.close.to_u64() + 1
     }
-    false
+    (is_crowded(t, i), first)
 }
 
 /// A tag with less behind its name is too short for more than `MAX_DECLARED` declarations.
@@ -320,7 +325,8 @@ priv fn attr_text(list: Vec<(str, str)>) -> str {
     std.text.from_utf8_lossy(out)
 }
 
-priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragraph {
+/// `at` is where the paragraph's properties are, if it has any.
+priv fn read_paragraph(t: Tree, mut r: Reader, i: u64, at: Option<u64>) -> nightlife.model.Paragraph {
     let items = Items { list: [], roles: [], room: r.room, full: false, lean: r.purpose != .Hold }
     let attrs = t.attrs_raw(i)
     let all = scan_attributes(attrs)
@@ -332,43 +338,39 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
     let mark = ""
     let mark_fmt: u32 = 0
     let page_before = false
-    let c = t.first(i)
-    let from = c
-    while c < t.end(i) {
-        if r.n.is(t, c, "pPr") && props == "" {
-            // Leading only: anything before it (whitespace) is not content.
-            let k = t.first(c)
-            let kept = "<${r.n.w}pPr${t.attrs_raw(c)}>"
-            props_scope = r.below(scope, t.attributes(c), mut items)
-            while k < t.end(c) {
-                if r.n.is(t, k, "sectPr") {
-                    section = t.raw(k)
-                    r.note("w:sectPr", .NotRendered)
-                    note_section(t, mut r, k)
-                } else {
-                    kept.push(t.raw(k))
-                    if r.n.is(t, k, "rPr") {
-                        mark = mark_props(r.n, t, k)
-                        let x = t.first(k)
-                        while x < t.end(k) {
-                            if r.n.local(t, x) is .Some(l) && is_revision(l) { r.note("w:$l", .Preserved) }
-                            x = t.next(x)
-                        }
-                        mark_fmt = read_format(r.n, t, k)
-                    } else if r.n.is(t, k, "pageBreakBefore") {
-                        page_before = is_on(r.n, t, k)
-                    } else if t.is_element(k) {
-                        r.note(r.n.display(t, k), .NotRendered)
+    let from = t.first(i)
+    if at is .Some(c) {
+        // Leading only: anything before it (whitespace) is not content.
+        let k = t.first(c)
+        let kept = "<${r.n.w}pPr${t.attrs_raw(c)}>"
+        props_scope = r.below(scope, t.attributes(c), mut items)
+        while k < t.end(c) {
+            if r.n.is(t, k, "sectPr") {
+                section = t.raw(k)
+                r.note("w:sectPr", .NotRendered)
+                note_section(t, mut r, k)
+            } else {
+                kept.push(t.raw(k))
+                if r.n.is(t, k, "rPr") {
+                    mark = mark_props(r.n, t, k)
+                    let x = t.first(k)
+                    while x < t.end(k) {
+                        if r.n.local(t, x) is .Some(l) && is_revision(l) { r.note("w:$l", .Preserved) }
+                        x = t.next(x)
                     }
+                    mark_fmt = read_format(r.n, t, k)
+                } else if r.n.is(t, k, "pageBreakBefore") {
+                    page_before = is_on(r.n, t, k)
+                } else if t.is_element(k) {
+                    r.note(r.n.display(t, k), .NotRendered)
                 }
-                k = t.next(k)
             }
-            kept.push("</${r.n.w}pPr>")
-            props = move kept
-            read_inlines(t, mut r, from, c, 0, scope, mut items)
-            from = t.next(c)
+            k = t.next(k)
         }
-        c = t.next(c)
+        kept.push("</${r.n.w}pPr>")
+        props = move kept
+        read_inlines(t, mut r, from, c, 0, scope, mut items)
+        from = t.next(c)
     }
     read_inlines(t, mut r, from, t.end(i), 0, scope, mut items)
     let Items { list, roles, full, said, spoke, held, .. } = move items

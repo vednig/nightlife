@@ -348,17 +348,19 @@ priv fn Docx.check_edited(d: Docx) fails { DocxError } {
     for i in at { if blocks[i] is .Para { p } { write_paragraph(mut out, d.src, d.names, d.scopes, p.view(), mut ids)? } }
     out.push_str(d.frame.1)
     let t = Tree.parse(out.into_vec())?
-    t.check_names()?
+    let own = true
     let from = BodyReader.new(t, d.main, d.limits, .Compare)?
     let real = nightlife.model.Weight {}
     for i in at {
         let .Some(b) = from.next(t)? else { fail broken(.Internal { why: "a paragraph is gone" }) }
         if b is .Para { p } && blocks[i] is .Para { p: q } {
-            d.same_paragraph(t, i, q.view(), p.view())?
+            let verbatim = d.same_paragraph(t, i, q.view(), p.view())?
+            own = own && verbatim
             real = real.plus(p.view().weight)
         } else { fail broken(.Internal { why: "a paragraph became something else" }) }
     }
     if from.next(t)? is .Some(_) { fail broken(.Internal { why: "one paragraph became two" }) }
+    if !own { t.check_names()? }
     real.held += from.scopes_held()
     // The budget trusts these estimates. Should one ever be too low, only a real save can tell.
     if real.held > said.held + d.scopes.held() || real.out > said.out || real.nodes > said.nodes { let _ = d.read_back(d.main_xml()?)? }
@@ -375,10 +377,10 @@ pub fn Docx.read_back(d: Docx, move xml_out: Vec<u8>) -> Vec<u8> fails { DocxErr
         // One block at a time: a second copy of the whole document would double the memory.
         let next = from.next(t) catch { e => fail broken(e) }
         if next is .Some(b) {
-            if b is .Para { p } { d.same_paragraph(t, at, d.paragraph(at)?, p.view())?; at += 1 }
+            if b is .Para { p } { let _ = d.same_paragraph(t, at, d.paragraph(at)?, p.view())?; at += 1 }
         } else { break }
     }
-    if from.missing().is_some() { d.same_paragraph(t, at, d.paragraph(at)?, unwritten_paragraph())?; at += 1 }
+    if from.missing().is_some() { let _ = d.same_paragraph(t, at, d.paragraph(at)?, unwritten_paragraph())?; at += 1 }
     let _ = from.finish(t) catch { e => fail broken(e) }
     if at != d.doc.paragraph_count() { fail .Internal { why: "refusing to write a document that would open with $at paragraphs" } }
     let Tree { src, .. } = move t
@@ -392,24 +394,22 @@ priv fn Docx.paragraph(d: Docx, at: u64) -> view nightlife.model.Paragraph fails
     d.doc.paragraph(at) catch { _ => fail .Internal { why: "no paragraph $at" } }
 }
 
-/// Paragraph `at` is `q` in the model and `p` as read from `t`.
-priv fn Docx.same_paragraph(d: Docx, t: Tree, at: u64, q: nightlife.model.Paragraph, p: nightlife.model.Paragraph) fails { DocxError } {
+/// Paragraph `at` is `q` in the model and `p` as read from `t`. Says whether `q` was written with its own markup, byte
+/// for byte, and without declarations around it: then it uses no prefix that is not declared either.
+priv fn Docx.same_paragraph(d: Docx, t: Tree, at: u64, q: nightlife.model.Paragraph, p: nightlife.model.Paragraph) -> bool fails { DocxError } {
     if q.text() != p.text() { fail .Internal { why: "refusing to write a document that would open with another text in paragraph $at" } }
     if q.origin.is_none() && empty_text(q) is .Some(a) && q.inlines[a.0] is .Text { fmt, .. } {
         let kept = if empty_text(p) is .Some(b) && p.inlines[b.0] is .Text { fmt: f, .. } { f == fmt } else { false }
         if !kept { fail .Internal { why: "refusing to write a document that would open with another format in the empty paragraph $at" } }
     }
-    if !(d.same_names(t, q, p) ?? false) { fail .Internal { why: "refusing to write a document with other XML namespaces in paragraph $at" } }
-}
-
-/// Does paragraph `q` of the model, if it was edited, have the same names as `p` read from `t`?
-priv fn Docx.same_names(d: Docx, t: Tree, q: nightlife.model.Paragraph, p: nightlife.model.Paragraph) -> bool fails { DocxError } {
-    if q.origin.is_some() { return true }
-    let .Some(span) = p.origin else { return false }
-    if span.end == 0 { return true }
-    let props = d.scopes.props_of(d.names, q)?
-    if is_verbatim(d.names, q, props, t.src[span.start..span.end]) { return true }
-    d.names_match(t, q, span)?
+    if q.origin.is_some() { return false }
+    if p.origin is .Some(span) {
+        if span.end == 0 { return false }
+        let props = d.scopes.props_of(d.names, q)?
+        if is_verbatim(d.names, q, props, t.src[span.start..span.end]) { return props == q.props }
+        if d.names_match(t, q, span) ?? false { return false }
+    }
+    fail .Internal { why: "refusing to write a document with other XML namespaces in paragraph $at" }
 }
 
 /// Are the names in the paragraph at `span` of `t` those that `q` must have?
