@@ -328,6 +328,36 @@ final class HostedTests: XCTestCase {
         XCTAssertNil(window.attachedSheet)
     }
 
+    /// The real core refuses the commit that joins the first two paragraphs of this file (contract v1.4).
+    func testRefusedCommitShowsAMessageAndKeepsTheDocument() throws {
+        try XCTSkipIf(Engine.isTestDouble, "the double has no limits")
+        let document = try open(fixture("refused-commit.docx")), window = try window(document), editor = try XCTUnwrap(document.editor)
+        let before = try text(document), start = TextPosition(para: 1, byte: 0)
+        try press("down", .command)
+        editor.select(anchor: start, head: start)
+        try press("b", .command)
+        XCTAssertEqual(editor.format, [.bold])
+        try press("delete")
+        wait("the message") { window.attachedSheet != nil }
+        let views = sequence(state: [try XCTUnwrap(window.attachedSheet?.contentView)]) { (rest: inout [NSView]) -> NSView? in
+            guard let view = rest.popLast() else { return nil }
+            rest += view.subviews
+            return view
+        }
+        let shown = views.compactMap { ($0 as? NSTextField)?.stringValue }
+        XCTAssertTrue(shown.contains { $0.contains("This change can't be saved correctly, so it was not made. Nothing was changed.") }, "\(shown)")
+        try snap("19-refused-commit", document)
+        window.endSheet(try XCTUnwrap(window.attachedSheet))
+        XCTAssertTrue(document.editor === editor)
+        XCTAssertEqual(try text(document), before)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertEqual(editor.head, start)
+        XCTAssertEqual(editor.format, [.bold], "the pending format is kept")
+        try press("x")
+        XCTAssertEqual(try text(document), [before[0], "x" + before[1], before[2]])
+        XCTAssertNil(window.attachedSheet)
+    }
+
     /// The word being composed stays on screen, its message appears once, and a save doesn't leave the word out.
     func testRefusedCompositionStaysAndStopsASave() throws {
         try XCTSkipIf(Engine.isTestDouble, "the double has no limits")

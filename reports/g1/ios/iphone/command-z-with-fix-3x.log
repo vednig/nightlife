@@ -1,0 +1,214 @@
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project NightWord.xcodeproj -scheme NightWordMobile -configuration Debug -destination "platform=iOS Simulator,id=91A981F4-4BD5-445F-A083-F5F35FB0951F" -derivedDataPath build/xcode -resultBundlePath build/ios-Debug-89785.xcresult -parallel-testing-enabled NO -test-iterations 3 "-only-testing:NightWordMobileUITests/MobileEditFlowTests/testUndoAndRedoHaveOneControlAndAShortcut"
+
+Running tests repeatedly 3 times.
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  NightlifeKit: NightlifeKit
+
+Writing result bundle at path:
+	build/ios-Debug-89785.xcresult
+
+2026-12-30 16:38:58.010346+0530 NightWordMobileUITests-Runner[89807:1482238] [Default] Running tests...
+    t =      nans Interface orientation changed to Portrait
+Test Suite 'Selected tests' started at 2026-12-30 16:38:59.838.
+Test Suite 'NightWordMobileUITests.xctest' started at 2026-12-30 16:38:59.839.
+Test Suite 'MobileEditFlowTests' started at 2026-12-30 16:38:59.839.
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testUndoAndRedoHaveOneControlAndAShortcut]' started (Iteration 1 of 3).
+    t =     0.00s Start Test at 2026-12-30 16:38:59.840
+    t =     0.02s Set Up
+    t =     0.02s     Open org.nightlife.nightword.mobile
+    t =     0.03s         Launch org.nightlife.nightword.mobile
+    t =     0.85s             Setting up automation session
+    t =     1.86s             Wait for org.nightlife.nightword.mobile to idle
+    t =     3.18s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     4.21s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     4.22s             Checking existence of `"document.canvas" Any`
+    t =     4.33s Find the "document.canvas" Any
+    t =     4.38s Find the "document.canvas" Any
+    t =     4.43s Tap "document.canvas" Any[0.00, 0.00] -> (196.5, 44.0)
+    t =     4.43s     Wait for org.nightlife.nightword.mobile to idle
+    t =     4.43s     Find the "document.canvas" Any
+    t =     4.48s     Check for interrupting elements affecting "document.canvas" TextView
+    t =     4.51s     Synthesize event
+    t =     4.51s         Find the "document.canvas" TextView
+    t =     4.56s         Find the "document.canvas" TextView
+    t =     4.61s         Find the "document.canvas" TextView
+    t =     4.94s     Wait for org.nightlife.nightword.mobile to idle
+    t =     4.98s Waiting 5.0s for Keyboard (First Match) to exist
+    t =     6.01s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =     6.01s         Checking existence of `Keyboard (First Match)`
+    t =     6.03s Checking existence of `"Continue" Button`
+    t =     6.13s Type 'ab' into Target Application 'org.nightlife.nightword.mobile'
+    t =     6.13s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.14s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     6.16s     Check for interrupting elements affecting "NightWord" Application
+    t =     6.19s     Synthesize event
+    t =     6.19s         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t =     6.45s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.45s Get number of matches for: Elements matching predicate '"edit.undo" IN identifiers'
+    t =     6.51s Get number of matches for: Elements matching predicate 'label == "Undo"'
+    t =     6.54s Get number of matches for: Elements matching predicate '"edit.redo" IN identifiers'
+    t =     6.58s Get number of matches for: Elements matching predicate 'label == "Redo"'
+    t =     6.70s Added attachment named '25-one-undo'
+    t =     6.70s Type '→' key (XCUIKeyboardKeyRightArrow) with no modifiers
+    t =     6.70s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.71s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     6.73s     Check for interrupting elements affecting "NightWord" Application
+    t =     6.77s     Synthesize event
+    t =     7.10s     Wait for org.nightlife.nightword.mobile to idle
+    t =     8.34s Type 'z' key with modifiers '⌘' (0x10)
+    t =     8.34s     Wait for org.nightlife.nightword.mobile to idle
+    t =     8.69s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     8.72s     Check for interrupting elements affecting "NightWord" Application
+    t =     8.75s     Synthesize event
+    t =     9.10s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.36s Find the "document.canvas" Any
+    t =    11.52s Type 'z' key with modifiers '⌘⇧' (0x12)
+    t =    11.52s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.52s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =    11.55s     Check for interrupting elements affecting "NightWord" Application
+    t =    11.58s     Synthesize event
+    t =    11.92s     Wait for org.nightlife.nightword.mobile to idle
+    t =    14.20s Find the "document.canvas" Any
+    t =    14.35s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testUndoAndRedoHaveOneControlAndAShortcut]' passed (14.597 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testUndoAndRedoHaveOneControlAndAShortcut]' started (Iteration 2 of 3).
+    t =     0.00s Start Test at 2026-12-30 16:39:14.438
+    t =     0.04s Set Up
+    t =     0.04s     Open org.nightlife.nightword.mobile
+    t =     0.04s         Launch org.nightlife.nightword.mobile
+    t =     0.04s             Terminate org.nightlife.nightword.mobile:89811
+    t =     1.29s             Setting up automation session
+    t =     2.39s             Wait for org.nightlife.nightword.mobile to idle
+    t =     3.74s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     4.77s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     4.78s             Checking existence of `"document.canvas" Any`
+    t =     4.91s Find the "document.canvas" Any
+    t =     4.96s Find the "document.canvas" Any
+    t =     5.01s Tap "document.canvas" Any[0.00, 0.00] -> (196.5, 44.0)
+    t =     5.01s     Wait for org.nightlife.nightword.mobile to idle
+    t =     5.01s     Find the "document.canvas" Any
+    t =     5.06s     Check for interrupting elements affecting "document.canvas" TextView
+    t =     5.10s     Synthesize event
+    t =     5.10s         Find the "document.canvas" TextView
+    t =     5.15s         Find the "document.canvas" TextView
+    t =     5.21s         Find the "document.canvas" TextView
+    t =     5.54s     Wait for org.nightlife.nightword.mobile to idle
+    t =     5.59s Waiting 5.0s for Keyboard (First Match) to exist
+    t =     6.62s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =     6.62s         Checking existence of `Keyboard (First Match)`
+    t =     6.65s Checking existence of `"Continue" Button`
+    t =     6.75s Type 'ab' into Target Application 'org.nightlife.nightword.mobile'
+    t =     6.75s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.75s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     6.77s     Check for interrupting elements affecting "NightWord" Application
+    t =     6.81s     Synthesize event
+    t =     6.81s         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t =     7.06s     Wait for org.nightlife.nightword.mobile to idle
+    t =     7.06s Get number of matches for: Elements matching predicate '"edit.undo" IN identifiers'
+    t =     7.11s Get number of matches for: Elements matching predicate 'label == "Undo"'
+    t =     7.15s Get number of matches for: Elements matching predicate '"edit.redo" IN identifiers'
+    t =     7.18s Get number of matches for: Elements matching predicate 'label == "Redo"'
+    t =     7.30s Added attachment named '25-one-undo'
+    t =     7.30s Type '→' key (XCUIKeyboardKeyRightArrow) with no modifiers
+    t =     7.30s     Wait for org.nightlife.nightword.mobile to idle
+    t =     7.30s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     7.32s     Check for interrupting elements affecting "NightWord" Application
+    t =     7.36s     Synthesize event
+    t =     7.71s     Wait for org.nightlife.nightword.mobile to idle
+    t =     8.93s Type 'z' key with modifiers '⌘' (0x10)
+    t =     8.93s     Wait for org.nightlife.nightword.mobile to idle
+    t =     9.29s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     9.31s     Check for interrupting elements affecting "NightWord" Application
+    t =     9.35s     Synthesize event
+    t =     9.69s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.95s Find the "document.canvas" Any
+    t =    12.10s Type 'z' key with modifiers '⌘⇧' (0x12)
+    t =    12.10s     Wait for org.nightlife.nightword.mobile to idle
+    t =    12.11s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =    12.13s     Check for interrupting elements affecting "NightWord" Application
+    t =    12.16s     Synthesize event
+    t =    12.51s     Wait for org.nightlife.nightword.mobile to idle
+    t =    14.76s Find the "document.canvas" Any
+    t =    14.91s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testUndoAndRedoHaveOneControlAndAShortcut]' passed (15.142 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testUndoAndRedoHaveOneControlAndAShortcut]' started (Iteration 3 of 3).
+    t =     0.00s Start Test at 2026-12-30 16:39:29.581
+    t =     0.03s Set Up
+    t =     0.03s     Open org.nightlife.nightword.mobile
+    t =     0.03s         Launch org.nightlife.nightword.mobile
+    t =     0.03s             Terminate org.nightlife.nightword.mobile:89828
+    t =     1.30s             Setting up automation session
+    t =     2.30s             Wait for org.nightlife.nightword.mobile to idle
+    t =     3.62s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     4.65s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     4.65s             Checking existence of `"document.canvas" Any`
+    t =     4.77s Find the "document.canvas" Any
+    t =     4.82s Find the "document.canvas" Any
+    t =     4.87s Tap "document.canvas" Any[0.00, 0.00] -> (196.5, 44.0)
+    t =     4.87s     Wait for org.nightlife.nightword.mobile to idle
+    t =     4.87s     Find the "document.canvas" Any
+    t =     4.92s     Check for interrupting elements affecting "document.canvas" TextView
+    t =     4.95s     Synthesize event
+    t =     4.95s         Find the "document.canvas" TextView
+    t =     5.00s         Find the "document.canvas" TextView
+    t =     5.05s         Find the "document.canvas" TextView
+    t =     5.38s     Wait for org.nightlife.nightword.mobile to idle
+    t =     5.41s Waiting 5.0s for Keyboard (First Match) to exist
+    t =     6.44s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =     6.44s         Checking existence of `Keyboard (First Match)`
+    t =     6.47s Checking existence of `"Continue" Button`
+    t =     6.57s Type 'ab' into Target Application 'org.nightlife.nightword.mobile'
+    t =     6.57s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.57s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     6.59s     Check for interrupting elements affecting "NightWord" Application
+    t =     6.63s     Synthesize event
+    t =     6.63s         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t =     6.88s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.89s Get number of matches for: Elements matching predicate '"edit.undo" IN identifiers'
+    t =     6.93s Get number of matches for: Elements matching predicate 'label == "Undo"'
+    t =     6.96s Get number of matches for: Elements matching predicate '"edit.redo" IN identifiers'
+    t =     7.00s Get number of matches for: Elements matching predicate 'label == "Redo"'
+    t =     7.11s Added attachment named '25-one-undo'
+    t =     7.11s Type '→' key (XCUIKeyboardKeyRightArrow) with no modifiers
+    t =     7.11s     Wait for org.nightlife.nightword.mobile to idle
+    t =     7.12s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     7.14s     Check for interrupting elements affecting "NightWord" Application
+    t =     7.17s     Synthesize event
+    t =     7.51s     Wait for org.nightlife.nightword.mobile to idle
+    t =     8.74s Type 'z' key with modifiers '⌘' (0x10)
+    t =     8.74s     Wait for org.nightlife.nightword.mobile to idle
+    t =     9.08s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     9.11s     Check for interrupting elements affecting "NightWord" Application
+    t =     9.14s     Synthesize event
+    t =     9.48s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.74s Find the "document.canvas" Any
+    t =    11.90s Type 'z' key with modifiers '⌘⇧' (0x12)
+    t =    11.90s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.90s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =    11.92s     Check for interrupting elements affecting "NightWord" Application
+    t =    11.96s     Synthesize event
+    t =    12.29s     Wait for org.nightlife.nightword.mobile to idle
+    t =    14.56s Find the "document.canvas" Any
+    t =    14.70s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testUndoAndRedoHaveOneControlAndAShortcut]' passed (14.922 seconds).
+Test Suite 'MobileEditFlowTests' passed at 2026-12-30 16:39:44.503.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 44.661 (44.664) seconds
+Test Suite 'NightWordMobileUITests.xctest' passed at 2026-12-30 16:39:44.504.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 44.661 (44.665) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 16:39:44.505.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 44.661 (44.667) seconds
+2026-12-30 16:39:44.849 xcodebuild[89804:1482135] [MT] IDETestOperationsObserverDebug: 50.640 elapsed -- Testing started completed.
+2026-12-30 16:39:44.849 xcodebuild[89804:1482135] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-30 16:39:44.849 xcodebuild[89804:1482135] [MT] IDETestOperationsObserverDebug: 50.640 sec, +50.640 sec -- end
+
+Test session results, code coverage, and logs:
+	build/ios-Debug-89785.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started

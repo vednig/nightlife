@@ -1,0 +1,26 @@
+	 Executed 7 tests, with 14 failures (0 unexpected) in 0.989 (0.990) seconds
+	 Executed 7 tests, with 14 failures (0 unexpected) in 0.989 (0.991) seconds
+	 Executed 7 tests, with 14 failures (0 unexpected) in 0.989 (0.992) seconds
+ xcrun: error: unable to find utility "simctl", not a developer tool or in PATH
+HostedTests/iOS/MobileHostedTests.swift:134: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingAppliesAtOnce] : XCTAssertGreaterThan failed: ("17.904") is not greater than ("19.6944") - UICTContentSizeCategoryXXXL
+HostedTests/iOS/MobileHostedTests.swift:134: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertGreaterThan failed: ("17.904") is not greater than ("19.6944") - UICTContentSizeCategoryXXXL
+HostedTests/iOS/MobileHostedTests.swift:135: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingAppliesAtOnce] : XCTAssertGreaterThan failed: ("7.433333333333334") is not greater than ("8.176666666666668") - UICTContentSizeCategoryXXXL
+HostedTests/iOS/MobileHostedTests.swift:135: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertGreaterThan failed: ("7.433333333333334") is not greater than ("8.176666666666668") - UICTContentSizeCategoryXXXL
+HostedTests/iOS/MobileHostedTests.swift:136: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingAppliesAtOnce] : XCTAssertLessThan failed: ("377000") is not less than ("377000") - larger text, shorter lines
+HostedTests/iOS/MobileHostedTests.swift:136: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertLessThan failed: ("377000") is not less than ("377000") - larger text, shorter lines
+HostedTests/iOS/MobileHostedTests.swift:142: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingAppliesAtOnce] : XCTAssertGreaterThan failed: ("27.909176470588232") is not greater than ("44.76")
+HostedTests/iOS/MobileHostedTests.swift:142: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertGreaterThan failed: ("27.909176470588232") is not greater than ("44.76")
+HostedTests/iOS/MobileHostedTests.swift:156: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingAppliesAtOnce] : XCTAssertEqual failed: ("133520") is not equal to ("241848")
+HostedTests/iOS/MobileHostedTests.swift:156: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertEqual failed: ("133520") is not equal to ("241848")
+HostedTests/iOS/MobileHostedTests.swift:158: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingAppliesAtOnce] : XCTAssertEqual failed: ("133520") is not equal to ("377000")
+HostedTests/iOS/MobileHostedTests.swift:158: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertEqual failed: ("133520") is not equal to ("377000")
+HostedTests/iOS/MobileHostedTests.swift:159: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingAppliesAtOnce] : XCTAssertEqual failed: ("(20.178823529411765, 50.552470588235295)") is not equal to ("(7.433333333333334, 17.904)")
+HostedTests/iOS/MobileHostedTests.swift:159: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertEqual failed: ("(20.178823529411765, 50.552470588235295)") is not equal to ("(7.433333333333334, 17.904)")
+NOTE text size: line height 17.904 -> 27.909176470588232 points, core width 377000 -> 241848
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testOnlyRotationZoomEndAndViewChangeTheWidth]' passed (0.042 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testPageViewOnAWideScreen]' passed (0.009 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testReflowFitsTheScreenAndTypingKeepsTheWidth]' passed (0.221 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testReflowHasNoPageMargins]' passed (0.024 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingAppliesAtOnce]' failed (0.334 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument]' failed (0.350 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingInPageView]' passed (0.008 seconds).

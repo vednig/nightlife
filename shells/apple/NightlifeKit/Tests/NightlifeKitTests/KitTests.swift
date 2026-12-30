@@ -486,8 +486,57 @@ final class KitTests: XCTestCase {
         }
     }
 
-    /// Contract: a refused commit is already undone and closed, so no abort follows. No edit is known that
-    /// makes the real core do this, so only the double can.
+    /// The real core refuses the commit that joins the first two paragraphs of this file (contract v1.4).
+    func testRealCoreRefusesACommit() throws {
+        guard ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] != "fake" else { throw XCTSkip("the double has no limits") }
+        XCTAssertEqual(Core.abiVersion, UInt32(NL_ABI_MAJOR) << 16 | UInt32(NL_ABI_MINOR), "library and header are of one version")
+        let reason = "This change can't be saved correctly, so it was not made. Nothing was changed."
+        func lastError() throws -> String { String(decoding: try core.bytes { nl_ctx_last_error(core.ctx, $0) }, as: UTF8.self) }
+        let editor = try open("refused-commit.docx"), document = editor.document
+        let before = try text(editor), saved = try document.saveDocx()
+        XCTAssertEqual(before.count, 3)
+        XCTAssertEqual(before[0].utf8.count, 31)
+
+        var txn: UInt64 = 0
+        XCTAssertThrowsError(try document.transaction { txn = $0.handle; try $0.delete(paragraph: 0, byteOffset: 31, byteCount: 1) }) {
+            guard case NightlifeError.unsupported(reason) = $0 else { return XCTFail("\($0)") }
+        }
+        // An abort here would fail and leave its own message, as this one does.
+        XCTAssertEqual(try lastError(), reason, "the shell did not abort")
+        XCTAssertEqual(nl_txn_abort(core.ctx, txn), NL_E_TXN_STATE)
+        XCTAssertNotEqual(try lastError(), reason, "an abort would have been noticed")
+
+        var errors: [Error] = [], redraws = 0
+        editor.onError = { errors.append($0) }
+        editor.onTextDidChange = { redraws += 1 }
+        let start = TextPosition(para: 1, byte: 0)
+        editor.select(anchor: start, head: start)
+        editor.toggle(.bold)
+        XCTAssertEqual(editor.format, [.bold])
+        redraws = 0
+        editor.deleteBackward()
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual((errors.first as? EditRefused)?.failureReason, reason)
+        XCTAssertGreaterThan(redraws, 0)
+        XCTAssertEqual(try text(editor), before)
+        XCTAssertEqual(try document.saveDocx(), saved)
+        XCTAssertFalse(try document.isDirty())
+        XCTAssertFalse(editor.canUndo)
+        XCTAssertEqual(editor.head, start)
+        XCTAssertFalse(editor.hasSelection)
+        XCTAssertEqual(editor.format, [.bold], "the pending format is kept")
+
+        editor.insert("x") // every other edit works, and the kept format applies
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(try text(editor), [before[0], "x" + before[1], before[2]])
+        editor.move(.left, extend: true)
+        XCTAssertEqual(editor.format, [.bold])
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(try text(editor), before)
+    }
+
+    /// Contract: a refused commit is already undone and closed, so no abort follows. The double refuses any
+    /// edit on request, and counts aborts.
     func testRefusedCommitIsNotAborted() throws {
         func counter(_ name: String) -> UnsafeMutablePointer<Int32>? {
             dlsym(UnsafeMutableRawPointer(bitPattern: -2), name)?.assumingMemoryBound(to: Int32.self)

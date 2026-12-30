@@ -247,7 +247,7 @@ int nightlife_FAKE_aborts = 0;
 int nightlife_FAKE_failing_saves = 0; // the next saves fail without a trap
 const char *blood_last_trap_msg(void) { return trap_code ? "simulated trap" : ""; }
 
-uint32_t nl_abi_version(void) { return 0x00010003; }
+uint32_t nl_abi_version(void) { return NL_ABI_MAJOR << 16 | NL_ABI_MINOR; }
 int32_t nl_ctx_new(uint32_t major, uint32_t minor, uint64_t *out) {
     trap_code = 0;
     if (major != 1 || minor > 3) return NL_E_VERSION;
