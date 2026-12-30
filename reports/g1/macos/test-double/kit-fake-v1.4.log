@@ -1,17 +1,19 @@
+build/fake/iphonesimulator/libnightlife_core_FAKE.a
+build/fake/macosx/libnightlife_core_FAKE.a
 Building for debugging...
 [0/8] build/kit-fake/arm64-apple-macosx/debug/NightlifeKitPackageTests.derived/runner.swift
 [1/8] Write sources
 [4/8] Copying Fonts
 [5/8] Write swift-version--58304C5D6DBC2206.txt
-[7/16] Compiling NightlifeKit resource_bundle_accessor.swift
-[8/16] Compiling NightlifeKit PageRenderer.swift
-[9/16] Compiling NightlifeKit SheetFlow.swift
-[10/16] Emitting module NightlifeKit
-[11/16] Compiling NightlifeKit Payloads.swift
-[12/16] Compiling NightlifeKit EditorController.swift
-[13/16] Compiling NightlifeKit Core.swift
+[7/16] Compiling NightlifeKit Payloads.swift
+[8/16] Compiling NightlifeKit Core.swift
+[9/16] Emitting module NightlifeKit
+[10/16] Compiling NightlifeKit SheetFlow.swift
+[11/16] Compiling NightlifeKit resource_bundle_accessor.swift
+[12/16] Compiling NightlifeKit PageRenderer.swift
+[13/16] Compiling NightlifeKit EditorController.swift
 [14/16] Compiling NightlifeKit Chrome.swift
-[15/18] Emitting module NightlifeKitTests
+[15/18] Compiling NightlifeKitTests KitTests.swift
 NightlifeKit/Tests/NightlifeKitTests/KitTests.swift:752:13: warning: using '_' to ignore the result of a Void-returning function is redundant
 750 |             arm(calls)
 751 |             editor!.insert("a\nb")
@@ -19,7 +21,7 @@ NightlifeKit/Tests/NightlifeKitTests/KitTests.swift:752:13: warning: using '_' t
     |             `- warning: using '_' to ignore the result of a Void-returning function is redundant
 753 |             _ = try? core.openDocx(Data([1])) // fails, so the engine's message is read as well
 754 |             _ = try? editor!.document.saveDocx()
-[16/18] Compiling NightlifeKitTests KitTests.swift
+[16/18] Emitting module NightlifeKitTests
 NightlifeKit/Tests/NightlifeKitTests/KitTests.swift:752:13: warning: using '_' to ignore the result of a Void-returning function is redundant
 750 |             arm(calls)
 751 |             editor!.insert("a\nb")
@@ -27,14 +29,14 @@ NightlifeKit/Tests/NightlifeKitTests/KitTests.swift:752:13: warning: using '_' t
     |             `- warning: using '_' to ignore the result of a Void-returning function is redundant
 753 |             _ = try? core.openDocx(Data([1])) // fails, so the engine's message is read as well
 754 |             _ = try? editor!.document.saveDocx()
-[17/20] Compiling NightlifeKitPackageTests runner.swift
-[18/20] Emitting module NightlifeKitPackageTests
+[17/20] Emitting module NightlifeKitPackageTests
+[18/20] Compiling NightlifeKitPackageTests runner.swift
 [18/20] Write Objects.LinkFileList
 [19/20] Linking NightlifeKitPackageTests
-Build complete! (4.03s)
-Test Suite 'All tests' started at 2026-12-30 16:59:53.673.
-Test Suite 'NightlifeKitPackageTests.xctest' started at 2026-12-30 16:59:53.675.
-Test Suite 'KitTests' started at 2026-12-30 16:59:53.675.
+Build complete! (4.40s)
+Test Suite 'All tests' started at 2026-12-30 18:50:42.538.
+Test Suite 'NightlifeKitPackageTests.xctest' started at 2026-12-30 18:50:42.540.
+Test Suite 'KitTests' started at 2026-12-30 18:50:42.540.
 Test Case '-[NightlifeKitTests.KitTests testAnInternalErrorIsNotATrap]' started.
 Test Case '-[NightlifeKitTests.KitTests testAnInternalErrorIsNotATrap]' passed (0.010 seconds).
 Test Case '-[NightlifeKitTests.KitTests testBackspaceRemovesAWholeCharacter]' started.
@@ -44,17 +46,17 @@ Test Case '-[NightlifeKitTests.KitTests testBannerText]' passed (0.000 seconds).
 Test Case '-[NightlifeKitTests.KitTests testCaretAfterATrailingSoftBreak]' started.
 Test Case '-[NightlifeKitTests.KitTests testCaretAfterATrailingSoftBreak]' passed (0.000 seconds).
 Test Case '-[NightlifeKitTests.KitTests testClicksNeverLandInsideACharacter]' started.
-Test Case '-[NightlifeKitTests.KitTests testClicksNeverLandInsideACharacter]' passed (0.005 seconds).
+Test Case '-[NightlifeKitTests.KitTests testClicksNeverLandInsideACharacter]' passed (0.004 seconds).
 Test Case '-[NightlifeKitTests.KitTests testClosedDocumentHandleIsRejected]' started.
 Test Case '-[NightlifeKitTests.KitTests testClosedDocumentHandleIsRejected]' passed (0.000 seconds).
 Test Case '-[NightlifeKitTests.KitTests testCompositionStaysOutOfTheDocumentUntilCommitted]' started.
-Test Case '-[NightlifeKitTests.KitTests testCompositionStaysOutOfTheDocumentUntilCommitted]' passed (0.001 seconds).
+Test Case '-[NightlifeKitTests.KitTests testCompositionStaysOutOfTheDocumentUntilCommitted]' passed (0.000 seconds).
 Test Case '-[NightlifeKitTests.KitTests testCorpus]' started.
 NightlifeKit/Tests/NightlifeKitTests/KitTests.swift:357: error: -[NightlifeKitTests.KitTests testCorpus] : XCTAssertTrue failed - 12-default-namespace.docx: format("This file is damaged, so it cannot be opened.")
 NightlifeKit/Tests/NightlifeKitTests/KitTests.swift:357: error: -[NightlifeKitTests.KitTests testCorpus] : XCTAssertTrue failed - 14-default-no-prefix.docx: format("This file is damaged, so it cannot be opened.")
-Test Case '-[NightlifeKitTests.KitTests testCorpus]' failed (0.118 seconds).
+Test Case '-[NightlifeKitTests.KitTests testCorpus]' failed (0.127 seconds).
 Test Case '-[NightlifeKitTests.KitTests testCorruptFileIsAFormatErrorWithAMessage]' started.
-Test Case '-[NightlifeKitTests.KitTests testCorruptFileIsAFormatErrorWithAMessage]' passed (0.000 seconds).
+Test Case '-[NightlifeKitTests.KitTests testCorruptFileIsAFormatErrorWithAMessage]' passed (0.001 seconds).
 Test Case '-[NightlifeKitTests.KitTests testDecomposedTextLooksLikeComposedText]' started.
 Test Case '-[NightlifeKitTests.KitTests testDecomposedTextLooksLikeComposedText]' passed (0.033 seconds).
 Test Case '-[NightlifeKitTests.KitTests testDeleteAcrossParagraphsJoins]' started.
@@ -72,7 +74,7 @@ Test Case '-[NightlifeKitTests.KitTests testFormatOfASelectionBeyondTheWindow]' 
 Test Case '-[NightlifeKitTests.KitTests testHandshakeAndRegistry]' started.
 Test Case '-[NightlifeKitTests.KitTests testHandshakeAndRegistry]' passed (0.001 seconds).
 Test Case '-[NightlifeKitTests.KitTests testHitTestingInvertsCaretGeometry]' started.
-Test Case '-[NightlifeKitTests.KitTests testHitTestingInvertsCaretGeometry]' passed (0.024 seconds).
+Test Case '-[NightlifeKitTests.KitTests testHitTestingInvertsCaretGeometry]' passed (0.026 seconds).
 Test Case '-[NightlifeKitTests.KitTests testIncrementalTextMatchesTheCore]' started.
 Test Case '-[NightlifeKitTests.KitTests testIncrementalTextMatchesTheCore]' passed (0.457 seconds).
 Test Case '-[NightlifeKitTests.KitTests testLinesWrapAtTheLargestTextSize]' started.
@@ -80,24 +82,24 @@ Test Case '-[NightlifeKitTests.KitTests testLinesWrapAtTheLargestTextSize]' pass
 Test Case '-[NightlifeKitTests.KitTests testMessagesAreForPeople]' started.
 Test Case '-[NightlifeKitTests.KitTests testMessagesAreForPeople]' passed (0.002 seconds).
 Test Case '-[NightlifeKitTests.KitTests testNothingIsSentAfterATrap]' started.
-Test Case '-[NightlifeKitTests.KitTests testNothingIsSentAfterATrap]' passed (0.195 seconds).
+Test Case '-[NightlifeKitTests.KitTests testNothingIsSentAfterATrap]' passed (0.190 seconds).
 Test Case '-[NightlifeKitTests.KitTests testOpenEditFormatSaveReopen]' started.
 Test Case '-[NightlifeKitTests.KitTests testOpenEditFormatSaveReopen]' passed (0.005 seconds).
 Test Case '-[NightlifeKitTests.KitTests testPagesStack]' started.
-Test Case '-[NightlifeKitTests.KitTests testPagesStack]' passed (0.236 seconds).
+Test Case '-[NightlifeKitTests.KitTests testPagesStack]' passed (0.231 seconds).
 Test Case '-[NightlifeKitTests.KitTests testPastedControlCharactersAndSoftBreaks]' started.
 Test Case '-[NightlifeKitTests.KitTests testPastedControlCharactersAndSoftBreaks]' passed (0.000 seconds).
 Test Case '-[NightlifeKitTests.KitTests testPendingFormatOnAnEmptyLine]' started.
 Test Case '-[NightlifeKitTests.KitTests testPendingFormatOnAnEmptyLine]' passed (0.001 seconds).
 Test Case '-[NightlifeKitTests.KitTests testPlaceholders]' started.
-Test Case '-[NightlifeKitTests.KitTests testPlaceholders]' passed (0.055 seconds).
+Test Case '-[NightlifeKitTests.KitTests testPlaceholders]' passed (0.054 seconds).
 Test Case '-[NightlifeKitTests.KitTests testRealCoreRefusesACommit]' started.
 NightlifeKit/Tests/NightlifeKitTests/KitTests.swift:491: -[NightlifeKitTests.KitTests testRealCoreRefusesACommit] : Test skipped - the double has no limits
 Test Case '-[NightlifeKitTests.KitTests testRealCoreRefusesACommit]' skipped (0.001 seconds).
 Test Case '-[NightlifeKitTests.KitTests testReflowRunsOnOverPageBreaks]' started.
 Test Case '-[NightlifeKitTests.KitTests testReflowRunsOnOverPageBreaks]' passed (0.128 seconds).
 Test Case '-[NightlifeKitTests.KitTests testReflowWidthStaysConstantWhileTyping]' started.
-Test Case '-[NightlifeKitTests.KitTests testReflowWidthStaysConstantWhileTyping]' passed (1.058 seconds).
+Test Case '-[NightlifeKitTests.KitTests testReflowWidthStaysConstantWhileTyping]' passed (1.063 seconds).
 Test Case '-[NightlifeKitTests.KitTests testRefusedCommitIsNotAborted]' started.
 Test Case '-[NightlifeKitTests.KitTests testRefusedCommitIsNotAborted]' passed (0.002 seconds).
 Test Case '-[NightlifeKitTests.KitTests testRefusedEditKeepsTheComposition]' started.
@@ -112,7 +114,7 @@ Test Case '-[NightlifeKitTests.KitTests testRefusedEditsInAHugeParagraph]' skipp
 Test Case '-[NightlifeKitTests.KitTests testReportForATable]' started.
 Test Case '-[NightlifeKitTests.KitTests testReportForATable]' passed (0.001 seconds).
 Test Case '-[NightlifeKitTests.KitTests testReportsKeystrokeCostInALongDocument]' started.
-Test Case '-[NightlifeKitTests.KitTests testReportsKeystrokeCostInALongDocument]' passed (0.511 seconds).
+Test Case '-[NightlifeKitTests.KitTests testReportsKeystrokeCostInALongDocument]' passed (0.506 seconds).
 Test Case '-[NightlifeKitTests.KitTests testStaysDirtyUntilMarkedSaved]' started.
 Test Case '-[NightlifeKitTests.KitTests testStaysDirtyUntilMarkedSaved]' passed (0.000 seconds).
 Test Case '-[NightlifeKitTests.KitTests testTypingFormatWithCollapsedCaret]' started.
@@ -124,15 +126,15 @@ Test Case '-[NightlifeKitTests.KitTests testUTF16MappingRoundTrips]' passed (0.0
 Test Case '-[NightlifeKitTests.KitTests testVerticalMovementKeepsTheColumn]' started.
 Test Case '-[NightlifeKitTests.KitTests testVerticalMovementKeepsTheColumn]' passed (0.002 seconds).
 Test Case '-[NightlifeKitTests.KitTests testWindowedLayoutAnswersLikeTheFullLayout]' started.
-Test Case '-[NightlifeKitTests.KitTests testWindowedLayoutAnswersLikeTheFullLayout]' passed (5.452 seconds).
+Test Case '-[NightlifeKitTests.KitTests testWindowedLayoutAnswersLikeTheFullLayout]' passed (5.525 seconds).
 Test Case '-[NightlifeKitTests.KitTests testWordMovementAndSelection]' started.
-Test Case '-[NightlifeKitTests.KitTests testWordMovementAndSelection]' passed (0.007 seconds).
-Test Suite 'KitTests' failed at 2026-12-30 17:00:02.003.
-	 Executed 43 tests, with 4 tests skipped and 2 failures (0 unexpected) in 8.324 (8.329) seconds
-Test Suite 'NightlifeKitPackageTests.xctest' failed at 2026-12-30 17:00:02.003.
-	 Executed 43 tests, with 4 tests skipped and 2 failures (0 unexpected) in 8.324 (8.329) seconds
-Test Suite 'All tests' failed at 2026-12-30 17:00:02.003.
-	 Executed 43 tests, with 4 tests skipped and 2 failures (0 unexpected) in 8.324 (8.330) seconds
+Test Case '-[NightlifeKitTests.KitTests testWordMovementAndSelection]' passed (0.006 seconds).
+Test Suite 'KitTests' failed at 2026-12-30 18:50:50.941.
+	 Executed 43 tests, with 4 tests skipped and 2 failures (0 unexpected) in 8.397 (8.402) seconds
+Test Suite 'NightlifeKitPackageTests.xctest' failed at 2026-12-30 18:50:50.941.
+	 Executed 43 tests, with 4 tests skipped and 2 failures (0 unexpected) in 8.397 (8.402) seconds
+Test Suite 'All tests' failed at 2026-12-30 18:50:50.941.
+	 Executed 43 tests, with 4 tests skipped and 2 failures (0 unexpected) in 8.397 (8.403) seconds
 NOTE trailing soft break: caret moves down 0.0
 NOTE corpus 01-plain-text.docx: opened, loss=false, unsupported=[]
 NOTE corpus 02-formatted-runs.docx: opened, loss=false, unsupported=[]
@@ -163,7 +165,7 @@ NOTE sample.docx: This document can’t be opened. | This file is damaged, so it
 NOTE trapped at each of 30 calls
 NOTE last loaded line is shown at 6122.0 of 84888.0
 NOTE abi=10004
-TIMING core=fake lines=3300 open+layout=0.03904425 seconds keystroke=0.0332758168 seconds
+TIMING core=fake lines=3300 open+layout=0.03910275 seconds keystroke=0.032646375 seconds
 ◇ Test run started.
 ↳ Testing Library Version: 1085
 ↳ Target Platform: arm64e-apple-macos14.0

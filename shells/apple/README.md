@@ -40,13 +40,14 @@ The app needs a v1.4 core (`nl_ctx_new` refuses an older one) and `nightlife.h`;
 |---|---|---|
 | Kit, 43 tests | Core 986fe57 (v1.4): 40 pass, 3 skipped (they need a core that fails on request) | 38 pass, 4 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 |
 | macOS hosted, 20 tests | Core 986fe57 (v1.4): 20 pass | Not run on this core version |
-| iOS UI, 16 tests; iOS in-app, 8 tests | **Core 727bce5 (v1.3)**, commit 9b8723c, on iPhone 16 and on iPad Pro 11-inch, each: UI 15 pass, 1 skipped (needs the double); in-app 8 pass | Not run on this core version |
+| iOS UI, 17 tests; iOS in-app, 9 tests | Core 986fe57 (v1.4), commit c311b6b, on iPhone 16 and on iPad Pro 11-inch, each: UI 16 pass, 1 skipped (needs the double); in-app 9 pass | Not run on this core version |
 
-iOS has not run on v1.4; the app and its tests compile with it. In the runs above the app reported ABI 1.3 and was built with
-the v1.3 header. Two faults were found by those tests and fixed before the final runs. A text size changed while a document
-was open was applied one change late (`ipad/text-size-before-fix.log`). And ⌘Z did nothing, on iPhone and iPad, because the
-system's Edit menu takes it and the document had no undo manager: 0 of 3 repeats passed without the fix and 3 of 3 with it
-(`iphone/command-z-*`). The complete runs before that fix are `ui-3501a41-*`, the final ones `ui-9b8723c-*`.
+The final iOS logs are `ui-c311b6b-*` in `reports/g1/ios`; the app logged ABI 1.4 and was built for 1.4. These tests found three
+faults in the app, all fixed. A text size changed while a document was open was applied one change late
+(`ipad/text-size-before-fix.log`). ⌘Z did nothing, on iPhone and iPad, because the system's Edit menu takes it and the document
+had no undo manager: 0 of 3 repeats passed without the fix and 3 of 3 with it (`iphone/command-z-*`). And a refused Backspace left
+a selection and lost the pending format, below. In two earlier iPhone runs, `ui-ff0c3a0-*` and `ui-4907a66-*`, the text-size UI
+test failed: another fixture had moved its file under the tab bar of the system's file picker. Only that test was changed for it.
 
 The iPad edit-menu test that failed at random (6 of 10 repeats) had a real cause in the app, below. After the fix it passed
 10 of 10. The logs `edit-menu-*` in `reports/g1/ios/ipad` have the repeats and the probes that found it.
@@ -67,6 +68,8 @@ How the shell uses the core:
 - **Refused edits:** when the core returns `NL_E_UNSUPPORTED` for an edit, its message is shown and nothing changes.
   A word being composed stays on screen, underlined, until the core takes it or it is changed or deleted. Until then,
   moving, formatting, undoing and saving stop and show the message again. An iOS draft is saved without the word.
+  For Backspace, iOS selects what is before the caret and deletes that selection; if that is refused, the caret and the
+  pending format from before are put back.
   A refused `nl_txn_commit` has already closed its transaction, so no `nl_txn_abort` follows; caret and selection stay.
 - **Pending format:** Bold, Italic or Underline at a caret is held by the shell and applied to the next text in the same
   transaction. Moving the caret drops it.
@@ -79,10 +82,10 @@ How the shell uses the core:
 - **Error text** comes from `nl_ctx_last_error` or `nl_status_text`, as the header says for each status.
 - **Accents:** text is composed (NFC) for drawing only; caret stops keep the core's advances for the original text.
 
-Keystroke to paint in a Debug build on the real core 727bce5 (budget 16 ms), three runs on battery with no emulator or
-simulator running and a load average near 5: 1.0 to 1.1 ms for 7 lines and 8.3 to 8.4 ms for 3,300 lines. It was 0.6 and
-4.8 ms with core 652d4a5, but the two were not compared under the same conditions, so the reason is not known. Release was
-not measured. On core 986fe57 the hosted suite, run once without waiting for a quiet machine, gave 1.5 and 11.3 ms.
+Keystroke to paint in a macOS Debug build on the real core 986fe57 (budget 16 ms), three runs on battery with no emulator or
+simulator running and a load average near 3.5: 1.1 ms for 7 lines and 8.5 to 8.6 ms for 3,300 lines. Core 727bce5 gave 8.3 to
+8.4 ms like this, and up to 11.5 ms on a busy machine. It was 4.8 ms with core 652d4a5, but the two were not compared under
+the same conditions, so the reason is not known. Neither Release nor iOS was measured.
 
 ## Which core
 
@@ -95,7 +98,7 @@ not measured. On core 986fe57 the hosted suite, run once without waiting for a q
 | iOS Simulator arm64 | `985ba904` |
 | `nightlife.h` | `30e963f4` |
 
-These are core 986fe57, contract v1.4. The iOS runs used core 727bce5: simulator library `cad8e62c`, header `05728b67`.
+These are core 986fe57, contract v1.4.
 
 **Test-only:** `testsupport/nightlife_FAKE_core.cpp` is a test double. Only the `Debug-FAKE` configuration links it,
 and that build shows "TEST CORE, not the product engine" in the window. It is not a feature. Its marker strings are
@@ -103,8 +106,7 @@ absent from both Release executables; the same search does find them in the `Deb
 
 ## Evidence
 
-The macOS column is from core 986fe57 (v1.4). The iOS column is from core 727bce5 (v1.3), except 10 to 12 on iPhone, which
-are older, from the v1.0 core. In 18 on iPhone the name on the view button is caught in mid-change; 21 and 22 show it settled.
+Both columns are from core 986fe57 (v1.4), except 10 to 12 on iPhone, which are older, from the v1.0 core.
 
 "Hosted" is a hosted macOS test, "UI test" is XCUITest on simulators with iOS 18.5 (iPhone 16, and iPad Pro
 11-inch where it says iPad), and "kit" is a NightlifeKit test. Screenshots are in `reports/g1/macos`,
@@ -124,7 +126,7 @@ are older, from the v1.0 core. In 18 on iPhone the name on the view button is ca
 | Shortcuts from `nl_command_list` | Verified: hosted, including ⌘B, ⌘Z and ⌘S | ⌘Z and ⇧⌘Z verified by UI test on iPhone and iPad. **Not verified:** the others |
 | Fidelity banner and Details | Verified: hosted (05, 06) | Verified: UI test on iPhone and iPad (04, 05) |
 | Warning before a save that loses content | **Test double only** (`test-double/07`); Cancel leaves the file untouched. The real core never reported a loss | **Test double only** (`ipad/test-double/15`): Cancel keeps the edits, Save Anyway saves |
-| An edit the core refuses | Verified: hosted (18), and by kit test for typing and formatting. A refused commit: hosted (19) and kit test on the real core, with `refused-commit.docx` | Kit test only |
+| An edit the core refuses | Verified: hosted (18), and by kit test for typing and formatting. A refused commit: hosted (19) and kit test on the real core, with `refused-commit.docx` | A refused commit: UI test (26) and in-app test on the real core. Other refusals: kit test only |
 | Reflow and Page views (DR-0006) | n/a: always the page | Verified: UI test (21, 22; zoomed 23), and in-app tests that typing keeps the width |
 | Edit menu for a tap on the caret | n/a | Verified: UI test with short and long touches, one menu, closed by a further tap (24) |
 | Accessibility | Role, value, selection and labels verified through the API in process; focus ring contrast by kit test. **Not verified:** VoiceOver itself | Labels and value verified through XCUITest. **Not verified:** VoiceOver itself |
