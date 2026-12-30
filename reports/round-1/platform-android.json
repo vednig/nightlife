@@ -1,0 +1,40 @@
+{
+  "critic": "platform-android",
+  "round": 1,
+  "target": "t3/build-android-nightword-shell@0c86b57",
+  "score": 68,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "AND-01",
+      "severity": "blocker",
+      "area": "SAF save atomicity and recovery",
+      "evidence": "shells/android/app/src/main/kotlin/org/nightlife/nightword/files/DocumentIo.kt:32; shells/android/README.md:166",
+      "expected": "A failed save must not leave the previously saved DOCX truncated or partially overwritten; the G1 shell must provide an atomic or equivalent SAF save and a usable recovery path.",
+      "actual": "The implementation writes a private recovery copy, then opens the chosen destination with mode `wt`, which truncates it before writing. If the provider fails during the write, the old destination may be damaged; the recovery copy remains in app-private storage but there is no UI to restore it.",
+      "repro": "Open an existing DOCX through SAF, edit it, then use a provider that throws after opening the output stream or after writing a prefix. Inspect the original URI and the app's recovery file.",
+      "required_fix": "Use a provider-coordinated replacement strategy that preserves the old file until the new bytes are committed. If SAF cannot provide that guarantee, retain and expose a recovery action and do not report a successful save.",
+      "acceptance_test": "A provider failure injected after truncation leaves the original DOCX byte-identical or provides a tested user-visible recovery flow; dirty state remains set and the save error is shown."
+    },
+    {
+      "id": "AND-02",
+      "severity": "major",
+      "area": "unsaved edits after process death",
+      "evidence": "shells/android/README.md:168; shells/android/app/src/main/kotlin/org/nightlife/nightword/EditorViewModel.kt:255; private/tmp/nightlife-android-after-kill.xml",
+      "expected": "An edit not yet saved must not silently disappear when Android recreates the process; the user must be prompted or the draft must be recoverable.",
+      "actual": "After typing `Accessible sample`, force-stopping the app and relaunching showed an empty Untitled document with no unsaved marker or recovery prompt. The README also states that nothing survives process death; `onCleared()` only closes the core.",
+      "repro": "On the phone AVD, type text, force-stop `org.nightlife.nightword`, relaunch, and inspect the editable text node and title in the uiautomator dump.",
+      "required_fix": "Persist a recoverable draft or add a lifecycle-safe recovery mechanism for dirty documents, and surface it when the app is relaunched after process death.",
+      "acceptance_test": "An instrumentation test edits a document, kills the process, relaunches, and verifies that the draft is restored or a clear recovery prompt presents the unsaved content."
+    }
+  ],
+  "novel_probes": [
+    "Real system-picker slice on Pixel_Tablet: opened a synthetic DOCX from Downloads, selected all, applied Ctrl+B, saved with Ctrl+S, force-stopped, and reopened it through DocumentsUI. The saved word/document.xml contained `<w:b/>`; the reopened uiautomator dump contained `Quarterly notes` (private/tmp/nightlife-android-reopened.xml).",
+    "Phone AVD instrumented suite against the real core: 28 tests, 0 failures, 1 skipped (`trapsAreReportedNotSwallowed`, which requires the fake core). The new `pinchingZoomsAndSoDoTheZoomCommands` test passed.",
+    "Tablet AVD instrumented suite: the first two full runs had 11 failures, primarily 20-second timeouts in the test helper `open()`; a system UI not-responding dialog was then observed. After dismissing that dialog, `aLongDocumentFollowsTheCaretFromEndToEnd` passed alone, and a clean full rerun passed 28 tests with 0 failures and 1 trap-test skip. All three AVD animation scales were 0 for the clean rerun. Manual Ctrl+O via Android key combination opened DocumentsUI on the tablet.",
+    "Accessibility probe: uiautomator showed the document as `android.widget.EditText` with its text value and named Save, Bold, Italic, Underline, Undo, and Redo controls. Spoken TalkBack output and physical-device behavior were not run.",
+    "Observation, not a finding: DR-0006-phone-reflow-view calls for a compact-width reflow view, but 0c86b57 still uses the fixed document page width and sideways panning. The orchestrator explicitly directed that DR-0006 absence not be treated as a defect of this commit.",
+    "AVD device state modified as directed: both AVDs began with animation scales at 0. Each was booted with `-no-snapshot-save`; the phone scales were set to 1 before shutdown. The tablet scales were set to 1 before shutdown after testing at 0. No snapshot was saved.",
+    "JVM verification: `./gradlew testDebugUnitTest -PnlHeaderDir=/Users/ved/nightlife/bridge/include` completed BUILD SUCCESSFUL (28 actionable tasks)."
+  ]
+}
