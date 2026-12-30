@@ -151,11 +151,18 @@ The six skipped are `trapsAreReportedNotSwallowed` (the real core has no way to 
 `ProcessDeathTest` phases, which only run from the script below. In the UI tests only the system file picker is stubbed,
 with `file://` results.
 
-**The two keyboard tests do not prove the fix.** With the app's two hide calls removed they still pass on the tablet:
-Android 16 there hides the keyboard itself when a dialog takes the focus. With the calls in, the logcat lines from the app's
-process show it asking for the keyboard to be hidden; without them they do not. With `show_ime_with_hard_keyboard` set, one run of the unfixed
-build did catch the keyboard partly over the error dialog, and a second did not
-(`logs/1f67a66/unfixed/`). The fixed build passed the same three tests with that setting (`logs/1f67a66/fixed-keyboard-forced/`).
+**In these runs the two keyboard tests did not prove the fix.** With the app's two hide calls removed they still passed
+on the tablet: Android 16 there hides the keyboard itself when a dialog takes the focus. With the calls in, the logcat
+lines from the app's process show it asking for the keyboard to be hidden; without them they do not. With
+`show_ime_with_hard_keyboard` set, one run of the unfixed build did catch the keyboard partly over the error dialog, and
+a second did not (`logs/1f67a66/unfixed/`). The fixed build passed the same three tests with that setting
+(`logs/1f67a66/fixed-keyboard-forced/`).
+
+**Both tests have changed since, and the new versions have not run on a device.** They now require the app's own request
+to hide the keyboard, from the page's window and from the dialog's or sheet's, then check that no button is under the
+keyboard and tap one. From the repository root, `git apply shells/android/testsupport/keyboard_unfixed.patch`
+removes the two calls, so both tests should fail; `git apply -R` with the same path puts them
+back.
 
 **An earlier run** of `8445422` had 13 failures on the phone under an Android "not responding" dialog, and passed when run
 again: `logs/run1-classification.md`.

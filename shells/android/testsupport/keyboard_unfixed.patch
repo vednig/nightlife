@@ -1,0 +1,14 @@
+diff --git a/shells/android/app/src/main/kotlin/org/nightlife/nightword/ui/AppScreen.kt b/shells/android/app/src/main/kotlin/org/nightlife/nightword/ui/AppScreen.kt
+index 66498a1..4ead4ec 100644
+--- a/shells/android/app/src/main/kotlin/org/nightlife/nightword/ui/AppScreen.kt
++++ b/shells/android/app/src/main/kotlin/org/nightlife/nightword/ui/AppScreen.kt
+@@ -174,3 +174,3 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit)
+     LaunchedEffect(modal) {
+-        if (modal) vm.putKeyboardAway(EditorViewModel.KeyboardRequest.PAGE, view::hideKeyboard)
++        // UNFIXED BUILD: the app does not ask.
+     }
+@@ -627,3 +627,3 @@ private fun PutKeyboardAway(vm: EditorViewModel) {
+     LaunchedEffect(window.isWindowFocused) {
+-        if (window.isWindowFocused) vm.putKeyboardAway(EditorViewModel.KeyboardRequest.MODAL_WINDOW) { keyboard?.hide() }
++        // UNFIXED BUILD: the app does not ask.
+     }
