@@ -1,14 +1,23 @@
 #!/bin/sh
 # Every check of the core and its C ABI, on this Mac. Independent steps run side by side, but for the Blood builds,
-# which take turns; with --serial everything runs one after the other. Logs are in bridge/out/test/*.log. Exit status 1
+# which take turns; with --serial everything runs one after the other. With --no-device the iOS test is built, but no
+# simulator is used: the step says NOT RUN. Logs are in bridge/out/test/*.log. Exit status 1
 # if any step failed.
-# usage: bridge/tests/run_tests.sh [--serial] [fuzz ops per seed]
+# usage: bridge/tests/run_tests.sh [--serial] [--no-device] [fuzz ops per seed]
 set -u
 cd "$(dirname "$0")/../.."
 root=$PWD
 . bridge/env.sh
 serial=
-[ "${1:-}" != --serial ] || { serial=1; shift; }
+nodevice=
+while :; do
+    case ${1:-} in
+        --serial) serial=1 ;;
+        --no-device) nodevice=1 ;;
+        *) break ;;
+    esac
+    shift
+done
 ops=${1:-100000}
 t=$root/bridge/out/test
 llvm=$BLOOD_LLVM_BIN
@@ -22,12 +31,14 @@ rm -f "$t"/*.log "$t"/*.status "$t"/*.ended "$t"/*.a
 step() { # step NAME COMMAND...   NAME.status appears only once the command has ended
     name=$1
     shift
-    if ("$@") > "$t/$name.log" 2>&1; then echo ok; else echo FAILED; fi > "$t/$name.ended"
+    if ("$@") > "$t/$name.log" 2>&1; then
+        if [ "$name" = ios_sim ] && [ -n "$nodevice" ]; then echo "NOT RUN"; else echo ok; fi
+    else echo FAILED; fi > "$t/$name.ended"
     mv "$t/$name.ended" "$t/$name.status"
 }
 after() { # wait for another step, and fail if it did
     until [ -f "$t/$1.status" ]; do sleep 0.1; done
-    grep -q '^ok' "$t/$1.status" || { echo "$1 failed"; return 1; }
+    grep -qE '^(ok|NOT RUN)' "$t/$1.status" || { echo "$1 failed"; return 1; }
 }
 core() {
     (cd core && blood_alone build . --emit staticlib "$@") > "$t/build.$name" 2>&1
@@ -83,17 +94,22 @@ mac_dylib() { # mac_dylib TARGET ARCH
 }
 # Every platform lays out, reports and saves the same bytes.
 same_bytes() {
-    for other in contract trap_probe dylib macos_x64 ios_sim; do after $other || return 1; done
-    cd "$t" && grep -H '^digest' contract.log trap_probe.log dylib.log macos_x64.log ios_sim.log || return 1
-    [ "$(cat contract.log trap_probe.log dylib.log macos_x64.log ios_sim.log | grep '^digest' | sort | uniq -c | awk '{print $1}')" = 5 ]
+    all="contract trap_probe dylib macos_x64"
+    want=4
+    [ -n "$nodevice" ] || { all="$all ios_sim"; want=5; }
+    for other in $all; do after $other || return 1; done
+    for other in $all; do echo "$other: $(grep '^digest' "$t/$other.log")"; done
+    [ "$(for other in $all; do grep '^digest' "$t/$other.log"; done | sort | uniq -c | awk '{print $1}')" = $want ]
 }
 # The contract test in an iOS simulator. A device that is shut down stays so: the test needs no services.
 ios_sim() {
-    device=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 1[0-9e]+ \(([0-9A-F-]{36})\).*/\1/p' | head -1)
+    device=none
+    [ -n "$nodevice" ] || device=$(xcrun simctl list devices available | sed -nE 's/^ +iPhone 1[0-9e]+ \(([0-9A-F-]{36})\).*/\1/p' | head -1)
     [ -n "$device" ] || { echo "no iPhone simulator is installed"; return 1; }
     mkdir -p "$t/ios" && core --release --target ios-sim-arm64 -o "$t/ios/libcore.a" &&
-        xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.4-simulator $warn bridge/tests/contract_test.c "$t/ios/libcore.a" -o "$t/ios/contract_test" &&
-        xcrun simctl spawn --standalone "$device" "$t/ios/contract_test" "$root/$corpus" || return 1
+        xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.4-simulator $warn bridge/tests/contract_test.c "$t/ios/libcore.a" -o "$t/ios/contract_test" || return 1
+    [ -z "$nodevice" ] || { echo "built, but not run (--no-device)"; return 0; }
+    xcrun simctl spawn --standalone "$device" "$t/ios/contract_test" "$root/$corpus" || return 1
     xcrun simctl list devices | grep "$device"
 }
 # ASan and UBSan in the harness, ASan in the Blood code too. Needs the LLVM that Blood uses.
@@ -137,7 +153,7 @@ status=0
 for name in corpus names commands header_diff blood_test library contract trap_probe dylib macos_x64 ios_sim same_bytes fuzz native; do
     echo "== $name: $(cat "$t/$name.status")"
     cat "$t/$name.log"
-    grep -q '^ok' "$t/$name.status" || status=1
+    grep -qE '^(ok|NOT RUN)' "$t/$name.status" || status=1
 done
 rm -rf "$t/probe" "$t/hostile" "$t/macos-arm64" "$t/macos-x64" "$t/ios" "$t"/*.dSYM
 exit $status
