@@ -36,28 +36,35 @@ windows. The separate XCUITest (`UITests/macOS`, scheme `NightWordUI`) needs som
 
 The app needs a v1.3 core (`nl_ctx_new` refuses an older one) and `nightlife.h`; `scripts/use-core.sh` supplies both.
 
-| Suite | Real v1.3 core (652d4a5) | Test double |
+| Suite | Real v1.3 core | Test double |
 |---|---|---|
-| Kit, 38 tests | 36 pass, 2 skipped (they need a core that fails on request) | 34 pass, 3 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 |
-| macOS hosted, 19 tests | 19 pass | Not run on this core version |
-| iOS in-app, 3 tests; iOS UI, 13 tests | **Not run yet**; they compile | Not run |
+| Kit, 40 tests | Core 727bce5: 37 pass, 3 skipped (they need a core that fails on request) | 36 pass, 3 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 |
+| macOS hosted, 19 tests | Core 727bce5: 19 pass | Not run on this core version |
+| iOS UI, 14 tests; iOS in-app, 3 tests | **Core f50ea86:** 13 pass, 1 skipped (needs the double), and 3 pass, on iPhone 16 and on iPad Pro 11-inch, each in one run | Not run on this core version |
 
-The iOS UI tests last ran on core 0513a15, before Reflow (logs `ui-0513a15-*` in `reports/g1/ios`): each of the 11 that
-the real core can run passed on iPhone and on iPad, but not in one clean run. **Tapping the caret often fails to open the
-edit menu on iPad**: that test failed 5 of 6 repeats. The cause is not known.
+iOS has not run on core 727bce5; the code compiles with it. The refused commit and its handling, added for that core, are
+shared code tested by the kit, and only with the double: no edit is known that makes the real core refuse a commit.
+
+The iPad edit-menu test that failed at random (6 of 10 repeats) had a real cause in the app, below. After the fix it passed
+10 of 10. The logs `edit-menu-*` in `reports/g1/ios/ipad` have the repeats and the probes that found it.
 
 How the shell uses the core:
 
 - **Layout:** `nl_doc_layout_range` for the viewport and half of one above and below; never the whole layout.
   The Mac always asks for width 0, the document's own page, and shrinks it to fit a narrow window.
 - **iOS views (DR-0006):** phones start in **Reflow**, where lines break to the screen and 12-point text takes 16 points;
-  iPads start in **Page**. The button at the top right names the view and changes it. The width changes only for a
+  iPads start in **Page**. The button at the top right shows the name of the view and changes it. The width changes only for a
   new view, rotation or resizing, and the end of a pinch, never for typing. Neither view changes what is saved.
 - **Text units:** characters and words come from `nl_doc_boundary`. Option-Right goes to the next word end and
   Option-Left to the previous word start; crossing into another paragraph is a step of its own.
 - **Refused edits:** when the core returns `NL_E_UNSUPPORTED` for an edit, its message is shown and nothing changes.
   A word being composed stays on screen, underlined, until the core takes it or it is changed or deleted. Until then,
   moving, formatting, undoing and saving stop and show the message again. An iOS draft is saved without the word.
+  A refused `nl_txn_commit` has already closed its transaction, so no `nl_txn_abort` follows; caret and selection stay.
+- **Pending format:** Bold, Italic or Underline at a caret is held by the shell and applied to the next text in the same
+  transaction. Moving the caret drops it.
+- **Edit menu on iOS:** UIKit opens it for a tap on the caret only if the finger lifts within about 0.07 s. After that its
+  caret-dragging gesture takes the touch and, in a custom text view, opens nothing. `MobileCanvas` then opens the menu.
 - **Deleting a selection** is one `nl_txn_delete_text`, whatever number of paragraphs it covers.
 - **Traps:** every call that uses a context goes through `Core.call`, which reads the trap record at once. Only a trap
   marks the context as lost, and the only call made on it afterwards is `nl_ctx_free`. `NL_E_INTERNAL` without a trap
@@ -65,8 +72,10 @@ How the shell uses the core:
 - **Error text** comes from `nl_ctx_last_error` or `nl_status_text`, as the header says for each status.
 - **Accents:** text is composed (NFC) for drawing only; caret stops keep the core's advances for the original text.
 
-Keystroke to paint in a Debug build on the real core: 0.6 ms for 7 lines, 4.8 ms for 3,300 lines (budget 16 ms). It was
-70 ms with the v1.1 core. Release was not measured.
+Keystroke to paint in a Debug build on the real core (budget 16 ms): 0.6 ms for 7 lines and 4.8 ms for 3,300 lines with core
+652d4a5. With 727bce5 it was 1.4 and 11.3 ms, on battery while an Android emulator used most of the processor. The kit tests
+on the double, which contain no core, took 2.3 times as long then too, so this is not evidence of a slower core; it should
+be measured again on a quiet machine. Release was not measured.
 
 ## Which core
 
@@ -74,10 +83,12 @@ Keystroke to paint in a Debug build on the real core: 0.6 ms for 7 lines, 4.8 ms
 
 | Library | SHA-256 starts |
 |---|---|
-| macOS arm64 | `b208f025` |
-| iOS arm64 | `05779908` |
-| iOS Simulator arm64 | `223d0a84` |
-| `nightlife.h` | `a797db50` |
+| macOS arm64 | `ebe0aa28` |
+| iOS arm64 | `4be6f02f` |
+| iOS Simulator arm64 | `cad8e62c` |
+| `nightlife.h` | `05728b67` |
+
+These are core 727bce5. The iOS tests ran with the simulator library `e2b716fe` from f50ea86.
 
 **Test-only:** `testsupport/nightlife_FAKE_core.cpp` is a test double. Only the `Debug-FAKE` configuration links it,
 and that build shows "TEST CORE, not the product engine" in the window. It is not a feature. Its marker strings are
@@ -85,8 +96,8 @@ absent from both Release executables; the same search does find them in the `Deb
 
 ## Evidence
 
-The macOS column is from the real v1.3 core. The iOS column is from the real v1.2 core 0513a15, before Reflow; 10 to 13 on
-iPhone are older, from the v1.0 core.
+The macOS column is from core 727bce5. The iOS column is from core f50ea86, except 10 to 13 on iPhone, which are older, from
+the v1.0 core. In both screenshots 22 the name on the view button is caught in mid-change; 18 and 21 show it settled.
 
 "Hosted" is a hosted macOS test, "UI test" is XCUITest on simulators with iOS 18.5 (iPhone 16, and iPad Pro
 11-inch where it says iPad), and "kit" is a NightlifeKit test. Screenshots are in `reports/g1/macos`,
@@ -106,7 +117,9 @@ iPhone are older, from the v1.0 core.
 | Shortcuts from `nl_command_list` | Verified: hosted, including ⌘B, ⌘Z and ⌘S | **Not verified:** no hardware-keyboard test |
 | Fidelity banner and Details | Verified: hosted (05, 06) | Verified: UI test on iPhone and iPad (04, 05) |
 | Warning before a save that loses content | **Test double only** (`test-double/07`); Cancel leaves the file untouched. The real core never reported a loss | **Test double only** (`ipad/test-double/15`): Cancel keeps the edits, Save Anyway saves |
-| An edit the core refuses | Verified: hosted (18), and by kit test for typing, deleting and formatting | Kit test only |
+| An edit the core refuses | Verified: hosted (18), and by kit test for typing and formatting. A refused commit: **test double only** | Kit test only |
+| Reflow and Page views (DR-0006) | n/a: always the page | Verified: UI test (21, 22; zoomed 23), and in-app tests that typing keeps the width |
+| Edit menu for a tap on the caret | n/a | Verified: UI test with short and long touches, one menu, closed by a further tap (24) |
 | Accessibility | Role, value, selection and labels verified through the API in process; focus ring contrast by kit test. **Not verified:** VoiceOver itself | Labels and value verified through XCUITest. **Not verified:** VoiceOver itself |
 | Light, dark, contrast, text size | Light and dark verified (10, 11). High-contrast page drawing verified through a test override (12, 13). **Not verified:** the real Increase Contrast switch, text scaling | Dark, Increase Contrast and accessibility text size verified by screenshot using the simulator's settings (10 to 13) |
 | Errors | Verified: a corrupt file shows the engine's sentence and the app keeps running (15). A trap and a failed save were simulated with the **test double only** | Verified: corrupt file (08). **Not verified:** a real trap |
@@ -128,7 +141,6 @@ checks it.
 
 ## Known gaps
 
-- **Reflow and the v1.3 changes have not run on iOS yet, and the edit menu is unreliable on iPad** (see Status).
 - Zoom is by pinch only: the command registry has no zoom commands, so there is no menu item or shortcut.
 - Undo and redo read every paragraph again, and VoiceOver line numbers need the full layout. The bridge has no call
   that says what changed or where a line number is.

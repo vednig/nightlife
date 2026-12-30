@@ -249,6 +249,7 @@ final class MobileEditFlowTests: XCTestCase {
         if phone { XCTAssertEqual(canvas.frame.width, app.frame.width, accuracy: 1, "nothing to pan to sideways") }
         mode.tap()
         XCTAssertEqual(mode.label, phone ? "View: Page" : "View: Reflow")
+        sleep(1) // the button cross-fades
         attach("22-view-other")
         mode.tap()
         XCTAssertEqual(mode.label, phone ? "View: Reflow" : "View: Page")

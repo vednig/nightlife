@@ -1,0 +1,16 @@
+# Probes for the edit menu on iPad Pro 11, iOS 18.5, core f50ea86. Second tap on a caret at ten spots: Y = menu opened, n = not.
+# 'press' is how long the finger stays down; tap is XCUITest's own, about 0.07 s. uitextview is a plain UITextView control in the same app.
+## before the fix (probe3)
+NOTE ten canvas press=tap: YYYnYYYnnn
+NOTE ten uitextview press=tap: YYYnYYYYnY
+## before the fix (probe4)
+NOTE ten canvas press=0.02: YYYYYYYYYY
+NOTE ten canvas press=0.15: nnnnYnnnnn
+NOTE ten uitextview press=0.02: YYYnYYnYnY
+NOTE ten uitextview press=0.15: YYYYYYYYYY
+## ranges with isEqual only: no change
+NOTE ten canvas press=0.02: YYYYYYYYYY
+NOTE ten canvas press=0.15: nnnnYnnnnn
+## with the fix
+NOTE ten canvas press=0.02: YYYYYYYYYY
+NOTE ten canvas press=0.15: YYYYYYYYYY

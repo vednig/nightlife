@@ -456,6 +456,77 @@ final class KitTests: XCTestCase {
         XCTAssertEqual(editor.displayList.page.w, 612_000)
     }
 
+    /// Bold, Italic or Underline at a caret waits for the next text, also on an empty line. Moving the caret drops it.
+    func testPendingFormatOnAnEmptyLine() throws {
+        let editor = try EditorController(document: core.newDocument())
+        editor.toggle(.bold)
+        editor.toggle(.italic)
+        XCTAssertEqual(editor.format, [.bold, .italic])
+        XCTAssertFalse(try editor.document.isDirty(), "nothing is sent until text is typed")
+        editor.insert("a")
+        editor.insert("b\n")
+        XCTAssertEqual(editor.format, [.bold, .italic], "after Enter")
+        editor.toggle(.bold)
+        editor.insert("c")
+        XCTAssertEqual(editor.format, [.italic])
+        editor.toggle(.underline)
+        editor.move(.left)
+        editor.move(.right)
+        XCTAssertEqual(editor.format, [.italic], "moving away drops it")
+        editor.toggle(.underline)
+        editor.setMarked("に", selection: NSRange(location: 1, length: 0))
+        editor.insert("日")
+        XCTAssertEqual(editor.format, [.italic, .underline], "composed text takes it too")
+
+        let again = try EditorController(document: core.openDocx(editor.document.saveDocx()))
+        XCTAssertEqual(try text(again), ["ab", "c日"])
+        for (para, from, to, format) in [(0, 0, 2, [.bold, .italic]), (1, 0, 1, .italic), (1, 1, 4, [.italic, .underline])] as [(Int, Int, Int, TextFormat)] {
+            again.select(anchor: TextPosition(para: para, byte: from), head: TextPosition(para: para, byte: to))
+            XCTAssertEqual(again.format, format, again.selectedText)
+        }
+    }
+
+    /// Contract: a refused commit is already undone and closed, so no abort follows. No edit is known that
+    /// makes the real core do this, so only the double can.
+    func testRefusedCommitIsNotAborted() throws {
+        func counter(_ name: String) -> UnsafeMutablePointer<Int32>? {
+            dlsym(UnsafeMutableRawPointer(bitPattern: -2), name)?.assumingMemoryBound(to: Int32.self)
+        }
+        guard let refusals = counter("nightlife_FAKE_refused_commits"), let aborts = counter("nightlife_FAKE_aborts") else {
+            throw XCTSkip("needs a core that refuses on request")
+        }
+        let editor = try EditorController(document: core.newDocument())
+        editor.insert("keep this")
+        var errors: [Error] = [], redraws = 0
+        editor.onError = { errors.append($0) }
+        editor.onTextDidChange = { redraws += 1 }
+        let selection = (TextPosition(para: 0, byte: 5), TextPosition(para: 0, byte: 9)), before = aborts.pointee
+        for edit in [{ editor.insert("x") }, { editor.insert("x\n") }, { editor.deleteBackward() }, { editor.toggle(.bold) }] as [() -> Void] {
+            errors = []; redraws = 0
+            editor.select(anchor: selection.0, head: selection.1)
+            refusals.pointee = 1
+            edit()
+            XCTAssertEqual((errors.first as? EditRefused)?.failureReason, "This change can't be saved correctly, so it was not made. Nothing was changed.")
+            XCTAssertEqual(errors.count, 1)
+            XCTAssertGreaterThan(redraws, 0)
+            XCTAssertEqual(try text(editor), ["keep this"])
+            XCTAssertEqual(editor.selectedText, "this")
+            XCTAssertEqual(editor.format, [])
+        }
+        editor.move(.documentEnd)
+        editor.toggle(.bold)
+        refusals.pointee = 1
+        editor.insert("!")
+        XCTAssertEqual(editor.format, [.bold], "the pending format is kept too")
+        XCTAssertEqual(aborts.pointee, before)
+        editor.insert("!")
+        XCTAssertEqual(try text(editor), ["keep this!"])
+        editor.move(.left, extend: true)
+        XCTAssertEqual(editor.format, [.bold])
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(try text(editor), ["keep this"])
+    }
+
     /// The core refuses an edit that would make the document too large, and the document stays as it was.
     func testRefusedEditKeepsTheDocument() throws {
         guard ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] != "fake" else { throw XCTSkip("the double has no limits") }

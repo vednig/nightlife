@@ -14,4 +14,4 @@ nothing about the core's own segmentation. It measures an accented letter writte
 
 Tests can ask it to fail: `nightlife_FAKE_trap_in(n)` traps the nth call from now, `nightlife_FAKE_calls_after_trap()`
 counts what is still sent to that context, and `nightlife_FAKE_failing_saves` makes saves return `NL_E_INTERNAL` without
-a trap. `nightlife_FAKE_deletes` counts delete calls, and `nightlife_FAKE_width_changes` layouts at a new width.
+a trap. `nightlife_FAKE_refused_commits` makes the next commits be refused, `nightlife_FAKE_aborts` counts aborts, `nightlife_FAKE_deletes` counts delete calls, and `nightlife_FAKE_width_changes` layouts at a new width.

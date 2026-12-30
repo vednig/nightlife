@@ -1,0 +1,23 @@
+	 Executed 14 tests, with 1 test skipped and 0 failures (0 unexpected) in 337.859 (337.867) seconds
+	 Executed 14 tests, with 1 test skipped and 0 failures (0 unexpected) in 337.859 (337.868) seconds
+	 Executed 14 tests, with 1 test skipped and 0 failures (0 unexpected) in 337.859 (337.869) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.587 (0.589) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.587 (0.590) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.587 (0.591) seconds
+NOTE suggestions: ["no bar"]
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testOnlyRotationZoomEndAndViewChangeTheWidth]' passed (0.082 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testPageViewOnAWideScreen]' passed (0.021 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testReflowFitsTheScreenAndTypingKeepsTheWidth]' passed (0.484 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testBannerAndDetails]' passed (26.821 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testCorruptFile]' passed (18.375 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testDoubleTapOnTheEndOfAWord]' passed (16.149 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testDoubleTapSelectsTheWord]' passed (14.825 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testOpenEditSaveReopen]' passed (43.223 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testPinchChangesThePageSizeOnly]' passed (22.890 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testSaveAsWritesANewFile]' passed (23.636 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testSelectionInALongDocumentSurvivesScrolling]' passed (28.805 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testTapOnTheCaretOpensTheEditMenuHoweverLongTheTouch]' passed (54.747 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testTypeBoldUndoRedo]' passed (12.580 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testUnsavedChangesPrompt]' passed (14.077 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testUnsavedTextSurvivesTermination]' passed (16.135 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testViewModes]' passed (18.083 seconds).

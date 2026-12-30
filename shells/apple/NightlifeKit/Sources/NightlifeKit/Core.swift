@@ -321,9 +321,15 @@ public final class Document {
         try core.check { nl_txn_begin(core.ctx, handle, &txn) }
         do {
             try body(Transaction(core: core, handle: txn))
-            try core.check { nl_txn_commit(core.ctx, txn) }
         } catch {
             try? core.check { nl_txn_abort(core.ctx, txn) }
+            throw error
+        }
+        do {
+            try core.check { nl_txn_commit(core.ctx, txn) }
+        } catch let error as NightlifeError {
+            // A refused commit has already undone and closed the transaction.
+            if case .unsupported = error {} else { try? core.check { nl_txn_abort(core.ctx, txn) } }
             throw error
         }
     }

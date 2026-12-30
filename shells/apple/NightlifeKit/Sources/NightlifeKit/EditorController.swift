@@ -716,7 +716,7 @@ public final class EditorController: ObservableObject {
         let carried = pendingFormat ?? format
         let caret = Self.end(of: text, insertedAt: start)
         let change = TextChange.paragraphs(first: start.para, old: end.para - start.para + 1, new: caret.para - start.para + 1)
-        mutate(.edit, text: change, caret: { caret }) { [self] in
+        let done = mutate(.edit, text: change, caret: { caret }) { [self] in
             try document.transaction { txn in
                 if start != end {
                     try txn.delete(paragraph: start.para, byteOffset: start.byte, byteCount: byteCount(from: start, to: end))
@@ -728,7 +728,7 @@ public final class EditorController: ObservableObject {
             return true
         }
         // A new empty paragraph has no run to continue, so keep typing in the current format.
-        if text.hasSuffix("\n"), paragraphs[head.para].isEmpty, carried != format {
+        if done, text.hasSuffix("\n"), paragraphs[head.para].isEmpty, carried != format {
             pendingFormat = carried
             format = carried
         }
@@ -825,7 +825,7 @@ public final class EditorController: ObservableObject {
             onChange?(kind)
             return true
         } catch {
-            // The transaction was aborted; show whatever the core now holds.
+            // The core undid the transaction. Caret, selection and pending format are still those from before it.
             try? refresh(.unknown)
             anchor = clamp(anchor)
             head = clamp(head)

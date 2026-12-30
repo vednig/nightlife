@@ -242,6 +242,8 @@ int nightlife_FAKE_calls_after_trap(void) { return trapped ? calls_after_trap : 
 int nightlife_FAKE_lost_contexts_freed(void) { return lost_contexts_freed; }
 int nightlife_FAKE_deletes = 0;
 int nightlife_FAKE_width_changes = 0; // layouts at another width than the one before
+int nightlife_FAKE_refused_commits = 0; // the next commits are refused: undone and closed
+int nightlife_FAKE_aborts = 0;
 int nightlife_FAKE_failing_saves = 0; // the next saves fail without a trap
 const char *blood_last_trap_msg(void) { return trap_code ? "simulated trap" : ""; }
 
@@ -376,8 +378,15 @@ int32_t nl_txn_set_format(uint64_t h, uint64_t t, uint64_t p, uint64_t at, uint6
     for (; i < j; i++) d.m[p][i].f = (d.m[p][i].f & ~mask) | (values & mask);
     return NL_OK;
 }
-int32_t nl_txn_commit(uint64_t h, uint64_t t) { CTX(h); TXN(t); d.txn = 0; push(d); return NL_OK; }
-int32_t nl_txn_abort(uint64_t h, uint64_t t) { CTX(h); TXN(t); d.txn = 0; d.m = d.before; return NL_OK; }
+int32_t nl_txn_commit(uint64_t h, uint64_t t) {
+    CTX(h); TXN(t); d.txn = 0;
+    if (nightlife_FAKE_refused_commits > 0) {
+        nightlife_FAKE_refused_commits--; d.m = d.before;
+        return fail(c, NL_E_UNSUPPORTED, "This change can't be saved correctly, so it was not made. Nothing was changed.");
+    }
+    push(d); return NL_OK;
+}
+int32_t nl_txn_abort(uint64_t h, uint64_t t) { nightlife_FAKE_aborts++; CTX(h); TXN(t); d.txn = 0; d.m = d.before; return NL_OK; }
 
 int32_t nl_doc_undo(uint64_t h, uint64_t doc, uint32_t *did) {
     CTX(h); DOC(doc); *did = !d.undo.empty(); if (!*did) return NL_OK;
