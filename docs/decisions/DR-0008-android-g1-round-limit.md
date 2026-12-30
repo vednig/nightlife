@@ -19,3 +19,12 @@ Status: decided by orchestrator (2026-12-30), following the DR-0005 precedent. R
 2. AND-03 is fixed in the same cycle with a discriminating test. The test must fail when the app's hide call is removed, for example by observing the app's own hide request, or by using a setup in which the IME stays up unless the app hides it. It must also keep a hit-target assertion on the dialog buttons.
 3. The **platform-android** critic (the owner of both findings) verifies only AND-04 and AND-03, using its round-3 repro. No other critic may waive them.
 4. "Merge" does not mean "G1 PASS". Under DR-0002, the CANNOT_RUN items stay listed in the G1 report.
+
+## Addendum 1: targeted re-check (reports/round-3/platform-android-targeted.json)
+- PASS 97 at t3/build-android-nightword-shell@413c06d (code f8758dd, contract v1.4, core 986fe57).
+- **AND-04 closed.** Raw logcats are not reachable from the branch. The critic's independent scan of all 53 tracked logs found nothing, and a planted sensitive line fails `log_hygiene.py check`.
+  - Residual: the raw blobs remain under a local T3 tool checkpoint ref (refs/t3/…). A branch push does not publish it, so integration and any push must push branches only, never `--all` or `--mirror`.
+- **AND-03 closed.** Both keyboard tests fail on the unfixed build and pass on the fixed one, on phone and tablet. They assert the app's own PAGE and MODAL_WINDOW hide requests, dialog bounds and real touch taps.
+- No new findings.
+- The orchestrator changed the "round" field from "3-targeted" to 3, because the schema requires an integer, and recorded "targeted" in the target string. The critic's findings and score are unchanged.
+- The CANNOT_RUN items from round 3 remain for the G1 report: power loss, a cloud SAF provider, a physical device and TalkBack speech.
