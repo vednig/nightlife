@@ -1,4 +1,4 @@
-androidTest results, head 8445422, core 727bce5 (libnightlife_core.so SHA-256 4be92ac06b40a8ba1b4da07fcccc29a53f2f26d76a28fe825b723ffd0bf8f3a2), 2026-12-30
+androidTest results, head commit 8445422, core commit 727bce5 (libnightlife_core.so SHA-256 4be92ac06b40a8ba1b4da07fcccc29a53f2f26d76a28fe825b723ffd0bf8f3a2), 2026-12-30
 
 == instr-phone-run1.log
 PASS BridgeTest androidTextAdvancesMatchTheDisplayList

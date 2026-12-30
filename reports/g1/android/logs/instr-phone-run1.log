@@ -909,7 +909,7 @@ INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
 INSTRUMENTATION_STATUS: current=55
 INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
 INSTRUMENTATION_STATUS: numtests=63
-INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Timed out waiting for the unsaved-changes prompt; text=<unsaved>
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Timed out waiting for the unsaved-changes prompt; text=<redacted>
 	at org.junit.Assert.fail(Assert.java:89)
 	at org.junit.Assert.assertTrue(Assert.java:42)
 	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:100)
@@ -917,7 +917,7 @@ INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Timed out waiting for th
 
 INSTRUMENTATION_STATUS: stream=
 Error in dirtyDocumentPromptsBeforeBeingReplaced(org.nightlife.nightword.EditorUiTest):
-java.lang.AssertionError: Timed out waiting for the unsaved-changes prompt; text=<unsaved>
+java.lang.AssertionError: Timed out waiting for the unsaved-changes prompt; text=<redacted>
 	at org.junit.Assert.fail(Assert.java:89)
 	at org.junit.Assert.assertTrue(Assert.java:42)
 	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:100)
@@ -1161,7 +1161,7 @@ Reason: Expected exactly '1' node but could not find any node that satisfies: (T
 	at androidx.compose.ui.test.ActionsKt.performClick(Actions.kt:61)
 	at org.nightlife.nightword.EditorUiTest.failedOpenKeepsTheCurrentDocument(EditorUiTest.kt:479)
 11) dirtyDocumentPromptsBeforeBeingReplaced(org.nightlife.nightword.EditorUiTest)
-java.lang.AssertionError: Timed out waiting for the unsaved-changes prompt; text=<unsaved>
+java.lang.AssertionError: Timed out waiting for the unsaved-changes prompt; text=<redacted>
 	at org.junit.Assert.fail(Assert.java:89)
 	at org.junit.Assert.assertTrue(Assert.java:42)
 	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:100)

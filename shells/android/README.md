@@ -130,32 +130,57 @@ a release build.
 
 ## Evidence
 
-No physical device. **The keyboard and error message changes above were made after the device runs below and have not
-run on a device.** The device results are emulator results from 2026-12-30: code `8445422`, real core `727bce5`
-(ABI 1.3, `libnightlife_core.so` SHA-256 `4be92ac06b40a8ba1b4da07fcccc29a53f2f26d76a28fe825b723ffd0bf8f3a2`), API 36.
-Logs are in `reports/g1/android/logs/`; `test-results.txt` there names every test and its result.
+No physical device. The device results are emulator results from 2026-12-30: code `1f67a66` (the app code of
+`78ebd3d`; `1f67a66` changes one test file), real core `727bce5` (ABI 1.3, `libnightlife_core.so` SHA-256
+`4be92ac06b40a8ba1b4da07fcccc29a53f2f26d76a28fe825b723ffd0bf8f3a2`), API 36, both AVDs with their user data wiped.
+Logs are in `reports/g1/android/logs/1f67a66/`; `test-results.txt` there names every test. Each run's logcat is kept
+only as far as the allowlist in [Logs](#logs) goes.
 
 ### Instrumented suite
 
-| AVD | Run | Passed | Failed | Skipped by assumption | Log |
+| AVD | Code | Passed | Failed | Skipped by assumption | Log |
 |---|---|---|---|---|---|
-| `Medium_Phone_API_36.0` (1080x2400, under 600 dp) | first | 44 | **13** | 6 | `instr-phone-run1.log` |
-| `Medium_Phone_API_36.0` | second, same APKs | 57 | 0 | 6 | `instr-phone.log` |
-| `Pixel_Tablet` (2560x1600, over 600 dp) | only | 57 | 0 | 6 | `instr-tablet.log` |
+| `Medium_Phone_API_36.0` (1080x2400, under 600 dp) | `78ebd3d` | 58 | **1** | 6 | `instr-phone-78ebd3d.log` |
+| `Medium_Phone_API_36.0` | `1f67a66` | 59 | 0 | 6 | `instr-phone.log` |
+| `Pixel_Tablet` (2560x1600, over 600 dp) | `1f67a66` | 59 | 0 | 6 | `instr-tablet.log` |
 
-The first phone run started just after a boot on a loaded host. An Android "Process system isn't responding" dialog was
-found over the app just after the run (`phone-run1-system-anr.png`). The 13 failures are all in `EditorUiTest`, each at
-the first step that needed an injected key to arrive. The dialogs were dismissed and the whole suite run again with no
-code change. When the dialog appeared was not recorded, so none of the 13 is proven to be its doing:
-`logs/run1-classification.md`.
+The failure on `78ebd3d` was the test's own: `theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet` waited without
+letting Compose draw, so the prompt it was testing was never on screen.
 
 The six skipped are `trapsAreReportedNotSwallowed` (the real core has no way to be made to trap) and the five
 `ProcessDeathTest` phases, which only run from the script below. In the UI tests only the system file picker is stubbed,
 with `file://` results.
 
+**The two keyboard tests do not prove the fix.** With the app's two hide calls removed they still pass on the tablet:
+Android 16 there hides the keyboard itself when a dialog takes the focus. With the calls in, the logcat lines from the app's
+process show it asking for the keyboard to be hidden; without them they do not. With `show_ime_with_hard_keyboard` set, one run of the unfixed
+build did catch the keyboard partly over the error dialog, and a second did not
+(`logs/1f67a66/unfixed/`). The fixed build passed the same three tests with that setting (`logs/1f67a66/fixed-keyboard-forced/`).
+
+**An earlier run** of `8445422` had 13 failures on the phone under an Android "not responding" dialog, and passed when run
+again: `logs/run1-classification.md`.
+
+### Logs
+
+A raw logcat is system-wide and holds other processes' tokens, addresses and accounts. **Never commit one.** Capture it
+outside the repository, then:
+
+```
+python3 -I testsupport/log_hygiene.py sanitize /somewhere/outside/logcat.txt ../../reports/g1/android/logs/<run>/logcat.txt
+python3 -I testsupport/log_hygiene.py redact <instrumentation logs>
+python3 -I testsupport/log_hygiene.py check
+```
+
+`sanitize` keeps the `NightWord` and `TestRunner` tags, `ActivityManager` and `ActivityTaskManager` lines that name
+`org.nightlife.nightword`, and `AndroidRuntime`, `ImeTracker` and `InsetsController` lines from the app's own process,
+with URI, account, credential, path, object-id and document-text values replaced. `check` fails on any other logcat
+line, or any such value, in the logs tracked under `reports/g1/android`; `host_tests.sh` runs it first. It matches
+shapes, so it is a net under the allowlist, not proof that a file holds nothing private.
+
 ### Process death
 
-`testsupport/process_death_test.sh`, all nine cases passed on both AVDs (`death-phone.log`, `death-tablet.log`):
+`testsupport/process_death_test.sh`, all nine cases passed on both AVDs on `1f67a66`
+(`death-phone.log`, `death-tablet.log`):
 
 | Case | Checked after the next start |
 |---|---|
@@ -199,10 +224,11 @@ not reaching the last line after Ctrl+End) did not show in the clean runs. Its c
 
 | Files | From |
 |---|---|
-| 01-08, 13 | Phone, `8445422` |
+| 01-08, 13 | Phone, `1f67a66` |
 | 14-reflow, 15-page-view | Both views of one document, phone |
 | 16-recovery-prompt, 17-save-failed, 18-interrupted-save | Phone: the prompt after a kill, the injected save failure, the prompt after a save was killed |
-| tablet-02, 05, 07, 14-18 | The same from the tablet |
+| 19-save-error-after-keyboard, keyboard-up-before-error | Phone: the keyboard before a failed save, and the dialog after |
+| tablet-02, 05, 07, 14-19, tablet-keyboard-up-before-error | The same from the tablet |
 | 09-12 | **From `0a72fbb`, not repeated:** 09-10 through the real system picker by hand, 11 dark theme, 12 the tablet ribbon. That build had neither view and cropped the side margins |
 
 ## G1 behaviour
@@ -235,8 +261,8 @@ not reaching the last line after Ctrl+End) did not show in the clean runs. Its c
 
 ## Known defects and gaps
 
-- `tablet-17-save-failed.png`, from `8445422`, shows the keyboard over the error's OK button and a provider's words in
-  the message. Both are changed in the code; the two UI tests for the keyboard have not run.
+- A screenshot of `8445422` (`tablet-17-save-failed.png` in `cde5f60`) has the keyboard over the error's OK button.
+  Whether it stayed there was never checked, and it did not recur reliably on the wiped tablet.
 - In Reflow view a wider gap can show between two lines (`13-long-document-end.png`, lines 287 and 288), probably the
   unfilled end of one of the core's pages.
 - Page view on a phone is either small (the whole width) or needs sideways panning.
