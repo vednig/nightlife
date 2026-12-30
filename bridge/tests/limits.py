@@ -35,6 +35,7 @@ MORE = {
     "sec21-fat-runs": ["bold", "delete:0:1", "paste:1:1", "enter:1", "clear save reopen"],
     "sec21-fat-paragraphs": ["bold delete:0:1 enter:1 save reopen", "clear letter save reopen"],
     "sec21-fat-fits": ["bold undo delete:0:1 undo enter:1 undo paste:1:1 undo clear letter save reopen"],
+    "sec28-beside-fat": ["letter save reopen", "letter report", "enter:5 bold undo keys:20 save reopen"],
     "sec23-proof-5000": ["clear letter keys:100 save reopen", "clear undo save reopen"],
     "sec23-pictures-1800": ["clear letter keys:100 save reopen", "clear undo save reopen"],
     "sec24-text-7m": ["enter:2000000 enter:1000 enter:1 save reopen", "enter:3000000 save reopen", "halve save reopen"],
@@ -61,6 +62,7 @@ TIGHT = {
     "sec21-fat-runs": {"status": OK},
     "sec21-fat-paragraphs": {"status": OK},
     "sec21-fat-fits": {"status": OK, "edits": True},
+    "sec28-beside-fat": {"status": OK, "edits": True},
     "sec22-scopes": {"status": UNSUPPORTED, "peak": 450},
     "sec23-proof-5000": {"status": OK, "edits": True, "peak": 128},
     "sec23-pictures-1800": {"status": OK, "edits": True, "peak": 128},
@@ -68,7 +70,7 @@ TIGHT = {
     "joined-names": {"status": OK, "edits": True},
     "ba01-spaces-2m": {"status": OK, "edits": True},
 }
-FILES = 70
+FILES = 71
 
 
 def run(binary, path, steps):

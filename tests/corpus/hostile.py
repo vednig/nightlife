@@ -123,6 +123,8 @@ def files():
     # The same without anything that saving has to repeat.
     lean = "".join(fat.replace("<w:sym/>", "").replace("sss", f"{i:03}", 1) for i in range(245))
     yield "sec21-fat-fits", package(f"<w:p>{lean}</w:p>")
+    # reports/round-3/security-ip-core-targeted.json
+    yield "sec28-beside-fat", package(f"<w:p><w:r><w:t>hello ordinary paragraph</w:t></w:r></w:p><w:p>{fat * 255}</w:p>")
     yield "sec22-scopes", package("".join(
         "<w:p><w:hyperlink" + "".join(f' xmlns:p{k}="{i}"' for k in range(32)) + "></w:hyperlink></w:p>" for i in range(110_000)))
     wrong = ('<w:proofErr w:type="spellStart"/><w:r w:rsidR="00A1B2C3"><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr>'
