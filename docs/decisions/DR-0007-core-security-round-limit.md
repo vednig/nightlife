@@ -35,3 +35,11 @@ be reopened*, with a true message and no change, satisfies the "never lose data 
 splitting are never refused for size" is amended to "...unless the result could not be saved and reopened". A writer that
 merges runs with equal properties (which would let such files be edited) is tracked as a G2 follow-up (NL-FU-001).
 If security-ip still holds SEC-21 as major, it goes to the user as an explicit decision.
+
+## Addendum 2 — targeted re-check result and user decision (2026-12-30)
+Re-check (reports/round-3/security-ip-core-targeted.json, FAIL 50 at a66d754): SEC-21 (major) closed with a minor left,
+SEC-22/23/24 closed; critic accepts the addendum-1 refusal rule for unreopenable results. New: blockers SEC-30
+(regression from the cycle: tracked insertion + picture, insert "\n\n" → every save fails), SEC-29 (missed earlier:
+TOC field split → every save fails; "SEC-18 closed" was wrong), major SEC-28 (save/report next to a huge paragraph
+peaks at 755 MiB). **User decision: one more targeted cycle** for SEC-28/29/30, plus a safety net (an edit whose result
+fails the save-validity check is rolled back at commit, never accepted), then a security-ip re-check of those items.

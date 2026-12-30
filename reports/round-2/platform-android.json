@@ -1,0 +1,36 @@
+{
+  "critic": "platform-android",
+  "round": 2,
+  "target": "t3/build-android-nightword-shell@2699e05",
+  "score": 48,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "AND-01",
+      "severity": "blocker",
+      "area": "SAF save atomicity and process-death recovery",
+      "evidence": "shells/android/app/src/main/kotlin/org/nightlife/nightword/files/SafeSave.kt:40; shells/android/README.md:75",
+      "expected": "A failed or interrupted save must preserve the prior destination byte-for-byte, or provide a tested, user-visible recovery path that restores the prior file. The dirty document must remain recoverable.",
+      "actual": "OPEN (blocker). Ordinary injected write failure is handled by restoring the backup and leaving the document dirty, but the destination is overwritten in place. If the process dies after truncation or during overwrite, restore code never runs. The app-private before-save backup is not surfaced on next launch; the draft represents the new document contents and does not restore the damaged destination. The README acknowledges this non-atomic kill window.",
+      "repro": "On an Android device, open an existing DOCX, edit it, and kill the app after the provider truncates the URI but before overwrite/read-back completes. Relaunch and inspect both the original URI and recovery UI. Device repro was CANNOT_RUN this round because iOS Simulator processes were active, the 1-minute load was 34.47, and later 81.23, and available disk fell below 4,000 MB (2,447 MB). Static trace: SafeSave.kt:41-48; the restore is only in the catch path.",
+      "required_fix": "Make the provider update crash-safe where supported, or persist and surface a recovery workflow that can restore the old destination after process death as well as preserve the new draft. Do not discard the prior copy until the replacement is durably verified.",
+      "acceptance_test": "Inject provider failures at open, partial write, flush, read-back, and restore; include process kills after truncation and at multiple write offsets. For each case prove the original URI is byte-identical or a relaunch presents and successfully restores a user-visible saved copy; the current document stays dirty and save is not reported successful."
+    },
+    {
+      "id": "AND-02",
+      "severity": "major",
+      "area": "unsaved edits after process death",
+      "evidence": "shells/android/app/src/main/kotlin/org/nightlife/nightword/EditorViewModel.kt:143; shells/android/README.md:202",
+      "expected": "An edit not yet saved must not silently disappear when Android recreates or kills the process; a recoverable draft or clear recovery prompt must include the latest committed edit.",
+      "actual": "OPEN (major). The draft write is delayed 1,500 ms and the scheduler does not restart the delay for subsequent changes while a job is active. A kill in that window loses the edit. The process-death instrumentation scenario waits until the draft contains its text before force-stopping, so it does not cover the debounce window. README lists this loss window as a known defect.",
+      "repro": "On phone and tablet, type a unique character and force-stop immediately, then repeat at increasing offsets through the first 1,500 ms. Relaunch and inspect the recovery prompt and recovered text. Device repro was CANNOT_RUN this round because iOS Simulator processes were active, the 1-minute load exceeded the gate, and disk fell below 4,000 MB. Static evidence: ProcessDeathTest.kt:49-58 waits for the draft before killing.",
+      "required_fix": "Persist edits with a lifecycle-safe strategy that closes the 1,500 ms loss window, or otherwise guarantee that the newest committed edit is included in recovery before a process can be killed.",
+      "acceptance_test": "Instrumentation kills the app immediately after one edit and at multiple points within the debounce interval, without waiting for the draft file. Every relaunch must recover the exact latest text or explicitly report an error without silently opening an empty document."
+    }
+  ],
+  "novel_probes": [
+    "Static adversarial kill-point trace of safeSave: backup is synced before overwrite, but restoration exists only in the in-process catch path; the launch recovery reader is DraftStore-based and does not expose before-save backup. This establishes that the new-file draft cannot repair the prior URI after a mid-write process death.",
+    "Checked draft debounce coverage: ProcessDeathTest.typeAndBeKilled polls until the new text is already present in draft.docx before force-stop, so the claimed process-death test does not test immediate kill or the first 1,500 ms. Host JVM unit suite passed (BUILD SUCCESSFUL, 28 actionable tasks), but generated BuildConfig.USING_FAKE_CORE=true because the ignored jniLibs core was absent in the scratch checkout; this run is not evidence against the claimed real core.",
+    "Device probes (provider fault points, read-only/revoked URIs, clipboard caps, refused edits, hardware word movement, uiautomator/TalkBack semantics, font scale 200%, dark theme and rotation) are CANNOT_RUN. At the initial gate check iOS Simulator processes were active and 1-minute load was 16.16; subsequent checks showed active simulator processes, load 34.47 then 81.23, and available disk 2,447 MB. No Android emulator was booted. Spoken TalkBack and physical-device behavior were not run."
+  ]
+}
