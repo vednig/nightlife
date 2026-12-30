@@ -40,9 +40,14 @@ The app needs a v1.3 core (`nl_ctx_new` refuses an older one) and `nightlife.h`;
 |---|---|---|
 | Kit, 42 tests | Core 727bce5: 39 pass, 3 skipped (they need a core that fails on request) | 38 pass, 3 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 |
 | macOS hosted, 19 tests | Core 727bce5: 19 pass | Not run on this core version |
-| iOS UI, 16 tests; iOS in-app, 6 tests | **Not run in this state**; they compile. Before the text-size and margin changes, on core f50ea86, the 14 UI tests of then gave 13 pass and 1 skipped (needs the double), and the 3 in-app tests passed, on iPhone 16 and on iPad Pro 11-inch | Not run on this core version |
+| iOS UI, 16 tests; iOS in-app, 7 tests | **No complete run in this state**; they compile. Before the text-size and margin changes, on core f50ea86, the 14 UI tests of then gave 13 pass and 1 skipped (needs the double), and the 3 in-app tests passed, on iPhone 16 and on iPad Pro 11-inch | Not run on this core version |
 
-iOS has not run on core 727bce5; the code compiles with it. The refused commit and its handling, added for that core, are
+On core 727bce5 there is only a part of one iPad run, of commit 264e78a, stopped when the Mac had less than 2 GiB free
+(`reports/g1/ios/ipad/ui-264e78a-stopped-by-disk-limit.log`). In-app: 5 of 6 passed. UI: 7 passed, 1 was skipped (needs the
+double), 1 was cut off and 7 never started, among them the Undo and Redo test. The in-app test that failed changed the text
+size while a document was open: the document was laid out for the setting before. The scroll view now reads the setting itself,
+and the test covers a layout before the next frame and one after it. **That change has only been compiled, not run.** The iPhone
+has not run on this core. The refused commit and its handling, added for that core, are
 shared code tested by the kit, and only with the double: no edit is known that makes the real core refuse a commit.
 
 The iPad edit-menu test that failed at random (6 of 10 repeats) had a real cause in the app, below. After the fix it passed
@@ -56,7 +61,7 @@ How the shell uses the core:
   points and the pages' margins are left out, also at page breaks (`SheetFlow`);
   iPads start in **Page**. The button at the top right shows the name of the view and changes it. The width changes only for a
   new view, rotation or resizing, another system text size, and the end of a pinch, never for typing. Neither view changes what is saved.
-- **Text size (Dynamic Type):** Reflow multiplies its scale by what the system does to 17-point body text, up to 3.1 times,
+- **Text size (Dynamic Type):** Reflow multiplies its scale by what the system does to 17-point body text, up to 2.8 times,
   and breaks the lines again. Page view keeps the document's lines, so it grows only until they fill the screen: on an
   iPad by up to 1.7 times, on a phone not at all. A new setting replaces a pinch.
 - **Text units:** characters and words come from `nl_doc_boundary`. Option-Right goes to the next word end and
@@ -76,10 +81,10 @@ How the shell uses the core:
 - **Error text** comes from `nl_ctx_last_error` or `nl_status_text`, as the header says for each status.
 - **Accents:** text is composed (NFC) for drawing only; caret stops keep the core's advances for the original text.
 
-Keystroke to paint in a Debug build on the real core (budget 16 ms): 0.6 ms for 7 lines and 4.8 ms for 3,300 lines with core
-652d4a5. With 727bce5 it was 1.4 and 11.3 ms, on battery while an Android emulator used most of the processor. The kit tests
-on the double, which contain no core, took 2.3 times as long then too, so this is not evidence of a slower core; it should
-be measured again on a quiet machine. Release was not measured.
+Keystroke to paint in a Debug build on the real core 727bce5 (budget 16 ms), three runs on battery with no emulator or
+simulator running and a load average near 5: 1.0 to 1.1 ms for 7 lines and 8.3 to 8.4 ms for 3,300 lines. It was 0.6 and
+4.8 ms with core 652d4a5, but the two were not compared under the same conditions, so the reason is not known. Release was
+not measured.
 
 ## Which core
 
@@ -92,7 +97,7 @@ be measured again on a quiet machine. Release was not measured.
 | iOS Simulator arm64 | `cad8e62c` |
 | `nightlife.h` | `05728b67` |
 
-These are core 727bce5. The iOS tests ran with the simulator library `e2b716fe` from f50ea86.
+These are core 727bce5. The last complete iOS runs used the simulator library `e2b716fe` from f50ea86.
 
 **Test-only:** `testsupport/nightlife_FAKE_core.cpp` is a test double. Only the `Debug-FAKE` configuration links it,
 and that build shows "TEST CORE, not the product engine" in the window. It is not a feature. Its marker strings are

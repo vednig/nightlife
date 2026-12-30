@@ -92,13 +92,19 @@ final class MobileCanvasScrollView: UIScrollView {
         setNeedsLayout()
     }
 
+    /// 1 at the system's usual text size, up to 2.8 at the largest accessibility size. Read here and not in the canvas,
+    /// which may not have a new setting yet when this view lays the document out for it.
+    private var userTextScale: CGFloat {
+        UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traitCollection) / 17
+    }
+
     /// Lays the document out for this view, screen width and zoom. Only this changes the width the core lays
     /// out for, and it runs for a new view, rotation or resizing, another text size in the system's settings, and a
     /// finished zoom; typing never gets here.
     private func settle() {
         guard bounds.width > 0 else { return }
         let first = contentOffset.y > 0 ? canvas.text(at: bounds.origin) : nil
-        canvas.arrange(mode, width: bounds.width, keepingScale: isZoomed)
+        canvas.arrange(mode, width: bounds.width, textScale: isZoomed ? nil : userTextScale)
         resize()
         // The same text stays at the top. In Page view, whole lines fit from the left edge of the text.
         let left = mode == .page && !isZoomed ? canvas.onPage(CGRect(x: canvas.columnStart, y: 0, width: 0, height: 0)).minX - canvas.gutter : contentOffset.x
@@ -369,28 +375,23 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEd
     private var mode = PageMode.page
     private(set) var gutter: CGFloat = 8
 
-    /// Chooses the scale, unless the user has, and tells the core where lines break.
-    func arrange(_ mode: PageMode, width: CGFloat, keepingScale: Bool) {
+    /// Chooses the scale from the user's text size, unless a pinch has chosen it (`textScale` is nil), and tells the core where lines break.
+    func arrange(_ mode: PageMode, width: CGFloat, textScale: CGFloat?) {
         self.mode = mode
         gutter = width < 500 ? 8 : 24
         let room = max(width - 2 * gutter, 1)
         switch mode {
         case .reflow:
             // As large as text is elsewhere on a phone, 12-point text taking 16 points, times the user's text size.
-            if !keepingScale { scale = 4 / 3 * userTextScale }
+            if let textScale { scale = 4 / 3 * textScale }
             editor.setTextWidth(Int(room / scale * 1000))
         case .page:
             editor.setTextWidth(nil)
             // Full size, or larger for a user who wants larger text, but only as large as whole lines allow.
-            if !keepingScale { scale = min(max(1, userTextScale), room * 1000 / CGFloat(max(editor.displayList.page.textWidth, 1))) }
+            if let textScale { scale = min(max(1, textScale), room * 1000 / CGFloat(max(editor.displayList.page.textWidth, 1))) }
         }
         updateSelectionDisplay()
         setNeedsDisplay()
-    }
-
-    /// 1 at the system's usual text size, up to 3.1 at the largest accessibility size.
-    private var userTextScale: CGFloat {
-        UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traitCollection) / 17
     }
 
     /// In Page view the whole page fits.

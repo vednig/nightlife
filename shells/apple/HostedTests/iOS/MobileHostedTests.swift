@@ -101,6 +101,18 @@ final class MobileHostedTests: XCTestCase {
         XCTAssertEqual(width, portrait, "back at the usual size")
     }
 
+    /// Changes the text size while the document is open. Nothing here tells the canvas directly. `atOnce` lays out
+    /// before the next frame, when the scroll view has the new setting and the canvas inside it may not yet.
+    private func choose(_ category: UIContentSizeCategory, atOnce: Bool) {
+        window.traitOverrides.preferredContentSizeCategory = category
+        if atOnce { window.updateTraitsIfNeeded(); return layOut() }
+        let limit = Date(timeIntervalSinceNow: 2)
+        while scroll.traitCollection.preferredContentSizeCategory != category, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        XCTAssertEqual(scroll.traitCollection.preferredContentSizeCategory, category)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        layOut()
+    }
+
     /// How tall a line of the document is on screen, and how wide its first letter.
     private var glyph: CGSize {
         let line = editor.displayList.lines[0]
@@ -108,15 +120,17 @@ final class MobileHostedTests: XCTestCase {
     }
 
     /// APL-01: the document's text follows the system's text size and still fits the screen.
-    func testTextSizeSettingEnlargesTheDocument() throws {
+    func testTextSizeSettingEnlargesTheDocument() throws { try enlarge(atOnce: false) }
+
+    func testTextSizeSettingAppliesAtOnce() throws { try enlarge(atOnce: true) }
+
+    private func enlarge(atOnce: Bool) throws {
         let screen = CGSize(width: 393, height: 700)
         try show(.reflow, screen)
         let usual = glyph, usualWidth = width
         var last = usual
         for category in [UIContentSizeCategory.extraExtraExtraLarge, .accessibilityMedium, .accessibilityExtraExtraExtraLarge] {
-            window.traitOverrides.preferredContentSizeCategory = category
-            window.updateTraitsIfNeeded()
-            layOut()
+            choose(category, atOnce: atOnce)
             XCTAssertGreaterThan(glyph.height, last.height * 1.1, category.rawValue)
             XCTAssertGreaterThan(glyph.width, last.width * 1.1, category.rawValue)
             XCTAssertLessThan(width, usualWidth, "larger text, shorter lines")
@@ -140,9 +154,7 @@ final class MobileHostedTests: XCTestCase {
         scroll.mode = .reflow
         layOut()
         XCTAssertEqual(width, before)
-        window.traitOverrides.preferredContentSizeCategory = .large
-        window.updateTraitsIfNeeded()
-        layOut()
+        choose(.large, atOnce: atOnce)
         XCTAssertEqual(width, usualWidth)
         XCTAssertEqual(glyph, usual)
     }

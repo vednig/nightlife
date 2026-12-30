@@ -1,0 +1,867 @@
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project NightWord.xcodeproj -scheme NightWordMobile -configuration Debug -destination "platform=iOS Simulator,id=860E4829-9BAF-4F47-96F7-691A097890E4" -derivedDataPath build/xcode -resultBundlePath build/ios-Debug-55806.xcresult -parallel-testing-enabled NO
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  NightlifeKit: NightlifeKit
+
+Writing result bundle at path:
+	build/ios-Debug-55806.xcresult
+
+2026-12-30 15:17:56.723262+0530 NightWord[55896:1273409] GSFont: "Carlito-Bold" already exists.
+2026-12-30 15:17:56.726862+0530 NightWord[55896:1273409] GSFont: "Carlito-Italic" already exists.
+2026-12-30 15:17:56.727756+0530 NightWord[55896:1273409] GSFont: "Carlito-BoldItalic" already exists.
+Test Suite 'All tests' started at 2026-12-30 15:17:58.286.
+Test Suite 'NightWordMobileHostedTests.xctest' started at 2026-12-30 15:17:58.286.
+Test Suite 'MobileHostedTests' started at 2026-12-30 15:17:58.286.
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testOnlyRotationZoomEndAndViewChangeTheWidth]' started.
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testOnlyRotationZoomEndAndViewChangeTheWidth]' passed (0.063 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testPageViewOnAWideScreen]' started.
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testPageViewOnAWideScreen]' passed (0.014 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testReflowFitsTheScreenAndTypingKeepsTheWidth]' started.
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testReflowFitsTheScreenAndTypingKeepsTheWidth]' passed (0.360 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testReflowHasNoPageMargins]' started.
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testReflowHasNoPageMargins]' passed (0.040 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument]' started.
+HostedTests/iOS/MobileHostedTests.swift:120: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertGreaterThan failed: ("17.904") is not greater than ("19.6944") - UICTContentSizeCategoryXXXL
+HostedTests/iOS/MobileHostedTests.swift:121: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertGreaterThan failed: ("7.433333333333334") is not greater than ("8.176666666666668") - UICTContentSizeCategoryXXXL
+HostedTests/iOS/MobileHostedTests.swift:122: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertLessThan failed: ("377000") is not less than ("377000") - larger text, shorter lines
+NOTE text size: line height 17.904 -> 27.909176470588232 points, core width 377000 -> 241848
+HostedTests/iOS/MobileHostedTests.swift:128: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertGreaterThan failed: ("27.909176470588232") is not greater than ("44.76")
+HostedTests/iOS/MobileHostedTests.swift:142: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertEqual failed: ("133520") is not equal to ("241848")
+HostedTests/iOS/MobileHostedTests.swift:146: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertEqual failed: ("133520") is not equal to ("377000")
+HostedTests/iOS/MobileHostedTests.swift:147: error: -[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument] : XCTAssertEqual failed: ("(20.178823529411765, 50.552470588235295)") is not equal to ("(7.433333333333334, 17.904)")
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingEnlargesTheDocument]' failed (0.550 seconds).
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingInPageView]' started.
+Test Case '-[NightWordMobileHostedTests.MobileHostedTests testTextSizeSettingInPageView]' passed (0.015 seconds).
+Test Suite 'MobileHostedTests' failed at 2026-12-30 15:17:59.332.
+	 Executed 6 tests, with 7 failures (0 unexpected) in 1.043 (1.045) seconds
+Test Suite 'NightWordMobileHostedTests.xctest' failed at 2026-12-30 15:17:59.332.
+	 Executed 6 tests, with 7 failures (0 unexpected) in 1.043 (1.046) seconds
+Test Suite 'All tests' failed at 2026-12-30 15:17:59.332.
+	 Executed 6 tests, with 7 failures (0 unexpected) in 1.043 (1.047) seconds
+2026-12-30 15:17:59.355798+0530 NightWord[55896:1273409] Unbalanced calls to begin/end appearance transitions for <UIViewController: 0x103ff25c0>.
+2026-12-30 15:17:59.356508+0530 NightWord[55896:1273409] Unbalanced calls to begin/end appearance transitions for <UIViewController: 0x10c62bcf0>.
+2026-12-30 15:17:59.356794+0530 NightWord[55896:1273409] Unbalanced calls to begin/end appearance transitions for <UIViewController: 0x117f8d830>.
+2026-12-30 15:17:59.356994+0530 NightWord[55896:1273409] Unbalanced calls to begin/end appearance transitions for <UIViewController: 0x10c6cecd0>.
+2026-12-30 15:17:59.357165+0530 NightWord[55896:1273409] Unbalanced calls to begin/end appearance transitions for <UIViewController: 0x1188296f0>.
+2026-12-30 15:17:59.357394+0530 NightWord[55896:1273409] Unbalanced calls to begin/end appearance transitions for <UIViewController: 0x118b171b0>.
+2026-12-30 15:18:00.363196+0530 NightWordMobileUITests-Runner[55918:1273620] [Default] Running tests...
+    t =      nans Interface orientation changed to Portrait
+Test Suite 'All tests' started at 2026-12-30 15:18:04.286.
+Test Suite 'NightWordMobileUITests.xctest' started at 2026-12-30 15:18:04.286.
+Test Suite 'MobileEditFlowTests' started at 2026-12-30 15:18:04.286.
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testAccessibilityTextSize]' started.
+    t =     0.00s Start Test at 2026-12-30 15:18:04.287
+    t =     0.39s Set Up
+    t =     0.39s     Open org.nightlife.nightword.mobile
+    t =     0.39s         Launch org.nightlife.nightword.mobile
+    t =     0.81s             Setting up automation session
+    t =     1.79s             Wait for org.nightlife.nightword.mobile to idle
+    t =     3.20s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     4.27s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     4.27s             Checking existence of `"document.canvas" Any`
+    t =     4.41s Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     4.43s Terminate org.nightlife.nightword.mobile:55929
+    t =     5.52s Open org.nightlife.nightword.mobile
+    t =     5.52s     Launch org.nightlife.nightword.mobile
+    t =     5.74s         Setting up automation session
+    t =     6.70s         Wait for org.nightlife.nightword.mobile to idle
+    t =     8.10s Waiting 20.0s for "document.canvas" Any to exist
+    t =     9.17s     Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     9.17s         Checking existence of `"document.canvas" Any`
+    t =     9.30s Tap "file.menu" Button
+    t =     9.30s     Wait for org.nightlife.nightword.mobile to idle
+    t =     9.30s     Find the "file.menu" Button
+    t =     9.32s     Check for interrupting elements affecting "file.menu" Button
+    t =     9.36s     Synthesize event
+    t =     9.40s         Scroll element to visible
+    t =     9.41s         Find the "file.menu" Button
+    t =     9.46s         Computed hit point {-1, -1} after scrolling to visible
+    t =     9.87s     Wait for org.nightlife.nightword.mobile to idle
+    t =     9.87s Waiting 5.0s for "menu.file.open" Button to exist
+    t =    10.94s     Checking `Expect predicate `existsNoRetry == 1` for object "menu.file.open" Button`
+    t =    10.94s         Checking existence of `"menu.file.open" Button`
+    t =    10.99s Tap "menu.file.open" Button
+    t =    10.99s     Wait for org.nightlife.nightword.mobile to idle
+    t =    10.99s     Find the "menu.file.open" Button
+    t =    11.02s     Check for interrupting elements affecting "menu.file.open" Button
+    t =    11.05s     Synthesize event
+    t =    11.35s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.52s Waiting 6.0s for Cell (First Match) to exist
+    t =    12.59s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    12.59s         Checking existence of `Cell (First Match)`
+    t =    12.65s         Capturing element debug description
+    t =    13.62s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    13.62s         Checking existence of `Cell (First Match)`
+    t =    15.90s         Capturing element debug description
+    t =    16.53s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    16.54s         Checking existence of `Cell (First Match)`
+    t =    16.66s         Capturing element debug description
+    t =    17.53s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    17.53s         Checking existence of `Cell (First Match)`
+    t =    17.65s         Capturing element debug description
+    t =    17.65s     Checking existence of `Cell (First Match)`
+    t =    17.75s Collecting debug information to assist test failure triage
+    t =    17.75s     Requesting snapshot of accessibility hierarchy for app with pid 55952
+    t =    17.90s Waiting 2.0s for Any (First Match) to exist
+    t =    18.97s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    18.97s         Checking existence of `Any (First Match)`
+    t =    19.10s         Capturing element debug description
+    t =    19.90s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    19.90s         Checking existence of `Any (First Match)`
+    t =    20.04s         Capturing element debug description
+    t =    20.04s     Checking existence of `Any (First Match)`
+    t =    20.16s Collecting debug information to assist test failure triage
+    t =    20.16s     Requesting snapshot of accessibility hierarchy for app with pid 55952
+    t =    20.30s Waiting 1.0s for Cell (First Match) to exist
+    t =    21.31s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    21.31s         Checking existence of `Cell (First Match)`
+    t =    21.43s         Capturing element debug description
+    t =    21.43s     Checking existence of `Cell (First Match)`
+    t =    21.53s Collecting debug information to assist test failure triage
+    t =    21.53s     Requesting snapshot of accessibility hierarchy for app with pid 55952
+    t =    21.67s Waiting 2.0s for Any (First Match) to exist
+    t =    22.75s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    22.75s         Checking existence of `Any (First Match)`
+    t =    22.89s         Capturing element debug description
+    t =    23.68s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    23.68s         Checking existence of `Any (First Match)`
+    t =    23.82s         Capturing element debug description
+    t =    23.82s     Checking existence of `Any (First Match)`
+    t =    23.94s Collecting debug information to assist test failure triage
+    t =    23.94s     Requesting snapshot of accessibility hierarchy for app with pid 55952
+    t =    24.08s Waiting 1.0s for Cell (First Match) to exist
+    t =    25.08s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    25.09s         Checking existence of `Cell (First Match)`
+    t =    25.21s         Capturing element debug description
+    t =    25.21s     Checking existence of `Cell (First Match)`
+    t =    25.31s Collecting debug information to assist test failure triage
+    t =    25.31s     Requesting snapshot of accessibility hierarchy for app with pid 55952
+    t =    25.45s Waiting 2.0s for Any (First Match) to exist
+    t =    26.52s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    26.52s         Checking existence of `Any (First Match)`
+    t =    26.64s Find the Any (First Match)
+    t =    26.76s Tap "DOC.sidebar.item.On My iPad" Cell
+    t =    26.76s     Wait for org.nightlife.nightword.mobile to idle
+    t =    26.77s     Find the "DOC.sidebar.item.On My iPad" Cell
+    t =    26.88s     Check for interrupting elements affecting "DOC.sidebar.item.On My iPad" Cell
+    t =    26.97s     Synthesize event
+    t =    27.28s     Wait for org.nightlife.nightword.mobile to idle
+    t =    27.28s Waiting 1.0s for Cell (First Match) to exist
+    t =    28.29s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    28.29s         Checking existence of `Cell (First Match)`
+    t =    28.41s         Capturing element debug description
+    t =    28.41s     Checking existence of `Cell (First Match)`
+    t =    28.51s Collecting debug information to assist test failure triage
+    t =    28.51s     Requesting snapshot of accessibility hierarchy for app with pid 55952
+    t =    28.66s Waiting 2.0s for Any (First Match) to exist
+    t =    29.73s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    29.74s         Checking existence of `Any (First Match)`
+    t =    29.87s Find the Any (First Match)
+    t =    30.00s Tap "NightWord, Container" Cell
+    t =    30.00s     Wait for org.nightlife.nightword.mobile to idle
+    t =    30.01s     Find the "NightWord, Container" Cell
+    t =    30.13s     Check for interrupting elements affecting "NightWord, Container" Cell
+    t =    30.23s     Synthesize event
+    t =    30.54s     Wait for org.nightlife.nightword.mobile to idle
+    t =    30.54s Waiting 1.0s for Cell (First Match) to exist
+    t =    31.55s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    31.55s         Checking existence of `Cell (First Match)`
+    t =    31.69s     Checking existence of `Cell (First Match)`
+    t =    31.82s Checking existence of `Cell (First Match)`
+    t =    31.96s Checking existence of `Cell (First Match)`
+    t =    32.10s Tap Cell (First Match)
+    t =    32.10s     Wait for org.nightlife.nightword.mobile to idle
+    t =    32.10s     Find the Cell (First Match)
+    t =    32.24s     Check for interrupting elements affecting "sample, docx" Cell
+    t =    32.33s     Synthesize event
+    t =    32.65s     Wait for org.nightlife.nightword.mobile to idle
+    t =    33.73s Find the "document.canvas" Any
+    t =    34.68s Find the "document.canvas" Any
+    t =    35.80s Tap "view.mode" Button
+    t =    35.80s     Wait for org.nightlife.nightword.mobile to idle
+    t =    35.80s     Find the "view.mode" Button
+    t =    35.83s     Check for interrupting elements affecting "view.mode" Button
+    t =    35.86s     Synthesize event
+    t =    36.17s     Wait for org.nightlife.nightword.mobile to idle
+    t =    37.47s Find the "view.mode" Button
+    t =    37.51s Find the "document.canvas" Any
+    t =    37.59s Terminate org.nightlife.nightword.mobile:55952
+    t =    38.69s Open org.nightlife.nightword.mobile
+    t =    38.69s     Launch org.nightlife.nightword.mobile
+    t =    38.91s         Setting up automation session
+    t =    39.95s         Wait for org.nightlife.nightword.mobile to idle
+    t =    41.34s Waiting 20.0s for "document.canvas" Any to exist
+    t =    42.40s     Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =    42.40s         Checking existence of `"document.canvas" Any`
+    t =    42.54s Tap "file.menu" Button
+    t =    42.54s     Wait for org.nightlife.nightword.mobile to idle
+    t =    42.54s     Find the "file.menu" Button
+    t =    42.56s     Check for interrupting elements affecting "file.menu" Button
+    t =    42.59s     Synthesize event
+    t =    42.65s         Scroll element to visible
+    t =    42.65s         Find the "file.menu" Button
+    t =    42.70s         Computed hit point {-1, -1} after scrolling to visible
+    t =    42.99s     Wait for org.nightlife.nightword.mobile to idle
+    t =    42.99s Waiting 5.0s for "menu.file.open" Button to exist
+    t =    44.06s     Checking `Expect predicate `existsNoRetry == 1` for object "menu.file.open" Button`
+    t =    44.06s         Checking existence of `"menu.file.open" Button`
+    t =    44.10s Tap "menu.file.open" Button
+    t =    44.10s     Wait for org.nightlife.nightword.mobile to idle
+    t =    44.10s     Find the "menu.file.open" Button
+    t =    44.13s     Check for interrupting elements affecting "menu.file.open" Button
+    t =    44.16s     Synthesize event
+    t =    44.47s     Wait for org.nightlife.nightword.mobile to idle
+    t =    44.81s Waiting 6.0s for Cell (First Match) to exist
+    t =    45.88s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    45.88s         Checking existence of `Cell (First Match)`
+    t =    49.10s Checking existence of `Cell (First Match)`
+    t =    49.32s Checking existence of `Cell (First Match)`
+    t =    49.56s Tap Cell (First Match)
+    t =    49.56s     Wait for org.nightlife.nightword.mobile to idle
+    t =    49.56s     Find the Cell (First Match)
+    t =    49.79s     Check for interrupting elements affecting "sample, docx" Cell
+    t =    49.87s     Synthesize event
+    t =    50.19s     Wait for org.nightlife.nightword.mobile to idle
+    t =    51.25s Find the "document.canvas" Any
+    t =    52.63s Added attachment named '13-accessibility-text-size'
+    t =    52.64s Tap "view.mode" Button
+    t =    52.64s     Wait for org.nightlife.nightword.mobile to idle
+    t =    52.64s     Find the "view.mode" Button
+    t =    52.66s     Check for interrupting elements affecting "view.mode" Button
+    t =    52.69s     Synthesize event
+    t =    53.00s     Wait for org.nightlife.nightword.mobile to idle
+    t =    54.11s Added attachment named '13-accessibility-text-size-reflow'
+    t =    54.11s Find the "view.mode" Button
+    t =    54.14s Find the "document.canvas" Any
+    t =    54.22s Find the "document.canvas" Any
+    t =    54.33s Find the Target Application 'org.nightlife.nightword.mobile'
+    t =    54.36s Find the "view.mode" Button
+    t =    54.40s Tap "view.mode" Button
+    t =    54.40s     Wait for org.nightlife.nightword.mobile to idle
+    t =    54.40s     Find the "view.mode" Button
+    t =    54.43s     Check for interrupting elements affecting "view.mode" Button
+    t =    54.46s     Synthesize event
+    t =    54.76s     Wait for org.nightlife.nightword.mobile to idle
+    t =    54.76s Find the "view.mode" Button
+    t =    54.78s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testAccessibilityTextSize]' passed (55.018 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testBannerAndDetails]' started.
+    t =     0.00s Start Test at 2026-12-30 15:18:59.305
+    t =     0.02s Set Up
+    t =     0.03s     Open org.nightlife.nightword.mobile
+    t =     0.03s         Launch org.nightlife.nightword.mobile
+    t =     0.03s             Terminate org.nightlife.nightword.mobile:56042
+    t =     1.32s             Setting up automation session
+    t =     2.34s             Wait for org.nightlife.nightword.mobile to idle
+    t =     3.72s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     4.78s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     4.78s             Checking existence of `"document.canvas" Any`
+    t =     4.93s Tap "file.menu" Button
+    t =     4.93s     Wait for org.nightlife.nightword.mobile to idle
+    t =     4.94s     Find the "file.menu" Button
+    t =     4.96s     Check for interrupting elements affecting "file.menu" Button
+    t =     4.99s     Synthesize event
+    t =     5.03s         Scroll element to visible
+    t =     5.03s         Find the "file.menu" Button
+    t =     5.09s         Computed hit point {-1, -1} after scrolling to visible
+    t =     5.38s     Wait for org.nightlife.nightword.mobile to idle
+    t =     5.38s Waiting 5.0s for "menu.file.open" Button to exist
+    t =     6.41s     Checking `Expect predicate `existsNoRetry == 1` for object "menu.file.open" Button`
+    t =     6.41s         Checking existence of `"menu.file.open" Button`
+    t =     6.45s Tap "menu.file.open" Button
+    t =     6.45s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.45s     Find the "menu.file.open" Button
+    t =     6.48s     Check for interrupting elements affecting "menu.file.open" Button
+    t =     6.51s     Synthesize event
+    t =     6.81s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.97s Waiting 6.0s for Cell (First Match) to exist
+    t =     8.00s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =     8.00s         Checking existence of `Cell (First Match)`
+    t =    12.16s         Capturing element debug description
+    t =    12.98s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    12.98s         Checking existence of `Cell (First Match)`
+    t =    13.18s     Checking existence of `Cell (First Match)`
+    t =    13.30s Checking existence of `Cell (First Match)`
+    t =    13.42s Checking existence of `Cell (First Match)`
+    t =    13.54s Tap Cell (First Match)
+    t =    13.54s     Wait for org.nightlife.nightword.mobile to idle
+    t =    13.55s     Find the Cell (First Match)
+    t =    13.67s     Check for interrupting elements affecting "table, docx" Cell
+    t =    13.75s     Synthesize event
+    t =    14.04s     Wait for org.nightlife.nightword.mobile to idle
+    t =    14.09s Waiting 10.0s for "banner.details" Button to exist
+    t =    15.14s     Checking `Expect predicate `existsNoRetry == 1` for object "banner.details" Button`
+    t =    15.14s         Checking existence of `"banner.details" Button`
+    t =    15.35s Added attachment named '04-banner'
+    t =    15.35s Checking existence of `Image (First Match)`
+    t =    15.39s Find the Image (First Match)
+    t =    15.43s Tap "banner.details" Button
+    t =    15.43s     Wait for org.nightlife.nightword.mobile to idle
+    t =    15.43s     Find the "banner.details" Button
+    t =    15.46s     Check for interrupting elements affecting "banner.details" Button
+    t =    15.48s     Synthesize event
+    t =    15.78s     Wait for org.nightlife.nightword.mobile to idle
+    t =    16.24s Waiting 5.0s for StaticText (First Match) to exist
+    t =    17.30s     Checking `Expect predicate `existsNoRetry == 1` for object StaticText (First Match)`
+    t =    17.30s         Checking existence of `StaticText (First Match)`
+    t =    17.42s Checking existence of `StaticText (First Match)`
+    t =    17.62s Added attachment named '05-details'
+    t =    17.62s Tap "Technical details" Button
+    t =    17.62s     Wait for org.nightlife.nightword.mobile to idle
+    t =    17.62s     Find the "Technical details" Button
+    t =    17.72s     Check for interrupting elements affecting "info.technical" Button
+    t =    17.76s     Synthesize event
+    t =    18.06s     Wait for org.nightlife.nightword.mobile to idle
+    t =    18.21s Waiting 5.0s for StaticText (First Match) to exist
+    t =    19.27s     Checking `Expect predicate `existsNoRetry == 1` for object StaticText (First Match)`
+    t =    19.28s         Checking existence of `StaticText (First Match)`
+    t =    19.39s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testBannerAndDetails]' passed (19.601 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testContentLossWarning]' started.
+    t =     0.00s Start Test at 2026-12-30 15:19:18.907
+    t =     0.02s Set Up
+    t =     0.02s     Open org.nightlife.nightword.mobile
+    t =     0.02s         Launch org.nightlife.nightword.mobile
+    t =     0.02s             Terminate org.nightlife.nightword.mobile:56098
+    t =     1.34s             Setting up automation session
+    t =     2.35s             Wait for org.nightlife.nightword.mobile to idle
+    t =     3.74s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     4.80s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     4.80s             Checking existence of `"document.canvas" Any`
+    t =     4.94s Tap "file.menu" Button
+    t =     4.94s     Wait for org.nightlife.nightword.mobile to idle
+    t =     4.94s     Find the "file.menu" Button
+    t =     4.96s     Check for interrupting elements affecting "file.menu" Button
+    t =     4.99s     Synthesize event
+    t =     5.03s         Scroll element to visible
+    t =     5.03s         Find the "file.menu" Button
+    t =     5.09s         Computed hit point {-1, -1} after scrolling to visible
+    t =     5.37s     Wait for org.nightlife.nightword.mobile to idle
+    t =     5.38s Waiting 5.0s for "menu.file.open" Button to exist
+    t =     6.42s     Checking `Expect predicate `existsNoRetry == 1` for object "menu.file.open" Button`
+    t =     6.42s         Checking existence of `"menu.file.open" Button`
+    t =     6.46s Tap "menu.file.open" Button
+    t =     6.46s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.47s     Find the "menu.file.open" Button
+    t =     6.49s     Check for interrupting elements affecting "menu.file.open" Button
+    t =     6.52s     Synthesize event
+    t =     6.82s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.97s Waiting 6.0s for Cell (First Match) to exist
+    t =     8.04s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =     8.04s         Checking existence of `Cell (First Match)`
+    t =    11.65s Checking existence of `Cell (First Match)`
+    t =    11.78s Checking existence of `Cell (First Match)`
+    t =    11.90s Tap Cell (First Match)
+    t =    11.90s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.90s     Find the Cell (First Match)
+    t =    12.02s     Check for interrupting elements affecting "table, docx" Cell
+    t =    12.12s     Synthesize event
+    t =    12.41s     Wait for org.nightlife.nightword.mobile to idle
+    t =    12.43s Waiting 10.0s for "Saving will remove parts of this document." StaticText to exist
+    t =    13.47s     Checking `Expect predicate `existsNoRetry == 1` for object "Saving will remove parts of this document." StaticText`
+    t =    13.47s         Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    13.53s         Capturing element debug description
+    t =    14.49s     Checking `Expect predicate `existsNoRetry == 1` for object "Saving will remove parts of this document." StaticText`
+    t =    14.49s         Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    14.53s         Capturing element debug description
+    t =    15.49s     Checking `Expect predicate `existsNoRetry == 1` for object "Saving will remove parts of this document." StaticText`
+    t =    15.49s         Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    15.52s         Capturing element debug description
+    t =    16.45s     Checking `Expect predicate `existsNoRetry == 1` for object "Saving will remove parts of this document." StaticText`
+    t =    16.45s         Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    16.48s         Capturing element debug description
+    t =    17.52s     Checking `Expect predicate `existsNoRetry == 1` for object "Saving will remove parts of this document." StaticText`
+    t =    17.52s         Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    17.56s         Capturing element debug description
+    t =    18.50s     Checking `Expect predicate `existsNoRetry == 1` for object "Saving will remove parts of this document." StaticText`
+    t =    18.50s         Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    18.53s         Capturing element debug description
+    t =    19.47s     Checking `Expect predicate `existsNoRetry == 1` for object "Saving will remove parts of this document." StaticText`
+    t =    19.47s         Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    19.51s         Capturing element debug description
+    t =    20.47s     Checking `Expect predicate `existsNoRetry == 1` for object "Saving will remove parts of this document." StaticText`
+    t =    20.47s         Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    20.51s         Capturing element debug description
+    t =    21.44s     Checking `Expect predicate `existsNoRetry == 1` for object "Saving will remove parts of this document." StaticText`
+    t =    21.44s         Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    21.48s         Capturing element debug description
+    t =    22.44s     Checking `Expect predicate `existsNoRetry == 1` for object "Saving will remove parts of this document." StaticText`
+    t =    22.44s         Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    22.47s         Capturing element debug description
+    t =    22.47s     Checking existence of `"Saving will remove parts of this document." StaticText`
+    t =    22.50s Collecting debug information to assist test failure triage
+    t =    22.50s     Requesting snapshot of accessibility hierarchy for app with pid 56146
+UITests/iOS/MobileEditFlowTests.swift:139: -[NightWordMobileUITests.MobileEditFlowTests testContentLossWarning] : Test skipped - this core loses nothing from table.docx
+    t =    22.56s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testContentLossWarning]' skipped (22.764 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testCorruptFile]' started.
+    t =     0.00s Start Test at 2026-12-30 15:19:41.672
+    t =     0.02s Set Up
+    t =     0.02s     Open org.nightlife.nightword.mobile
+    t =     0.02s         Launch org.nightlife.nightword.mobile
+    t =     0.02s             Terminate org.nightlife.nightword.mobile:56146
+    t =     1.32s             Setting up automation session
+    t =     2.37s             Wait for org.nightlife.nightword.mobile to idle
+    t =     3.76s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     4.83s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     4.83s             Checking existence of `"document.canvas" Any`
+    t =     4.96s Tap "file.menu" Button
+    t =     4.96s     Wait for org.nightlife.nightword.mobile to idle
+    t =     4.96s     Find the "file.menu" Button
+    t =     4.98s     Check for interrupting elements affecting "file.menu" Button
+    t =     5.01s     Synthesize event
+    t =     5.05s         Scroll element to visible
+    t =     5.05s         Find the "file.menu" Button
+    t =     5.10s         Computed hit point {-1, -1} after scrolling to visible
+    t =     5.39s     Wait for org.nightlife.nightword.mobile to idle
+    t =     5.40s Waiting 5.0s for "menu.file.open" Button to exist
+    t =     6.42s     Checking `Expect predicate `existsNoRetry == 1` for object "menu.file.open" Button`
+    t =     6.42s         Checking existence of `"menu.file.open" Button`
+    t =     6.46s Tap "menu.file.open" Button
+    t =     6.46s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.46s     Find the "menu.file.open" Button
+    t =     6.49s     Check for interrupting elements affecting "menu.file.open" Button
+    t =     6.53s     Synthesize event
+    t =     6.84s     Wait for org.nightlife.nightword.mobile to idle
+    t =     7.02s Waiting 6.0s for Cell (First Match) to exist
+    t =     8.02s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =     8.03s         Checking existence of `Cell (First Match)`
+    t =     8.10s         Capturing element debug description
+    t =     9.06s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =     9.06s         Checking existence of `Cell (First Match)`
+    t =    13.21s     Checking existence of `Cell (First Match)`
+    t =    13.33s Checking existence of `Cell (First Match)`
+    t =    13.54s Checking existence of `Cell (First Match)`
+    t =    13.68s Tap Cell (First Match)
+    t =    13.68s     Wait for org.nightlife.nightword.mobile to idle
+    t =    13.68s     Find the Cell (First Match)
+    t =    13.82s     Check for interrupting elements affecting "corrupt, docx" Cell
+    t =    13.91s     Synthesize event
+    t =    14.21s     Wait for org.nightlife.nightword.mobile to idle
+    t =    14.25s Waiting 10.0s for "This document can’t be opened." Alert to exist
+    t =    15.32s     Checking `Expect predicate `existsNoRetry == 1` for object "This document can’t be opened." Alert`
+    t =    15.33s         Checking existence of `"This document can’t be opened." Alert`
+    t =    15.48s Checking existence of `StaticText (First Match)`
+    t =    15.64s Added attachment named '08-corrupt'
+    t =    15.64s Tap Button (First Match)
+    t =    15.64s     Wait for org.nightlife.nightword.mobile to idle
+    t =    15.84s     Find the Button (First Match)
+    t =    15.89s     Check for interrupting elements affecting "OK" Button
+    t =    15.94s     Synthesize event
+    t =    16.24s     Wait for org.nightlife.nightword.mobile to idle
+    t =    16.47s Checking existence of `"document.canvas" Any`
+    t =    16.58s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testCorruptFile]' passed (16.799 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testDoubleTapOnTheEndOfAWord]' started.
+    t =     0.00s Start Test at 2026-12-30 15:19:58.471
+    t =     0.02s Set Up
+    t =     0.02s     Open org.nightlife.nightword.mobile
+    t =     0.02s         Launch org.nightlife.nightword.mobile
+    t =     0.02s             Terminate org.nightlife.nightword.mobile:56212
+    t =     1.29s             Setting up automation session
+    t =     2.33s             Wait for org.nightlife.nightword.mobile to idle
+    t =     3.73s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     4.78s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     4.78s             Checking existence of `"document.canvas" Any`
+    t =     4.95s Find the "document.canvas" Any
+    t =     5.03s Find the "document.canvas" Any
+    t =     5.10s Tap "document.canvas" Any[0.00, 0.00] -> (417.0, 42.0)
+    t =     5.10s     Wait for org.nightlife.nightword.mobile to idle
+    t =     5.11s     Find the "document.canvas" Any
+    t =     5.17s     Check for interrupting elements affecting "document.canvas" TextView
+    t =     5.21s     Synthesize event
+    t =     5.21s         Find the "document.canvas" TextView
+    t =     5.28s         Find the "document.canvas" TextView
+    t =     5.35s         Find the "document.canvas" TextView
+    t =     5.70s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.34s Waiting 5.0s for Keyboard (First Match) to exist
+    t =     7.38s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =     7.38s         Checking existence of `Keyboard (First Match)`
+    t =     7.41s Checking existence of `"Continue" Button`
+    t =     7.57s Type 'Night sky evenings' into Target Application 'org.nightlife.nightword.mobile'
+    t =     7.57s     Wait for org.nightlife.nightword.mobile to idle
+    t =     7.57s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     7.60s     Check for interrupting elements affecting "NightWord" Application
+    t =     7.63s     Synthesize event
+    t =     7.64s         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t =     8.17s     Wait for org.nightlife.nightword.mobile to idle
+    t =     8.17s Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     8.21s Find the "document.canvas" Any
+    t =     8.44s Double tap "document.canvas" Any[0.00, 0.00] -> (223.0, 103.0)
+    t =     8.44s     Wait for org.nightlife.nightword.mobile to idle
+    t =     9.74s     Find the "document.canvas" Any
+    t =     9.96s     Check for interrupting elements affecting "document.canvas" TextView
+    t =    10.02s     Synthesize event
+    t =    10.02s         Find the "document.canvas" TextView
+    t =    10.23s         Find the "document.canvas" TextView
+    t =    10.49s         Find the "document.canvas" TextView
+    t =    11.15s     Wait for org.nightlife.nightword.mobile to idle
+    t =    12.28s Added attachment named '16-double-tap-40'
+    t =    12.28s Type 'moon' into Target Application 'org.nightlife.nightword.mobile'
+    t =    12.28s     Wait for org.nightlife.nightword.mobile to idle
+    t =    13.04s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =    13.08s     Check for interrupting elements affecting "NightWord" Application
+    t =    13.13s     Synthesize event
+    t =    13.13s         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t =    13.43s     Wait for org.nightlife.nightword.mobile to idle
+    t =    13.44s Find the "document.canvas" Any
+    t =    13.65s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testDoubleTapOnTheEndOfAWord]' passed (13.883 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testDoubleTapSelectsTheWord]' started.
+    t =     0.00s Start Test at 2026-12-30 15:20:12.355
+    t =     0.03s Set Up
+    t =     0.03s     Open org.nightlife.nightword.mobile
+    t =     0.03s         Launch org.nightlife.nightword.mobile
+    t =     0.03s             Terminate org.nightlife.nightword.mobile:56252
+    t =     1.33s             Setting up automation session
+    t =     2.37s             Wait for org.nightlife.nightword.mobile to idle
+    t =     3.76s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     4.82s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     4.82s             Checking existence of `"document.canvas" Any`
+    t =     4.96s Find the "document.canvas" Any
+    t =     5.05s Find the "document.canvas" Any
+    t =     5.14s Tap "document.canvas" Any[0.00, 0.00] -> (417.0, 42.0)
+    t =     5.14s     Wait for org.nightlife.nightword.mobile to idle
+    t =     5.14s     Find the "document.canvas" Any
+    t =     5.23s     Check for interrupting elements affecting "document.canvas" TextView
+    t =     5.27s     Synthesize event
+    t =     5.27s         Find the "document.canvas" TextView
+    t =     5.36s         Find the "document.canvas" TextView
+    t =     5.44s         Find the "document.canvas" TextView
+    t =     5.80s     Wait for org.nightlife.nightword.mobile to idle
+    t =     5.89s Waiting 5.0s for Keyboard (First Match) to exist
+    t =     6.93s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =     6.94s         Checking existence of `Keyboard (First Match)`
+    t =     6.96s Checking existence of `"Continue" Button`
+    t =     7.20s Type 'Night sky evenings' into Target Application 'org.nightlife.nightword.mobile'
+    t =     7.21s     Wait for org.nightlife.nightword.mobile to idle
+    t =     7.21s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     7.26s     Check for interrupting elements affecting "NightWord" Application
+    t =     7.34s     Synthesize event
+    t =     7.34s         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t =     7.90s     Wait for org.nightlife.nightword.mobile to idle
+    t =     7.91s Find the Target Application 'org.nightlife.nightword.mobile'
+    t =     7.95s Find the "document.canvas" Any
+    t =     8.36s Double tap "document.canvas" Any[0.00, 0.00] -> (217.0, 103.0)
+    t =     8.36s     Wait for org.nightlife.nightword.mobile to idle
+    t =     8.37s     Find the "document.canvas" Any
+    t =     8.75s     Check for interrupting elements affecting "document.canvas" TextView
+    t =     8.85s     Synthesize event
+    t =     8.85s         Find the "document.canvas" TextView
+    t =     9.19s         Find the "document.canvas" TextView
+    t =     9.54s         Find the "document.canvas" TextView
+    t =    10.20s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.39s Added attachment named '16-double-tap-34'
+    t =    11.39s Type 'moon' into Target Application 'org.nightlife.nightword.mobile'
+    t =    11.39s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.40s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =    11.44s     Check for interrupting elements affecting "NightWord" Application
+    t =    11.50s     Synthesize event
+    t =    11.50s         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t =    11.82s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.82s Find the "document.canvas" Any
+    t =    12.12s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testDoubleTapSelectsTheWord]' passed (12.367 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testOpenEditSaveReopen]' started.
+    t =     0.00s Start Test at 2026-12-30 15:20:24.723
+    t =     0.02s Set Up
+    t =     0.02s     Open org.nightlife.nightword.mobile
+    t =     0.02s         Launch org.nightlife.nightword.mobile
+    t =     0.02s             Terminate org.nightlife.nightword.mobile:56300
+    t =     1.30s             Setting up automation session
+    t =     2.76s             Wait for org.nightlife.nightword.mobile to idle
+    t =     4.33s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     5.39s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     5.39s             Checking existence of `"document.canvas" Any`
+    t =     5.62s Tap "file.menu" Button
+    t =     5.62s     Wait for org.nightlife.nightword.mobile to idle
+    t =     5.62s     Find the "file.menu" Button
+    t =     5.66s     Check for interrupting elements affecting "file.menu" Button
+    t =     5.71s     Synthesize event
+    t =     5.77s         Scroll element to visible
+    t =     5.78s         Find the "file.menu" Button
+    t =     5.86s         Computed hit point {-1, -1} after scrolling to visible
+    t =     6.15s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.16s Waiting 5.0s for "menu.file.open" Button to exist
+    t =     7.21s     Checking `Expect predicate `existsNoRetry == 1` for object "menu.file.open" Button`
+    t =     7.21s         Checking existence of `"menu.file.open" Button`
+    t =     7.33s Tap "menu.file.open" Button
+    t =     7.33s     Wait for org.nightlife.nightword.mobile to idle
+    t =     7.34s     Find the "menu.file.open" Button
+    t =     7.43s     Check for interrupting elements affecting "menu.file.open" Button
+    t =     7.49s     Synthesize event
+    t =     7.80s     Wait for org.nightlife.nightword.mobile to idle
+    t =     8.00s Waiting 6.0s for Cell (First Match) to exist
+    t =     9.08s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =     9.08s         Checking existence of `Cell (First Match)`
+    t =     9.26s         Capturing element debug description
+    t =    10.09s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    10.09s         Checking existence of `Cell (First Match)`
+    t =    14.32s         Capturing element debug description
+    t =    14.32s     Checking existence of `Cell (First Match)`
+    t =    16.12s Checking existence of `Cell (First Match)`
+    t =    16.35s Checking existence of `Cell (First Match)`
+    t =    16.62s Tap Cell (First Match)
+    t =    16.62s     Wait for org.nightlife.nightword.mobile to idle
+    t =    16.63s     Find the Cell (First Match)
+    t =    16.91s     Check for interrupting elements affecting "editing, docx" Cell
+    t =    17.10s     Synthesize event
+    t =    17.42s     Wait for org.nightlife.nightword.mobile to idle
+    t =    18.47s Find the "document.canvas" Any
+    t =    19.49s Find the "document.canvas" Any
+    t =    20.23s Added attachment named '02-opened'
+    t =    20.24s Find the "document.canvas" Any
+    t =    20.50s Find the "document.canvas" Any
+    t =    20.67s Tap "document.canvas" Any[0.00, 0.00] -> (417.0, 42.0)
+    t =    20.67s     Wait for org.nightlife.nightword.mobile to idle
+    t =    20.68s     Find the "document.canvas" Any
+    t =    20.97s     Check for interrupting elements affecting "document.canvas" TextView
+    t =    21.08s     Synthesize event
+    t =    21.09s         Find the "document.canvas" TextView
+    t =    21.50s         Find the "document.canvas" TextView
+    t =    21.74s         Find the "document.canvas" TextView
+    t =    22.32s     Wait for org.nightlife.nightword.mobile to idle
+    t =    22.79s Waiting 5.0s for Keyboard (First Match) to exist
+    t =    23.84s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =    23.84s         Checking existence of `Keyboard (First Match)`
+    t =    23.91s Checking existence of `"Continue" Button`
+    t =    24.57s Type 'Zq' into Target Application 'org.nightlife.nightword.mobile'
+    t =    24.57s     Wait for org.nightlife.nightword.mobile to idle
+    t =    24.58s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =    24.65s     Check for interrupting elements affecting "NightWord" Application
+    t =    24.72s     Synthesize event
+    t =    24.72s         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t =    25.00s     Wait for org.nightlife.nightword.mobile to idle
+    t =    25.05s Find the "document.canvas" Any
+    t =    25.57s Find the "document.canvas" Any
+    t =    26.50s Checking existence of `StaticText (First Match)`
+    t =    26.74s Tap "file.menu" Button
+    t =    26.74s     Wait for org.nightlife.nightword.mobile to idle
+    t =    26.76s     Find the "file.menu" Button
+    t =    26.94s     Check for interrupting elements affecting "file.menu" Button
+    t =    27.02s     Synthesize event
+    t =    27.09s         Scroll element to visible
+    t =    27.09s         Find the "file.menu" Button
+    t =    27.38s         Computed hit point {-1, -1} after scrolling to visible
+    t =    27.69s     Wait for org.nightlife.nightword.mobile to idle
+    t =    27.70s Waiting 5.0s for "menu.file.save" Button to exist
+    t =    28.73s     Checking `Expect predicate `existsNoRetry == 1` for object "menu.file.save" Button`
+    t =    28.73s         Checking existence of `"menu.file.save" Button`
+    t =    28.87s Tap "menu.file.save" Button
+    t =    28.87s     Wait for org.nightlife.nightword.mobile to idle
+    t =    28.87s     Find the "menu.file.save" Button
+    t =    29.03s     Check for interrupting elements affecting "menu.file.save" Button
+    t =    29.12s     Synthesize event
+    t =    29.43s     Wait for org.nightlife.nightword.mobile to idle
+    t =    30.45s Checking `Expect predicate `exists == 0` for object StaticText (First Match)`
+    t =    30.45s     Checking existence of `StaticText (First Match)`
+    t =    30.65s Terminate org.nightlife.nightword.mobile:56340
+    t =    31.66s Open org.nightlife.nightword.mobile
+    t =    31.67s     Launch org.nightlife.nightword.mobile
+    t =    32.22s         Setting up automation session
+    t =    34.85s         Wait for org.nightlife.nightword.mobile to idle
+    t =    37.12s Waiting 20.0s for "document.canvas" Any to exist
+    t =    38.14s     Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =    38.14s         Checking existence of `"document.canvas" Any`
+    t =    38.56s Find the "document.canvas" Any
+    t =    38.79s Tap "file.menu" Button
+    t =    38.79s     Wait for org.nightlife.nightword.mobile to idle
+    t =    38.80s     Find the "file.menu" Button
+    t =    38.84s     Check for interrupting elements affecting "file.menu" Button
+    t =    38.90s     Synthesize event
+    t =    38.98s         Scroll element to visible
+    t =    38.99s         Find the "file.menu" Button
+    t =    39.09s         Computed hit point {-1, -1} after scrolling to visible
+    t =    39.39s     Wait for org.nightlife.nightword.mobile to idle
+    t =    39.39s Waiting 5.0s for "menu.file.open" Button to exist
+    t =    40.43s     Checking `Expect predicate `existsNoRetry == 1` for object "menu.file.open" Button`
+    t =    40.43s         Checking existence of `"menu.file.open" Button`
+    t =    40.53s Tap "menu.file.open" Button
+    t =    40.53s     Wait for org.nightlife.nightword.mobile to idle
+    t =    40.54s     Find the "menu.file.open" Button
+    t =    40.60s     Check for interrupting elements affecting "menu.file.open" Button
+    t =    40.66s     Synthesize event
+    t =    40.96s     Wait for org.nightlife.nightword.mobile to idle
+    t =    41.17s Waiting 6.0s for Cell (First Match) to exist
+    t =    42.21s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    42.21s         Checking existence of `Cell (First Match)`
+    t =    42.33s         Capturing element debug description
+    t =    43.26s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    43.26s         Checking existence of `Cell (First Match)`
+    t =    43.56s         Capturing element debug description
+    t =    44.18s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    44.18s         Checking existence of `Cell (First Match)`
+    t =    47.47s         Capturing element debug description
+    t =    47.47s     Checking existence of `Cell (First Match)`
+    t =    51.02s Checking existence of `Cell (First Match)`
+    t =    51.24s Checking existence of `Cell (First Match)`
+    t =    51.47s Tap Cell (First Match)
+    t =    51.47s     Wait for org.nightlife.nightword.mobile to idle
+    t =    51.48s     Find the Cell (First Match)
+    t =    51.70s     Check for interrupting elements affecting "editing, docx" Cell
+    t =    51.84s     Synthesize event
+    t =    52.15s     Wait for org.nightlife.nightword.mobile to idle
+    t =    53.30s Find the "document.canvas" Any
+    t =    54.28s Find the "document.canvas" Any
+    t =    55.63s Added attachment named '03-reopened'
+    t =    55.64s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testOpenEditSaveReopen]' passed (55.883 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testPinchChangesThePageSizeOnly]' started.
+    t =     0.00s Start Test at 2026-12-30 15:21:20.607
+    t =     0.07s Set Up
+    t =     0.07s     Open org.nightlife.nightword.mobile
+    t =     0.07s         Launch org.nightlife.nightword.mobile
+    t =     0.07s             Terminate org.nightlife.nightword.mobile:56543
+    t =     1.58s             Setting up automation session
+    t =     3.45s             Wait for org.nightlife.nightword.mobile to idle
+    t =     5.08s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     6.09s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     6.09s             Checking existence of `"document.canvas" Any`
+    t =     6.39s Tap "file.menu" Button
+    t =     6.39s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.40s     Find the "file.menu" Button
+    t =     6.46s     Check for interrupting elements affecting "file.menu" Button
+    t =     6.51s     Synthesize event
+    t =     6.57s         Scroll element to visible
+    t =     6.57s         Find the "file.menu" Button
+    t =     6.66s         Computed hit point {-1, -1} after scrolling to visible
+    t =     6.95s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.96s Waiting 5.0s for "menu.file.open" Button to exist
+    t =     7.99s     Checking `Expect predicate `existsNoRetry == 1` for object "menu.file.open" Button`
+    t =     7.99s         Checking existence of `"menu.file.open" Button`
+    t =     8.14s Tap "menu.file.open" Button
+    t =     8.14s     Wait for org.nightlife.nightword.mobile to idle
+    t =     8.15s     Find the "menu.file.open" Button
+    t =     8.20s     Check for interrupting elements affecting "menu.file.open" Button
+    t =     8.27s     Synthesize event
+    t =     8.57s     Wait for org.nightlife.nightword.mobile to idle
+    t =     8.79s Waiting 6.0s for Cell (First Match) to exist
+    t =     9.83s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =     9.83s         Checking existence of `Cell (First Match)`
+    t =    10.10s         Capturing element debug description
+    t =    10.85s     Checking `Expect predicate `existsNoRetry == 1` for object Cell (First Match)`
+    t =    10.85s         Checking existence of `Cell (First Match)`
+    t =    15.10s         Capturing element debug description
+    t =    15.10s     Checking existence of `Cell (First Match)`
+    t =    17.44s Checking existence of `Cell (First Match)`
+    t =    17.81s Checking existence of `Cell (First Match)`
+    t =    18.10s Tap Cell (First Match)
+    t =    18.10s     Wait for org.nightlife.nightword.mobile to idle
+    t =    18.11s     Find the Cell (First Match)
+    t =    18.42s     Check for interrupting elements affecting "sample, docx" Cell
+    t =    18.56s     Synthesize event
+    t =    18.87s     Wait for org.nightlife.nightword.mobile to idle
+    t =    20.06s Find the "document.canvas" Any
+    t =    21.10s Find the "document.canvas" Any
+    t =    21.48s Find the "view.mode" Button
+    t =    21.53s Find the "view.mode" Button
+    t =    21.57s Find the "document.canvas" Any
+    t =    21.88s Added attachment named '18-before-pinch'
+    t =    21.88s Pinch with scale 2, velocity 2 in ScrollView (First Match)
+    t =    21.88s     Wait for org.nightlife.nightword.mobile to idle
+    t =    21.89s     Find the ScrollView (First Match)
+    t =    21.99s     Check for interrupting elements affecting ScrollView
+    t =    22.04s     Synthesize event
+    t =    22.08s         Pinching with rect {{50, 186.5}, {734, 973.5}}
+    t =    23.42s     Wait for org.nightlife.nightword.mobile to idle
+    t =    24.43s Swipe down ScrollView at {{0.0, 186.5}, {834.0, 998.5}}
+    t =    24.43s     Wait for org.nightlife.nightword.mobile to idle
+    t =    24.44s     Find the ScrollView at {{0.0, 186.5}, {834.0, 998.5}}
+    t =    24.49s     Check for interrupting elements affecting ScrollView
+    t =    24.53s     Synthesize event
+    t =    25.03s     Wait for org.nightlife.nightword.mobile to idle
+    t =    25.79s Added attachment named '19-zoomed-in'
+    t =    25.80s Find the "document.canvas" Any
+    t =    26.03s Find the Target Application 'org.nightlife.nightword.mobile'
+    t =    26.06s Find the "document.canvas" Any
+    t =    26.31s Find the "document.canvas" Any
+    t =    26.68s Pinch with scale 0.1, velocity -4 in ScrollView at {{0.0, 186.5}, {834.0, 998.5}}
+    t =    26.68s     Wait for org.nightlife.nightword.mobile to idle
+    t =    26.70s     Find the ScrollView at {{0.0, 186.5}, {834.0, 998.5}}
+    t =    26.85s     Check for interrupting elements affecting ScrollView
+    t =    26.94s     Synthesize event
+    t =    27.05s         Pinching with rect {{50, 186.5}, {734, 973.5}}
+    t =    27.43s     Wait for org.nightlife.nightword.mobile to idle
+    t =    28.44s Find the "document.canvas" Any
+    t =    28.71s Find the Target Application 'org.nightlife.nightword.mobile'
+    t =    28.91s Added attachment named '20-zoomed-out'
+    t =    28.92s Tear Down
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testPinchChangesThePageSizeOnly]' passed (29.160 seconds).
+Test Case '-[NightWordMobileUITests.MobileEditFlowTests testSaveAsWritesANewFile]' started.
+    t =     0.00s Start Test at 2026-12-30 15:21:49.767
+    t =     0.03s Set Up
+    t =     0.03s     Open org.nightlife.nightword.mobile
+    t =     0.03s         Launch org.nightlife.nightword.mobile
+    t =     0.03s             Terminate org.nightlife.nightword.mobile:56594
+    t =     1.56s             Setting up automation session
+    t =     3.31s             Wait for org.nightlife.nightword.mobile to idle
+    t =     4.98s     Waiting 20.0s for "document.canvas" Any to exist
+    t =     6.02s         Checking `Expect predicate `existsNoRetry == 1` for object "document.canvas" Any`
+    t =     6.02s             Checking existence of `"document.canvas" Any`
+    t =     6.28s Find the "document.canvas" Any
+    t =     6.55s Find the "document.canvas" Any
+    t =     6.80s Tap "document.canvas" Any[0.00, 0.00] -> (417.0, 42.0)
+    t =     6.80s     Wait for org.nightlife.nightword.mobile to idle
+    t =     6.81s     Find the "document.canvas" Any
+    t =     7.02s     Check for interrupting elements affecting "document.canvas" TextView
+    t =     7.14s     Synthesize event
+    t =     7.14s         Find the "document.canvas" TextView
+    t =     7.42s         Find the "document.canvas" TextView
+    t =     7.74s         Find the "document.canvas" TextView
+    t =     8.36s     Wait for org.nightlife.nightword.mobile to idle
+    t =     8.99s Waiting 5.0s for Keyboard (First Match) to exist
+    t =    10.01s     Checking `Expect predicate `existsNoRetry == 1` for object Keyboard (First Match)`
+    t =    10.01s         Checking existence of `Keyboard (First Match)`
+    t =    10.09s Checking existence of `"Continue" Button`
+    t =    10.40s Type 'new file' into Target Application 'org.nightlife.nightword.mobile'
+    t =    10.40s     Wait for org.nightlife.nightword.mobile to idle
+    t =    10.40s     Find the Target Application 'org.nightlife.nightword.mobile'
+    t =    10.46s     Check for interrupting elements affecting "NightWord" Application
+    t =    10.56s     Synthesize event
+    t =    10.57s         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t =    11.02s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.10s Tap "file.menu" Button
+    t =    11.10s     Wait for org.nightlife.nightword.mobile to idle
+    t =    11.13s     Find the "file.menu" Button
+    t =    11.53s     Check for interrupting elements affecting "file.menu" Button
+    t =    11.61s     Synthesize event
+    t =    11.71s         Scroll element to visible
+    t =    11.73s         Find the "file.menu" Button
+    t =    12.22s         Computed hit point {-1, -1} after scrolling to visible
+    t =    12.52s     Wait for org.nightlife.nightword.mobile to idle
+    t =    12.53s Waiting 5.0s for "menu.file.save_as" Button to exist
+    t =    13.56s     Checking `Expect predicate `existsNoRetry == 1` for object "menu.file.save_as" Button`
+    t =    13.57s         Checking existence of `"menu.file.save_as" Button`
+    t =    13.83s Tap "menu.file.save_as" Button
+    t =    13.83s     Wait for org.nightlife.nightword.mobile to idle
+    t =    13.84s     Find the "menu.file.save_as" Button
+    t =    14.02s     Check for interrupting elements affecting "menu.file.save_as" Button
+    t =    14.12s     Synthesize event
+    t =    14.44s     Wait for org.nightlife.nightword.mobile to idle
+    t =    14.92s Waiting 15.0s for "Move" Button to exist
+    t =    15.95s     Checking `Expect predicate `existsNoRetry == 1` for object "Move" Button`
+    t =    15.95s         Checking existence of `"Move" Button`
+    t =    16.34s         Capturing element debug description
+    t =    16.96s     Checking `Expect predicate `existsNoRetry == 1` for object "Move" Button`
+    t =    16.96s         Checking existence of `"Move" Button`
+    t =    24.46s         Capturing element debug description
+    t =    24.97s     Checking `Expect predicate `existsNoRetry == 1` for object "Move" Button`
+    t =    24.97s         Checking existence of `"Move" Button`
+    t =    27.69s Added attachment named '07-save-as'
+    t =    27.69s Find the "Move" Button
+    t =    28.09s Tap "Move" Button
+    t =    28.09s     Wait for org.nightlife.nightword.mobile to idle
+    t =    28.10s     Find the "Move" Button
+    t =    28.38s     Check for interrupting elements affecting "Move" Button
+    t =    28.52s     Synthesize event
+    t =    28.84s     Wait for org.nightlife.nightword.mobile to idle
+    t =    28.85s Waiting 2.0s for "Replace" Button to exist
+    t =    29.93s     Checking `Expect predicate `existsNoRetry == 1` for object "Replace" Button`
+    t =    29.93s         Checking existence of `"Replace" Button`
+    t =    31.12s         Capturing element debug description
+    t =    31.12s     Checking existence of `"Replace" Button`
+** BUILD INTERRUPTED **
