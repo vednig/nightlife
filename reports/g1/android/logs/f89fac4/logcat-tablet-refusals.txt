@@ -1,0 +1,118 @@
+12-30 20:23:53.497   669  1989 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 20:23:53.509   669   723 I ActivityManager: Start proc 3888:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 20:23:53.986  3888  3902 I TestRunner: run started: 3 tests
+12-30 20:23:53.987  3888  3902 I TestRunner: started: textLinkedToOtherDataSaysSoOnScreenAndIsNotJournalled(org.nightlife.nightword.EditorUiTest)
+12-30 20:23:54.108   669  3600 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 20:23:55.780   669   713 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s677ms
+12-30 20:23:55.868  3888  3888 D InsetsController: show(ime(), fromIme=false)
+12-30 20:23:55.869  3888  3888 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 20:23:57.371  3888  3888 I ImeTracker: system_server:<id>: onShown
+12-30 20:23:58.191  3888  3888 W NightWord: Engine call failed: org.nightlife.nightword.bridge.NightlifeError$Unsupported: This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed.
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeError$Companion.of(NightlifeError.kt:23)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.failure(NightlifeCore.kt:241)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.check(NightlifeCore.kt:230)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.access$check(NightlifeCore.kt:47)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore$Transaction.delete(NightlifeCore.kt:309)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession.delete$lambda$0(EditorSession.kt:462)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession$$ExternalSyntheticLambda2.invoke(D8$$SyntheticClass:0)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.transaction(NightlifeCore.kt:120)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession.delete(EditorSession.kt:462)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession.backspace(EditorSession.kt:287)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView.onKeyDown$lambda$8(DocumentView.kt:634)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView$$ExternalSyntheticLambda10.invoke(D8$$SyntheticClass:0)
+12-30 20:23:58.191  3888  3888 W NightWord: Operation failed: org.nightlife.nightword.bridge.NightlifeError$Unsupported: This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed.
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeError$Companion.of(NightlifeError.kt:23)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.failure(NightlifeCore.kt:241)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.check(NightlifeCore.kt:230)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.access$check(NightlifeCore.kt:47)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore$Transaction.delete(NightlifeCore.kt:309)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession.delete$lambda$0(EditorSession.kt:462)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession$$ExternalSyntheticLambda2.invoke(D8$$SyntheticClass:0)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.transaction(NightlifeCore.kt:120)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession.delete(EditorSession.kt:462)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession.backspace(EditorSession.kt:287)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView.onKeyDown$lambda$8(DocumentView.kt:634)
+12-30 20:23:58.191  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView$$ExternalSyntheticLambda10.invoke(D8$$SyntheticClass:0)
+12-30 20:23:58.272  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 20:23:58.272  3888  3888 D InsetsController: hide(ime(), fromIme=false)
+12-30 20:23:58.273  3888  3888 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 20:23:59.204  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 20:23:59.613  3888  3888 D InsetsController: hide(ime(), fromIme=false)
+12-30 20:23:59.614  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 20:23:59.651  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 20:23:59.651  3888  3888 D InsetsController: hide(ime(), fromIme=false)
+12-30 20:23:59.651  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 20:23:59.651  3888  3888 D InsetsController: hide(ime(), fromIme=false)
+12-30 20:23:59.671  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 20:23:59.672  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 20:24:02.089  3888  3888 D InsetsController: show(ime(), fromIme=false)
+12-30 20:24:02.089  3888  3888 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 20:24:02.371   669  3600 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 20:24:02.459   669   723 I ActivityManager: Start proc 3973:org.nightlife.nightword.test/u0a213 for next-top-activity {org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity}
+12-30 20:24:03.351  3888  3888 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 20:24:03.353  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 20:24:03.857  3888  3888 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 20:24:04.185  3888  3902 I TestRunner: finished: textLinkedToOtherDataSaysSoOnScreenAndIsNotJournalled(org.nightlife.nightword.EditorUiTest)
+12-30 20:24:04.187  3888  3902 I TestRunner: started: aParagraphThatCannotBeEditedIsDrawnAsALabelledBox(org.nightlife.nightword.EditorUiTest)
+12-30 20:24:04.250   669  1530 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 20:24:04.250   669  1443 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t81 f}}
+12-30 20:24:05.551   669   713 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s300ms
+12-30 20:24:07.274   669  3600 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 20:24:07.399   669   713 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +128ms
+12-30 20:24:08.346  3888  3902 I TestRunner: finished: aParagraphThatCannotBeEditedIsDrawnAsALabelledBox(org.nightlife.nightword.EditorUiTest)
+12-30 20:24:08.377  3888  3902 I TestRunner: started: aCommitTheCoreRefusesIsSaidOnScreenAndNotJournalled(org.nightlife.nightword.EditorUiTest)
+12-30 20:24:08.425   669  2469 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 20:24:08.427   669  3600 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t83 f}}
+12-30 20:24:09.560   669   713 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s83ms
+12-30 20:24:09.909  3888  3888 D InsetsController: show(ime(), fromIme=false)
+12-30 20:24:09.909  3888  3888 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 20:24:11.075  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 20:24:11.785  3888  3888 W NightWord: Engine call failed: org.nightlife.nightword.bridge.NightlifeError$Unsupported: This change can't be saved correctly, so it was not made. Nothing was changed.
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeError$Companion.of(NightlifeError.kt:23)
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.failure(NightlifeCore.kt:241)
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.check(NightlifeCore.kt:230)
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.access$check(NightlifeCore.kt:47)
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.transaction(NightlifeCore.kt:490)
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession.delete(EditorSession.kt:462)
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession.backspace(EditorSession.kt:287)
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView.onKeyDown$lambda$8(DocumentView.kt:634)
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView$$ExternalSyntheticLambda10.invoke(D8$$SyntheticClass:0)
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView.guard(DocumentView.kt:147)
+12-30 20:24:11.785  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView.onKeyDown(DocumentView.kt:640)
+12-30 20:24:11.785  3888  3888 W NightWord:     at android.view.KeyEvent.dispatch(KeyEvent.java:3463)
+12-30 20:24:11.787  3888  3888 W NightWord: Operation failed: org.nightlife.nightword.bridge.NightlifeError$Unsupported: This change can't be saved correctly, so it was not made. Nothing was changed.
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeError$Companion.of(NightlifeError.kt:23)
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.failure(NightlifeCore.kt:241)
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.check(NightlifeCore.kt:230)
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.access$check(NightlifeCore.kt:47)
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.transaction(NightlifeCore.kt:490)
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession.delete(EditorSession.kt:462)
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.editor.EditorSession.backspace(EditorSession.kt:287)
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView.onKeyDown$lambda$8(DocumentView.kt:634)
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView$$ExternalSyntheticLambda10.invoke(D8$$SyntheticClass:0)
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView.guard(DocumentView.kt:147)
+12-30 20:24:11.787  3888  3888 W NightWord:     at org.nightlife.nightword.view.DocumentView.onKeyDown(DocumentView.kt:640)
+12-30 20:24:11.787  3888  3888 W NightWord:     at android.view.KeyEvent.dispatch(KeyEvent.java:3463)
+12-30 20:24:11.876  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 20:24:11.876  3888  3888 D InsetsController: hide(ime(), fromIme=false)
+12-30 20:24:11.876  3888  3888 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 20:24:12.864  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 20:24:13.301  3888  3888 D InsetsController: hide(ime(), fromIme=false)
+12-30 20:24:13.301  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 20:24:13.316  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 20:24:13.317  3888  3888 D InsetsController: hide(ime(), fromIme=false)
+12-30 20:24:13.320  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 20:24:13.320  3888  3888 D InsetsController: hide(ime(), fromIme=false)
+12-30 20:24:13.324  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 20:24:13.325  3888  3888 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 20:24:13.330  3888  3888 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 20:24:14.918  3888  3888 D InsetsController: show(ime(), fromIme=false)
+12-30 20:24:14.918  3888  3888 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 20:24:15.257   669  2216 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 20:24:16.152  3888  3888 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 20:24:16.185  3888  3888 I ImeTracker: system_server:<id>: onShown
+12-30 20:24:18.009  3888  3902 I TestRunner: finished: aCommitTheCoreRefusesIsSaidOnScreenAndNotJournalled(org.nightlife.nightword.EditorUiTest)
+12-30 20:24:18.009  3888  3902 I TestRunner: run finished: 3 tests, 0 failed, 0 ignored
+12-30 20:24:18.038   669  2216 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 20:24:18.039   669  2216 I ActivityManager: Killing 3888:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 20:24:18.151   669  1989 V ActivityManager: Got obituary of 3888:org.nightlife.nightword

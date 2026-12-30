@@ -160,9 +160,17 @@ The six skipped are `trapsAreReportedNotSwallowed` (the real core has no way to 
 `ProcessDeathTest` phases, which only run from the script below. In the UI tests only the system file picker is stubbed,
 with `file://` results.
 
-**Core `38d9d61` (contract v1.5) has not run on a device.** The builds and host tests below are of it; the two new UI
-tests (`textLinkedToOtherDataSaysSoOnScreenAndIsNotJournalled`, `aParagraphThatCannotBeEditedIsDrawnAsALabelledBox`)
-compile and have not run.
+**Core `38d9d61` (contract v1.5), code `f89fac4`** ran afterwards, a shorter pass the same day
+(`logs/f89fac4/`; `libnightlife_core.so` SHA-256 `b400ef785a3c0ba08ae81050b3883f1be78407062695159a6015f54a2ac844c4`):
+
+| AVD | Run | Tests | Passed | Failed | Skipped by assumption | Log |
+|---|---|---|---|---|---|---|
+| Phone | refused commit, locked content, kept paragraph, each on screen | 3 | 3 | 0 | 0 | `phone-refusals.log` |
+| Tablet | the same three | 3 | 3 | 0 | 0 | `tablet-refusals.log` |
+| Phone | full suite | 71 | 65 | 0 | 6 | `phone-suite.log` |
+
+The full suite on the tablet and the process-death script were **not** run with this core; their results are those of
+`f8758dd` above.
 
 **The keyboard tests** require the app's own request to hide the keyboard, from the page's window and from the dialog's
 or sheet's, then check that no button is under the keyboard and tap one. With the two calls removed
@@ -248,6 +256,7 @@ not reaching the last line after Ctrl+End) did not show in the clean runs. Its c
 | 19-save-error-after-keyboard, keyboard-up-before-error | Phone: the keyboard before a failed save, and the dialog after |
 | tablet-02, 05, 07, 14-19, tablet-keyboard-up-before-error | The same from the tablet |
 | 20-refused-commit, tablet-20-refused-commit | `f8758dd`: the core's refused commit |
+| 21-locked-content, 22-paragraph-kept-whole, and the same with tablet- | `f89fac4`: an edit in bound text; a paragraph drawn as a box |
 | 09-12 | **From `0a72fbb`, not repeated:** 09-10 through the real system picker by hand, 11 dark theme, 12 the tablet ribbon. That build had neither view and cropped the side margins |
 
 ## G1 behaviour
