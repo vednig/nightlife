@@ -188,7 +188,11 @@ public sealed partial class DocumentView : UserControl
     {
         if (_session is null) return;
         var page = new PageView(OnScreen()!.Display, zoom: _settings.TextScaleFactor);
-        if (_page?.Scale != page.Scale) ClearFormats();
+        if (_page?.Scale != page.Scale)
+        {
+            ClearFormats();
+            _placed = null; // the same layout, but the boxes need another size
+        }
         _page = page;
         Surface.Width = PageCanvas.Width = page.Width;
         Surface.Height = PageCanvas.Height = page.Height;
@@ -203,13 +207,10 @@ public sealed partial class DocumentView : UserControl
     {
         if (_page is not { } page || OnScreen() is not { } geometry || geometry == _placed) return;
         _placed = geometry;
-        var display = geometry.Display;
-        var (left, right) = (display.page.margin, display.page.margins?.right ?? display.page.margin);
         PlaceholderLayer.Children.Clear();
-        foreach (var block in display.blocks ?? [])
+        // The page view's own layout may be an older part of the document; this one is what is on screen.
+        foreach (var (r, name) in new PageView(geometry.Display, _settings.TextScaleFactor).Placeholders())
         {
-            var r = page.Rect(new(left, block.y, display.page.w - left - right, block.h));
-            var name = block.label ?? $"{block.kind} — not editable in this version";
             var label = new TextBlock
             {
                 Text = name, Foreground = Ink, FontSize = 12 * page.Scale / PointToDip, IsTextScaleFactorEnabled = false,

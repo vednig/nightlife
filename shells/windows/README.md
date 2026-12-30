@@ -23,15 +23,16 @@ dotnet test Nightlife.Interop.RealCore.Tests -p:NightlifeCore=<core library> [-p
 ```
 
 Relative paths are relative to the repository root. The header is `bridge/include/nightlife.h` unless given; the tests that
-compare with it are skipped when it is missing. The documents come from `tests/corpus`, copied from core `986fe57`. To make the core library on a Mac, run in `core/`:
+compare with it are skipped when it is missing. The documents come from `tests/corpus`, copied from core `38d9d61`. To make the core library on a Mac, run in `core/`:
 `blood build . --release --target macos-arm64 --emit cdylib -o <path>/libnightlife_core.dylib`, or link the shipped archive:
 `cc -dynamiclib -Wl,-all_load bridge/out/macos-arm64/libnightlife_core.a -o <path>/libnightlife_core.dylib`.
 
 ## Building the app (Windows only)
 
-The core must be contract **v1.4 or later: commit `986fe57` or a later one**. The app asks for 1.4, and an older core refuses to
-start with `NL_E_VERSION`. Do not use a build between `652d4a5` and v1.4: it behaves in part like 1.4 but says 1.3. Check that
-`bridge/include/nightlife.h` says `NL_ABI_MINOR 4` or more, and always build the DLL from the sources beside that header.
+The core must be contract **v1.5 or later: commit `38d9d61` or a later one**. The app asks for 1.5, and an older core refuses to
+start with `NL_E_VERSION`. **Do not use a build of `eae0a29` to `a6a1865`**: they behave in part like 1.5
+but say 1.4 (nor one between `652d4a5` and `986fe57`, which says 1.3). Check that
+`bridge/include/nightlife.h` says `NL_ABI_MINOR 5` or more, and always build the DLL from the sources beside that header.
 
 ```powershell
 cd core
@@ -84,7 +85,12 @@ document's text and all offsets stay as typed.
 `nightlife.h` (`NlStatus.Text`). Only a trap makes the shell restart the core; after any other error the document stays open.
 An edit the core refuses, in one of its steps or at the commit, is undone as a whole: text, selection, undo steps and pending
 format stay as they were, the page is drawn again and the core's sentence is shown. After a refused commit the transaction is
-already closed, so the shell does not abort it.
+already closed, so the shell does not abort it; after a refused step it is still open, and the shell does.
+
+**Locked text.** Text in a content control that is locked or bound to data is shown and cannot be changed. The core refuses every
+edit that touches it, and the user reads its sentence; the banner says beforehand that the document has such text. It is not
+drawn differently, because the display list does not say which text it is. A paragraph the core cannot edit at all comes as a
+block and is drawn as a box with the core's label, like a table.
 
 **Pending format.** Ctrl+B, Ctrl+I and Ctrl+U without a selection send nothing to the core. The editor holds the format, the ribbon
 shows it, and the next text that is typed or pasted gets it in the same transaction, so both are one undo step. It lasts through
@@ -100,10 +106,11 @@ Time from key to paint has not been measured in this shell.
 
 | Behaviour | Evidence | Status |
 |---|---|---|
-| Bridge calls, statuses, buffers, traps, threads | `InteropTests`, `RealCoreTests` | tested, fake core and real core 1.4 (`986fe57`) |
-| P/Invoke declarations, constants, status texts | `RealCoreTests.DeclarationsAndConstantsAreThoseOfTheHeader`, `StatusTextsAreThoseOfTheHeader` | same as `nightlife.h` 1.4 |
+| Bridge calls, statuses, buffers, traps, threads | `InteropTests`, `RealCoreTests` | tested, fake core and real core 1.5 (`38d9d61`) |
+| P/Invoke declarations, constants, status texts | `RealCoreTests.DeclarationsAndConstantsAreThoseOfTheHeader`, `StatusTextsAreThoseOfTheHeader` | same as `nightlife.h` 1.5 |
 | Selection, typing, undo, word and line movement, formatting | `EditorTests` | tested, fake core and real core |
 | Refused edits; documents too long for one layout | `RefusedEditsChangeNothing`, `ARefusedCommitChangesNothingAndIsNotAborted`, `NothingTheUserDoesNeedsTheWholeLayout`, `RealCoreTests` with a 3.4 MB paragraph, with 150,000 paragraphs and with `refused-commit.docx` | tested, fake core and real core; the error dialog not |
+| Locked text, paragraphs as boxes | `RealCoreTests` with `22-content-controls.docx` and `26-crowded-end.docx` | tested, real core; the boxes' places and labels are tested, the drawn boxes not |
 | Pending format | `EditorTests.APendingFormatGoesInWithTheNextText`, `AnEmptyLineShowsTheFormatThatTypingContinues` | tested, fake core and real core |
 | Range layout | `EditorTests.AWindowedLayoutChangesNothingButTheCost`, `InteropTests.TypingInALongDocumentNeverLaysOutAllOfIt` | first test on the real core too; the second needs the fake's counters |
 | Pieces and positions of accented text | `EditorTests.MarksAreComposedForDrawingAndNothingAfterThemMoves` | tested; the drawn glyphs not |
@@ -120,6 +127,7 @@ Time from key to paint has not been measured in this shell.
 
 - Nothing on screen has been seen: layout of the ribbon, Mica, IME candidate window position, touch keyboard, caret, drawing.
 - Whether the screen rectangles given to UI Automation are right at scales other than 100 % needs a check with Inspect.
+- The fidelity report is read when a document is opened. If an edit later drops records of tracked formats, the banner does not say so.
 - `FindAttribute` for UI Automation always reports "not found".
 - Copy and paste are plain text. Undo and Redo buttons are always enabled, because the bridge does not say whether there is a step.
 - The ribbon has one tab, Home, with the commands the core has. There is no zoom control; the page follows the system's text size.

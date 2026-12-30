@@ -364,6 +364,8 @@ public sealed partial class MainWindow : Window
                 ShowDocument();
                 await MessageAsync("Something went wrong in this document", text);
             }
+            // Refused, not failed: too large, or locked, or a kind of file the core does not read. Its sentence says which.
+            else if (error is BridgeException { Status: NlStatus.Unsupported }) await MessageAsync("NightWord can't do that", error.Message);
             else await MessageAsync("Something went wrong", error.Message);
         }
         catch (Exception)

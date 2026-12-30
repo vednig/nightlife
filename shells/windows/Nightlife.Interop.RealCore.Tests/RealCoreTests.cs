@@ -264,13 +264,15 @@ public class RealCoreTests
     [InlineData("90-corrupt.docx", NlStatus.Format)]
     [InlineData("92-encrypted.docx", NlStatus.Unsupported)]
     [InlineData("93-legacy.doc", NlStatus.Unsupported)]
+    [InlineData("95-ascii-bytes.docx", NlStatus.Format)]
     public void UnreadableFilesGiveAStatusAndAMessage(string name, int status)
     {
         using var ctx = new NightlifeContext();
         var e = Assert.Throws<BridgeException>(() => ctx.OpenDocx(Bytes(name)));
         Assert.Equal(status, e.Status);
         Assert.False(e.ContextLost);
-        Assert.DoesNotContain("reported error", e.Message); // the core's own message, not the fallback
+        Assert.Equal(e.Detail, e.Message); // the core's own message, not the fallback
+        if (status == NlStatus.Format) Assert.Equal("This file is damaged or is not a DOCX document, so it cannot be opened.", e.Message);
     }
 
     // ---- Saving, boundaries ----
@@ -397,6 +399,121 @@ public class RealCoreTests
         using var again = ctx.OpenDocx(s.Document.SaveDocx());
         Assert.StartsWith("new ", again.ParagraphText(1));
     }
+
+    // ---- Read-only content controls and paragraphs ----
+
+    private const string Locked = "This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed.";
+
+    [Fact]
+    public void ARefusedEditInALockedControlLeavesTheTransactionOpen()
+    {
+        using var ctx = new NightlifeContext();
+        using var doc = ctx.OpenDocx(Bytes("22-content-controls.docx"));
+        void Refused(Action edit)
+        {
+            var e = Assert.Throws<BridgeException>(edit);
+            Assert.Equal((NlStatus.Unsupported, Locked, false), (e.Status, e.Message, e.ContextLost));
+        }
+        using (var txn = doc.BeginTransaction())
+        {
+            txn.InsertText(0, 0, "My "u8);
+            Refused(() => txn.InsertText(0, 14, "x"u8));
+            Refused(() => txn.DeleteText(0, 3, 10)); // only its end is in the control
+            Refused(() => txn.SetFormat(0, 11, 9, TextFormat.Bold, TextFormat.Bold));
+            Assert.Equal("My Report: Old Title.", doc.ParagraphText(0)); // what it held before
+            txn.InsertText(0, 21, " End"u8);
+            txn.Commit();
+        }
+        Assert.Equal("My Report: Old Title. End", doc.ParagraphText(0));
+        using (var txn = doc.BeginTransaction())
+        {
+            txn.InsertText(0, 0, "x"u8);
+            Refused(() => txn.InsertText(2, 3, "x"u8));
+        }
+        Assert.Equal("My Report: Old Title. End", doc.ParagraphText(0)); // open until disposed, so all of it is undone
+        Assert.True(doc.Undo());
+        Assert.False(doc.Undo());
+        Assert.False(doc.IsDirty);
+    }
+
+    [Fact]
+    public void LockedTextStaysAndTheUserIsTold()
+    {
+        using var host = new DocumentHost();
+        host.Open(Bytes("22-content-controls.docx"), "22-content-controls.docx");
+        Assert.Contains("locked or linked", FidelityText.Banner(host.Fidelity));
+        var s = host.Session;
+        s.MoveTo(new(4, 0));
+        s.Insert("x");
+        s.Undo();
+
+        // "Report: [Old Title]." "Customer [Example Ltd] pays." "[Approved wording] and free text"
+        void Refused(TextPosition anchor, TextPosition caret, Action edit) => EditorTests.Refused(s, anchor, caret, Locked, edit);
+        Refused(new(0, 12), new(0, 12), () => s.Insert("x"));
+        Refused(new(0, 12), new(0, 12), () => s.Insert("\n"));
+        Refused(new(0, 17), new(0, 17), () => s.Erase(BoundaryDirection.Previous));
+        Refused(new(0, 8), new(0, 8), () => s.Erase(BoundaryDirection.Next));
+        Refused(new(0, 12), new(0, 4), () => s.Insert("typed over"));
+        Refused(new(1, 9), new(1, 20), () => s.Erase(BoundaryDirection.Previous));
+        Refused(new(2, 4), new(2, 25), () => s.ToggleFormat(TextFormat.Bold));
+        // The first paragraphs would take the format; the locked text in them refuses it for all.
+        Refused(new(3, 2), new(0, 2), () => s.ToggleFormat(TextFormat.Underline));
+        s.MoveTo(new(0, 12));
+        s.ToggleFormat(TextFormat.Italic);
+        EditorTests.RefusedHere(s, Locked, () => s.Insert("x"));
+        Assert.True(s.HasFormat(TextFormat.Italic)); // still pending
+
+        // The redo step survived. Beside the controls, in a prompt and in a control that is only fixed in place, editing works.
+        Assert.True(s.Redo());
+        Assert.StartsWith("xThe control", s.Document.ParagraphText(4));
+        void Type(ulong paragraph, ulong at, string text) { s.MoveTo(new(paragraph, at)); s.Insert(text); }
+        Type(0, 17, "<");
+        Type(0, 8, ">");
+        s.Select(new(3, 6), new(3, 32));
+        s.Insert("Ada");
+        s.MoveTo(new(2, 0));
+        s.Erase(BoundaryDirection.Previous);
+        string[] expected = ["Report: >Old Title<.", "Customer Example Ltd pays.Approved wording and free text", "Name: Ada", "xThe control stays, its text is free"];
+        using var ctx = new NightlifeContext();
+        var docx = s.Document.SaveDocx();
+        using var again = ctx.OpenDocx(docx);
+        foreach (var doc in new[] { s.Document, again })
+            Assert.Equal(expected, Enumerable.Range(0, (int)doc.ParagraphCount).Select(i => doc.ParagraphText((ulong)i)));
+        Assert.Equal(2, Regex.Matches(DocumentXml(docx), "<w:dataBinding ").Count);
+        Assert.Equal(3, again.Fidelity().unsupported!.Single(u => u.construct == "w:sdt-read-only").count);
+    }
+
+    [Fact]
+    public void AParagraphTheCoreCannotEditIsABox()
+    {
+        using var host = new DocumentHost();
+        host.Open(Bytes("26-crowded-end.docx"), "26-crowded-end.docx");
+        var s = host.Session;
+        Assert.Equal(["before", "after"], new[] { s.Document.ParagraphText(0), s.Document.ParagraphText(1) });
+        var display = s.Show(0, 700_000).Display;
+        var block = Assert.Single(display.blocks!);
+        var view = new PageView(display, zoom: 1);
+        var (box, label) = Assert.Single(view.Placeholders());
+        Assert.Equal("Paragraph — not editable in this version", label);
+        // Between the two lines, touching neither, inside the margins.
+        Assert.Equal(view.Y(block.y), box.Y);
+        Assert.True(display.lines[0].y + display.lines[0].h <= block.y && block.y + block.h <= display.lines[1].y);
+        Assert.Equal((view.X(72_000), 468_000 * view.Scale), (box.X, box.Width));
+        Assert.Contains("placeholder", FidelityText.Banner(host.Fidelity));
+
+        // The caret steps over it, a click in it goes to a line beside it, and an edit around it keeps it.
+        s.MoveTo(new(0, 6));
+        s.MoveHorizontally(BoundaryDirection.Next, extend: false);
+        Assert.Equal(new TextPosition(1, 0), s.Caret);
+        s.Point(100_000, block.y + block.h - 1_000, extend: false);
+        Assert.Equal(1ul, s.Caret.Paragraph);
+        s.MoveTo(new(0, 6));
+        s.Insert("!");
+        Assert.Contains("kept", DocumentXml(s.Document.SaveDocx()));
+        Assert.Equal(block.label, Assert.Single(s.Show(0, 700_000).Display.blocks!).label);
+    }
+
+    // ---- Long documents ----
 
     [Fact]
     public void ADocumentTooLongForOneLayoutCanStillBeEdited()

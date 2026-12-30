@@ -61,7 +61,7 @@ public sealed class BridgeException(int status, string? detail, bool contextLost
 public sealed class NightlifeContext : IDisposable
 {
     /// <summary>NL_ABI_MAJOR and NL_ABI_MINOR of the nightlife.h this was written for. An older core is refused.</summary>
-    public const uint AbiMajor = 1, AbiMinor = 4;
+    public const uint AbiMajor = 1, AbiMinor = 5;
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly int _thread = Environment.CurrentManagedThreadId;
@@ -290,7 +290,8 @@ public sealed class NightlifeDocument : IDisposable
 
 /// <summary>
 /// One undo step. Disposing without <see cref="Commit"/> restores the document. Every change may be refused with
-/// NL_E_UNSUPPORTED, when the document or the paragraph is too large for it; so may the commit.
+/// NL_E_UNSUPPORTED, when the document or the paragraph is too large for it or the text is locked. The transaction is then still
+/// open, with what it held before. The commit may be refused too, see there.
 /// </summary>
 public sealed class NightlifeTransaction : IDisposable
 {

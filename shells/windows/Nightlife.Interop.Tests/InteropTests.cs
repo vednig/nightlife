@@ -64,7 +64,7 @@ public partial class InteropTests
     {
         var e = Assert.Throws<BridgeException>(() => new NightlifeContext(clientMinor: NightlifeContext.AbiMinor + 1));
         Assert.Equal(NlStatus.Version, e.Status);
-        Assert.Equal("needs core 1.5, found 1.4", e.Detail);
+        Assert.Equal("needs core 1.6, found 1.5", e.Detail);
         Assert.Equal(NlStatus.Text(NlStatus.Version), e.Message);
     }
 
@@ -340,6 +340,14 @@ public partial class InteropTests
         var block = Assert.Single(EditorTests.Whole(host.Session).Display.blocks!);
         Assert.Equal(("table", 1, 24_000), (block.kind, block.para_after, block.h));
         Assert.Contains("not editable", block.label);
+        // The box has the core's label and is as wide as the text, whatever the zoom.
+        foreach (var zoom in new[] { 1.0, 1.5 })
+        {
+            var view = new PageView(EditorTests.Whole(host.Session).Display, zoom);
+            var (box, label) = Assert.Single(view.Placeholders());
+            Assert.Equal(block.label, label);
+            Assert.Equal((view.X(72_000), view.Y(block.y), 468_000 * view.Scale, 24_000 * view.Scale), (box.X, box.Y, box.Width, box.Height));
+        }
         // A click in the box goes to the nearer line instead of failing.
         host.Session.Point(100_000, block.y + 20_000, false);
         Assert.Equal(2ul, host.Session.Caret.Paragraph);
@@ -395,6 +403,11 @@ public partial class InteropTests
         Assert.DoesNotContain("lose", FidelityText.Banner(report));
         Assert.Contains("w:tbl × 2", FidelityText.Details(report));
         Assert.Contains("lose content", FidelityText.Banner(report with { content_loss = true }));
+
+        // Text in a read-only control is shown, so it must not be listed as hidden.
+        report = report with { unsupported = [new("w:sdt-read-only", 3, "preserved-verbatim", "word/document.xml")] };
+        Assert.Equal("Some text is locked or linked to other data and can't be changed here.", FidelityText.Banner(report));
+        Assert.Contains("w:sdt-read-only × 3: shown, can't be changed here", FidelityText.Details(report));
     }
 
     [Fact]

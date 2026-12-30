@@ -132,6 +132,9 @@ public sealed class DocumentHost : IDisposable
 /// <summary>Wording for the fidelity banner and the Info page.</summary>
 public static class FidelityText
 {
+    /// <summary>Content controls whose text is shown, but cannot be edited. Reported besides w:sdt.</summary>
+    private const string ReadOnlyControl = "w:sdt-read-only";
+
     private static int Count(FidelityReport report) => report.unsupported?.Length ?? 0;
 
     public static bool NeedsBanner(FidelityReport report) => Count(report) > 0 || report.content_loss;
@@ -142,7 +145,9 @@ public static class FidelityText
         var parts = new List<string>();
         if (constructs.Any(c => c.handling == "placeholder-rendered"))
             parts.Add("Some content is visible as a placeholder and preserved on save.");
-        if (constructs.Any(c => c.handling is "preserved-verbatim" or "not-rendered"))
+        if (constructs.Any(c => c.construct == ReadOnlyControl))
+            parts.Add("Some text is locked or linked to other data and can't be changed here.");
+        if (constructs.Any(c => c.handling is "preserved-verbatim" or "not-rendered" && c.construct != ReadOnlyControl))
             parts.Add("Some content or formatting is not shown here, but preserved on save.");
         if (constructs.Any(c => c.handling == "dropped-on-edit"))
             parts.Add("Some content is lost if you edit the text around it.");
@@ -155,7 +160,7 @@ public static class FidelityText
         if (!NeedsBanner(report)) return "Everything in this document can be shown and edited.";
         var text = new StringBuilder(Banner(report)).AppendLine().AppendLine();
         foreach (var c in report.unsupported ?? [])
-            text.AppendLine($"{c.construct} × {c.count}: {Handling(c.handling)}{(c.location is null ? "" : $" ({c.location})")}");
+            text.AppendLine($"{c.construct} × {c.count}: {(c.construct == ReadOnlyControl ? "shown, can't be changed here, preserved on save" : Handling(c.handling))}{(c.location is null ? "" : $" ({c.location})")}");
         return text.ToString().TrimEnd();
     }
 

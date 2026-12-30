@@ -35,6 +35,17 @@ public sealed class PageView(DisplayList display, double zoom)
 
     public ViewRect Rect(LayoutRect r) => new(X(r.X), Y(r.Y), r.Width * Scale, r.Height * Scale);
 
+    /// <summary>
+    /// The boxes for what the core keeps but cannot show or edit, a whole paragraph for example: as wide as the text, with
+    /// the core's own label.
+    /// </summary>
+    public IEnumerable<(ViewRect Box, string Label)> Placeholders()
+    {
+        var page = display.page;
+        var width = page.w - page.margin - (page.margins?.right ?? page.margin);
+        return (display.blocks ?? []).Select(b => (Rect(new(page.margin, b.y, width, b.h)), b.label ?? "Content — not editable in this version"));
+    }
+
     public (long X, long Y) ToLayout(double x, double y)
     {
         var page = Math.Clamp((int)((y - Gap / 2) / (SheetHeight + Gap)), 0, Pages - 1);

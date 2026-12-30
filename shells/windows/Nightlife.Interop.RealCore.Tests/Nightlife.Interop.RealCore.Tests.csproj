@@ -2,7 +2,7 @@
   <!--
     Runs against the real core. Properties:
       NightlifeCore  the library to load: libnightlife_core.dylib, libnightlife_core.so or nightlife_core.dll
-      CorpusDir      default tests/corpus/docx, copied unchanged from core 986fe57; refused-commit.docx is in the folder above
+      CorpusDir      default tests/corpus/docx, copied unchanged from core 38d9d61; refused-commit.docx is in the folder above
       NightlifeHeader  the core's nightlife.h; default bridge/include/nightlife.h, its tests are skipped when missing
     Relative paths are relative to the repository root, whatever the current directory.
   -->

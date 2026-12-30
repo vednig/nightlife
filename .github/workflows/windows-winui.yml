@@ -53,11 +53,11 @@ jobs:
           foreach ($path in 'core/package.blood', 'tests/corpus/docx') {
             if (-not (Test-Path $path)) { throw "$path is missing: run this on the integration branch." }
           }
-          # Contract v1.4, so core 986fe57 or later; and the header must be the one of these sources. The real-core tests
-          # below check the DLL against both.
+          # Contract v1.5, so core 38d9d61 or later; and the header must be the one of these sources. The real-core tests
+          # below check the DLL against both. This also keeps out eae0a29 to a6a1865, which behave like 1.5 but say 1.4.
           $header = [int](Select-String -Path bridge/include/nightlife.h -Pattern '^#define NL_ABI_MINOR (\d+)').Matches[0].Groups[1].Value
           $core = [int](Select-String -Path core/bridge/context.blood -Pattern '^pub const ABI_MINOR: u32 = (\d+)').Matches[0].Groups[1].Value
-          if ($header -lt 4 -or $header -ne $core) { throw "The core is contract 1.$core and its header 1.$header. Both must be the same, 1.4 or later (core 986fe57)." }
+          if ($header -lt 5 -or $header -ne $core) { throw "The core is contract 1.$core and its header 1.$header. Both must be the same, 1.5 or later (core 38d9d61)." }
 
       - name: Install Blood 0.0.26 (every file checked against a pinned SHA-256)
         run: |
