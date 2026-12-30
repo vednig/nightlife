@@ -178,23 +178,27 @@ pub fn Tree.attributes(t: Tree, i: u64) -> Vec<(str, str)> { scan_attributes(t.a
 @derive(Copy)
 priv struct AttrSpan { name: u64, name_end: u64, value: u64, value_end: u64 }
 
+/// The next attribute from `at` on in a range that ends at `to` and holds only attributes and white space. Moves `at` on.
+priv fn next_attr(b: [u8], mut at: u64, to: u64) -> Option<AttrSpan> {
+    let i = at
+    while i < to && is_space(b[i]) { i += 1 }
+    let name = i
+    while i < to && b[i] != '=' && !is_space(b[i]) { i += 1 }
+    let name_end = i
+    while i < to && b[i] != '"' && b[i] != '\'' { i += 1 }
+    if i >= to { at = to; return .None }
+    let value = i + 1
+    let value_end = std.bytes.find_byte(b, value, to, b[i])
+    at = value_end + 1
+    .Some(AttrSpan { name, name_end, value, value_end })
+}
+
 /// The attributes in `b[from..to]`, which holds only attributes and white space.
 priv fn attr_spans(b: [u8], from: u64, to: u64) -> Vec<AttrSpan> {
     let out: Vec<AttrSpan> = []
     let at = from
-    loop {
-        while at < to && is_space(b[at]) { at += 1 }
-        let name = at
-        while at < to && b[at] != '=' && !is_space(b[at]) { at += 1 }
-        let name_end = at
-        while at < to && b[at] != '"' && b[at] != '\'' { at += 1 }
-        if at >= to { return out }
-        let q = b[at]
-        let value = at + 1
-        at = std.bytes.find_byte(b, value, to, q)
-        out.push(AttrSpan { name, name_end, value, value_end: at })
-        at += 1
-    }
+    while next_attr(b, mut at, to) is .Some(a) { out.push(a) }
+    out
 }
 
 /// Raw attribute text as (qualified name, decoded value).
@@ -239,25 +243,30 @@ pub fn Tree.check_names(t: Tree) fails { DocxError } {
         if !t.is_element(i) { continue }
         let n = t.nodes[i]
         let stop = n.end.to_u64() - (if n.kind is .EmptyTag { 2 } else { 1 })
-        let attrs = if stop > n.name_end.to_u64() { attr_spans(b, n.name_end.to_u64(), stop) } else { [] }
-        for a in attrs {
+        let first = std.num.min(n.name_end.to_u64(), stop)
+        let at = first
+        while next_attr(b, mut at, stop) is .Some(a) {
             if !std.bytes.starts_with(b[a.name..a.name_end], "xmlns:") { continue }
             if a.value == a.value_end { fail .Bad { why: "an XML namespace prefix is bound to nothing" } }
             let prefix = std.text.from_utf8_lossy(b[a.name + 6..a.name_end])
-            if n.kind is .StartTag { undo.push((n.close.to_u64(), prefix.clone())) } else { undo.push((i + 1, prefix.clone())) }
-            bound.insert(move prefix, (bound.lookup_str(std.text.from_utf8_lossy(b[a.name + 6..a.name_end])) ?? 0) + 1)
+            undo.push((if n.kind is .StartTag { n.close.to_u64() } else { i + 1 }, prefix.clone()))
+            bound.insert(prefix.clone(), (bound.lookup_str(prefix) ?? 0) + 1)
         }
-        for k in 0..attrs.len() + 1 {
-            let from = if k == 0 { n.name_start.to_u64() } else { attrs[k - 1].name }
-            let to = if k == 0 { n.name_end.to_u64() } else { attrs[k - 1].name_end }
+        let from = n.name_start.to_u64()
+        let to = n.name_end.to_u64()
+        at = first
+        loop {
             let colon = std.bytes.find_byte(b, from, to, ':')
-            if colon == to { continue }
-            if hit_to > hit_from && std.bytes.eq(b[hit_from..hit_to], b[from..colon]) { continue }
-            if (bound.lookup_bytes(b[from..colon]) ?? 0) == 0 {
-                fail .Bad { why: "undeclared XML namespace prefix '${std.text.from_utf8_lossy(b[from..colon])}'" }
+            if colon < to && !(hit_to > hit_from && std.bytes.eq(b[hit_from..hit_to], b[from..colon])) {
+                if (bound.lookup_bytes(b[from..colon]) ?? 0) == 0 {
+                    fail .Bad { why: "undeclared XML namespace prefix '${std.text.from_utf8_lossy(b[from..colon])}'" }
+                }
+                hit_from = from
+                hit_to = colon
             }
-            hit_from = from
-            hit_to = colon
+            let .Some(a) = next_attr(b, mut at, stop) else { break }
+            from = a.name
+            to = a.name_end
         }
     }
 }

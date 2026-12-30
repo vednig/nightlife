@@ -192,11 +192,12 @@ Android 16, arm64-v8a, sdk_gphone64_arm64
 - **Leaks.** Counted exactly in the ASan build: 200 cycles must leave less than 100 bytes and the end less than 4096. A second build that
   loses one byte per save must fail, and does ("planted leak found"). The 148 or 220 bytes left at the end were not traced. The numbers of the
   build without ASan include the system allocator's caches and are not checked.
-- **Traps and failed saves** have no natural cause to test. A scratch copy of the core gets two extra functions (`trap_probe.blood`,
-  `save_probe.blood`): one reads out of bounds, the other makes a save produce a file that would not open. They are not in the shipped libraries.
+- **Traps and failed saves** have no natural cause to test. A scratch copy of the core gets extra functions (`trap_probe.blood`,
+  `save_probe.blood`): one reads out of bounds, others make a save or the check at commit produce a file that would not open. They are not in the
+  shipped libraries.
 - **ASan sees Blood's memory**: the fuzzed core is built with `blood build --asan`. UBSan covers only the C harness.
 
-- **Hostile files.** `tests/corpus/hostile.py` makes 70 small files that would exhaust a reader, those of the security review among them.
+- **Hostile files.** `tests/corpus/hostile.py` makes 71 small files that would exhaust a reader, those of the security review among them.
   Each must open or be refused within 2 s and 512 MB of memory; after an edit, accepted or refused, it must save and open again. The slowest open
   took 0.6 s and the largest peak was 419 MB, on this Mac.
 - **Edits without copies.** The model plans an edit, knows what it will copy, and then moves what stays. The earlier functions that copied the whole
@@ -210,6 +211,20 @@ Android 16, arm64-v8a, sdk_gphone64_arm64
 | SEC-22 | refused in 0.6 s with a peak of 239 MB; before 590 MB | `limits.py`: `sec22-scopes`, which must stay under 450 MB |
 | SEC-23 | deleting everything works in both documents, in 7 and 2 ms; the result takes typing, saves and opens again, and undo brings everything back | `limits.py`: `sec23-proof-5000`, `sec23-pictures-1800`; `model_tests.blood`: "SEC-23: ..." |
 | SEC-24 | 7,000,000 characters split anywhere, and again until all four parts can be typed in | `test_long_paragraphs` in `contract_test.c`; `limits.py`: `sec24-text-7m`; `model_tests.blood`: "SEC-24: ..." |
+
+### Targeted re-check (`reports/round-3/security-ip-core-targeted.json`)
+
+| Finding | What happens now, with the review's own case | Test |
+|---|---|---|
+| SEC-28 | typing beside the huge paragraph, then saving or asking for the report, peaks at 406 MB, 27 MB more than opening; before 755 MB | `limits.py`: `sec28-beside-fat`, three runs under 512 MB; `save_tests.blood`: "SEC-28: ..." |
+| SEC-29 | both presses of Enter are accepted and the document saves; each part with text is in a link of its own, and joining takes the links out again | `save_tests.blood`: "SEC-29: ..." |
+| SEC-30 | saves and opens again, with the link inside the tracked insertion; five containers with six line-break insertions each | `save_tests.blood`: "SEC-30: ..." |
+| Safety net | `nl_txn_commit` writes the edited paragraphs and reads them back before it accepts. If text or names differ, or it does not read, everything since the begin is undone and the call says so | `save_tests.blood`: "an edit whose result would not save is undone at commit"; `test_failed_commit` in `contract_test.c` (build with `trap_probe.blood`) |
+| Random edits | after every commit a full save must work: links, tracked insertions and moves, content controls and fields in each other, stray field ends, pictures | `save_tests.blood`: "SEC-29, SEC-30: after every commit the document can be saved" |
+
+The random test covers 1,600 documents in each run of the suite. With other seeds it ran over 90,000 documents on this engine without a failed save,
+and no edit was refused. On the engine before the fix it failed at document 47. With one of the two bugs put back into a scratch copy the safety
+net refused the edits in question, and all accepted ones of 20,000 documents could be saved.
 
 SEC-25, SEC-26 and SEC-27 are open.
 
@@ -258,6 +273,10 @@ breaks all its lines again and takes about 6 ms, more than the 4 ms the other ed
 - What shells have to know for drawing is in `docs/BRIDGE.md`, "Builder notes for shells".
 
 ## Known gaps
+
+- The check at commit costs time in proportion to the edited paragraph. Only the first change of a paragraph, and those that move or format
+  something, are checked; typing on in it is not, since then nothing but text differs. In a paragraph of 200,000 pictures the first letter takes
+  as long as a large part of opening the file; a real paragraph takes well under a millisecond.
 
 - One memory budget bounds a document (`docs/BRIDGE.md`, "Limits"). An edit that would go over it is refused. Typing into or formatting a
   paragraph of more than 3 MiB is refused too; splitting it and deleting from it work.

@@ -290,16 +290,21 @@ priv fn rebinds(t: Tree, n: Names, i: u64) -> bool {
 priv fn too_many_names(t: Tree, n: Names, i: u64) -> bool {
     if is_crowded(t, i) { return true }
     let c = t.first(i)
-    while c < t.end(i) {
-        if is_crowded(t, c) && n.is(t, c, "pPr") { return true }
-        c = t.next(c)
+    let stop = t.end(i)
+    while c < stop {
+        // One look at each child: a paragraph can have hundreds of thousands.
+        let k = t.nodes[c]
+        if (k.end - k.name_end).to_u64() >= LEAST_CROWDED && n.is(t, c, "pPr") && is_crowded(t, c) { return true }
+        c = k.close.to_u64() + 1
     }
     false
 }
 
+/// A tag with less behind its name is too short for more than `MAX_DECLARED` declarations.
+const LEAST_CROWDED: u64 = MAX_DECLARED * 8
+
 priv fn is_crowded(t: Tree, i: u64) -> bool {
-    // Too short for so many.
-    if (t.nodes[i].end - t.nodes[i].name_end).to_u64() < MAX_DECLARED * 8 { return false }
+    if (t.nodes[i].end - t.nodes[i].name_end).to_u64() < LEAST_CROWDED { return false }
     Scopes.empty().crowded(0, t.attributes(i))
 }
 

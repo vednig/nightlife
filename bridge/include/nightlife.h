@@ -129,7 +129,9 @@ int32_t nl_txn_insert_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t b
 int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, uint64_t byte_len);
 /* Sets the NL_FORMAT_* bits in mask to their value in values. The range stays in one paragraph. */
 int32_t nl_txn_set_format(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset, uint64_t byte_len, uint32_t mask, uint32_t values);
-/* One undo step. A transaction that changed nothing adds no step and keeps the redo history. */
+/* One undo step. A transaction that changed nothing adds no step and keeps the redo history.
+ * NL_E_UNSUPPORTED: the result could not be saved correctly, so everything since nl_txn_begin is undone.
+ * The transaction is closed then too: do not call nl_txn_abort. Show nl_ctx_last_error. */
 int32_t nl_txn_commit(uint64_t ctx, uint64_t txn);
 /* Restores the model exactly as it was at nl_txn_begin. */
 int32_t nl_txn_abort(uint64_t ctx, uint64_t txn);
