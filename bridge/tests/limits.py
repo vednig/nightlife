@@ -2,7 +2,8 @@
 whatever opens must save and open again, whether an edit was accepted or refused.
 
 usage: python3 -I limits.py LIMITS_BINARY HOSTILE_DIR
-Each run gets a process of its own. Times are CPU time, which other programs disturb little.
+Each run gets a process of its own, three side by side. Times are CPU time, but neighbours still slow a run
+down through caches and clock speed: one that misses nothing but a time is repeated alone, once, and that counts.
 """
 import concurrent.futures
 import pathlib
@@ -112,10 +113,15 @@ known = {p.stem for p in paths}
 failed = len(paths) != FILES or bool((set(MORE) | set(TIGHT)) - known)
 jobs = [(p, s) for p in paths for s in ["letter layout range save report undo reopen", *MORE.get(p.stem, [])]]
 with concurrent.futures.ThreadPoolExecutor(3) as pool:
-    for (path, _), (got, error) in zip(jobs, pool.map(lambda j: run(binary, *j), jobs)):
+    results = list(pool.map(lambda j: run(binary, *j), jobs))
+for (path, steps), (got, error) in zip(jobs, results):
+    bad = [error] if error else judge(path.stem, got)
+    again = not error and bad and all(" took over " in b for b in bad)
+    if again:
+        got, error = run(binary, path, steps)
         bad = [error] if error else judge(path.stem, got)
-        failed |= bool(bad)
-        shown = " ".join(f"{k}={v[0]:.0f},{v[1]:.1f}ms,{v[2]:.0f}MB" for k, v in (got or {}).items())
-        print(f"{'FAIL' if bad else 'ok  '} {path.stem} ({path.stat().st_size} bytes): {shown}{' -- ' if bad else ''}{'; '.join(bad)}")
+    failed |= bool(bad)
+    shown = " ".join(f"{k}={v[0]:.0f},{v[1]:.1f}ms,{v[2]:.0f}MB" for k, v in (got or {}).items())
+    print(f"{'FAIL' if bad else 'ok  '} {path.stem} ({path.stat().st_size} bytes){' alone' if again else ''}: {shown}{' -- ' if bad else ''}{'; '.join(bad)}")
 print(f"limits: {len(paths)} hostile files, {len(jobs)} runs, {'FAILED' if failed else 'all within bounds'}")
 sys.exit(failed)
