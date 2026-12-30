@@ -83,13 +83,13 @@ trap_probe() {
         "$t/contract_probe" "$corpus"
 }
 # The shared libraries for Macs, arm64 (not shipped: a call that only Windows has breaks its build) and
-# x86_64 (through Rosetta).
+# x86_64 (through Rosetta). The library is found through an rpath in the test: a full path as its name need not fit into it.
 mac_dylib() { # mac_dylib TARGET ARCH
     d=$t/$1
     mkdir -p "$d" && (cd core && blood_alone build . --release --target "$1" --emit cdylib -o "$d/libcore.dylib") &&
-        install_name_tool -id "$d/libcore.dylib" "$d/libcore.dylib" 2> /dev/null &&
+        install_name_tool -id @rpath/libcore.dylib "$d/libcore.dylib" &&
         codesign --force --sign - "$d/libcore.dylib" 2> /dev/null &&
-        xcrun clang -arch "$2" $warn bridge/tests/contract_test.c "$d/libcore.dylib" -o "$d/contract_test" &&
+        xcrun clang -arch "$2" $warn bridge/tests/contract_test.c "$d/libcore.dylib" -Wl,-rpath,"$d" -o "$d/contract_test" &&
         "$d/contract_test" "$corpus"
 }
 # Every platform lays out, reports and saves the same bytes.
