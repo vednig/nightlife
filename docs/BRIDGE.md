@@ -236,7 +236,7 @@ Without a further word that way the result is the paragraph's end (`NEXT`) or st
 general category L*, Nd or Nl, so an emoji is no word, and in text without spaces between words, such as Chinese, each
 ideograph is one.
 
-## Builder notes for shells (core v1.3)
+## Builder notes for shells (core v1.4)
 
 What the core assumes about drawing, and what it does not do (LR-001, LR-008):
 
@@ -287,7 +287,7 @@ What the core assumes about drawing, and what it does not do (LR-001, LR-008):
   `NL_E_TXN_STATE`). Show the message, and draw the document again if you drew the change before the commit. It is a safety net, so that
   whatever a commit accepts can be saved, and no edit of an ordinary file is known that needs it. One cause is known and stays: an XML
   element with 65,536 attributes, the most the core reads, that would have to declare one more name where the edit takes it.
-  **To test your handling with the real core**, open `tests/corpus/refused-commit.docx`, which is built that way, and join its second
+  **To test your handling with the real core**, open `tests/corpus/refused-commit.docx` (copied to `bridge/corpus/` with the libraries), which is built that way, and join its second
   paragraph to the first (Backspace at the start of the second, `nl_txn_delete_text(ctx, txn, 0, 31, 1)`). That commit is refused every
   time, on every platform; every other edit of the file works. `test_refused_commit` in `bridge/tests/contract_test.c` shows the calls.
 - **An empty line keeps its format.** The `b`, `i` and `u` of its empty run in the display list say how text typed there looks, and a save keeps
@@ -301,24 +301,24 @@ What the core assumes about drawing, and what it does not do (LR-001, LR-008):
   "pending format" at a collapsed caret (e.g. Ctrl+B on an empty line) and apply it to the next inserted text in the
   same transaction. No contract change.
 
-## Proposal: contract v1.4 (from the core builder; to be decided by the orchestrator)
+# Contract v1.4 (implemented; approved by the orchestrator)
 
-**The problem.** Cores `652d4a5` and `727bce5` both answer `nl_abi_version()` = `0x00010003`, but the later one refuses other edits, and its
-`nl_txn_commit` can return `NL_E_UNSUPPORTED` with the transaction already closed. A shell cannot tell which it has.
+`nl_abi_version()` = `0x00010004`. No function is added or changed: the 28 prototypes are those of v1.3.
 
-**Recommendation: raise `NL_ABI_MINOR` to 4.** No function is added or changed; the 28 prototypes stay as they are.
+What an existing call can do has changed, as described in the builder notes above:
 
-- A new outcome of an existing call is a change of the contract, not a patch: a shell that calls `nl_txn_abort` after every failed commit was
-  right in v1.3 and is wrong now. The minor version exists for that.
-- The mechanism is there and works in the right direction. `nl_ctx_new` refuses a shell that asks for more than the core has
-  (`NL_E_VERSION`), so a shell built for v1.4 cannot run on an older core by mistake. A shell built for v1.3 still starts on a v1.4 core.
-- `nl_abi_rules()` would be a 29th function that every shell must bind and that older cores lack, so asking them would fail at link or load
-  time. A macro in the header tells what the shell was built with, not which core it runs on. Both add a second version number beside the first.
+- `nl_txn_commit` can return `NL_E_UNSUPPORTED`. The transaction is then already undone and **closed**; do not call `nl_txn_abort`.
+- An empty line keeps its format through a save.
+- `nl_doc_open_docx` refuses a start tag of the document or its body over 256 KiB with `NL_E_UNSUPPORTED`.
 
-**The rule from then on.** The minor version rises whenever a function is added, a call can return a status it could not return before in the
-same situation, or what is refused changes in a way that this document states. Speed, memory and corrected mistakes do not raise it;
-the commit in `BUILD_RESULTS.md` identifies a build.
+Shells must be rebuilt with the new `nightlife.h`, so that they ask for v1.4: `nl_ctx_new` then refuses an older core with `NL_E_VERSION`. A shell
+built for v1.3 still starts on this core, but may call `nl_txn_abort` after a refused commit, which returns `NL_E_TXN_STATE`.
 
-**What v1.4 would contain:** a commit that is refused and closed; the format of an empty line kept through a save; the start-tag limit above.
-**What it takes:** `ABI_MINOR` in `core/bridge/context.blood`, `NL_ABI_MINOR` in `nightlife.h`, one line in `contract_test.c`, and every
-shell rebuilt with the new header. Until this is decided the core goes on reporting 1.3.
+Core `727bce5` already refused commits while it answered `0x00010003`. Do not use a build between `652d4a5` and v1.4.
+
+## Versioning rule (normative, from v1.4)
+
+- `NL_ABI_MINOR` rises whenever a function is added, a call can return a status that it could not return before in the same situation, or what is
+  refused changes in a way that this document states.
+- Speed, memory and corrected mistakes do not raise it. The commit in `bridge/BUILD_RESULTS.md` identifies a build.
+- A core serves every shell of the same major version whose minor version is not newer than its own.

@@ -1,4 +1,4 @@
-/* Contract test for docs/BRIDGE.md v1.2: every function, its error paths, and trap reporting.
+/* Contract test for docs/BRIDGE.md v1.4: every function, its error paths, and trap reporting.
  * usage: contract_test <corpus dir>   (tests/corpus/docx) */
 #include "nightlife.h"
 
@@ -114,13 +114,15 @@ static uint8_t *read_file(const char *dir, const char *name, size_t *len) {
 
 static void test_version_and_context(void) {
     uint64_t ctx = 7;
-    TRUE(nl_abi_version() == 0x00010003u);
+    TRUE(nl_abi_version() == 0x00010004u);
+    TRUE(NL_ABI_MAJOR == 1 && NL_ABI_MINOR == 4);
     TRUE(blood_last_trap_code() == 0);
     EXPECT(nl_ctx_new(2, 0, &ctx), NL_E_VERSION);
     TRUE(ctx == 0);
     EXPECT(nl_ctx_new(0, 0, &ctx), NL_E_VERSION);
-    EXPECT(nl_ctx_new(1, 4, &ctx), NL_E_VERSION);
-    for (uint32_t older = 0; older <= 3; older++) {
+    EXPECT(nl_ctx_new(1, 5, &ctx), NL_E_VERSION);
+    /* A shell built for an older minor version still starts. */
+    for (uint32_t older = 0; older <= 4; older++) {
         EXPECT(nl_ctx_new(1, older, &ctx), NL_OK);
         EXPECT(nl_ctx_free(ctx), NL_OK);
     }

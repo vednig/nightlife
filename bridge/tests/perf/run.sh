@@ -1,5 +1,5 @@
 #!/bin/sh
-# Core timings on this Mac against the budgets of docs/BRIDGE.md v1.3 and docs/BENCHMARKS.md. A release
+# Core timings on this Mac against the budgets of docs/BRIDGE.md v1.4 and docs/BENCHMARKS.md. A release
 # build as shipped (no tuning to this machine). Leave the machine alone while it runs, about 30 s.
 # Exit status 1 if a budget is missed.
 set -eu

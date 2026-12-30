@@ -19,7 +19,7 @@ pub const E_TRAP: i32 = 10
 pub const E_INTERNAL: i32 = 11
 
 pub const ABI_MAJOR: u32 = 1
-pub const ABI_MINOR: u32 = 3
+pub const ABI_MINOR: u32 = 4
 
 pub struct Fault { pub code: i32, pub why: str }
 

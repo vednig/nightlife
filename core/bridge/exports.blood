@@ -1,4 +1,4 @@
-/// The C ABI, exactly the functions of docs/BRIDGE.md v1.3. Each export checks its raw pointers,
+/// The C ABI, exactly the functions of docs/BRIDGE.md v1.4. Each export checks its raw pointers,
 /// runs one operation and stores the result; no other file touches raw memory.
 /// An out-parameter is set to 0 first, so it is 0 after any failure, a trap included.
 namespace nightlife.bridge
