@@ -61,8 +61,9 @@ class EditorUiTest {
 
     @Before fun launch() {
         Intents.init()
-        // A draft left by an earlier run would put the recovery prompt in front of the test.
+        // What an earlier run left would put a recovery prompt in front of the test.
         File(context.filesDir, "draft").deleteRecursively()
+        File(context.filesDir, "save").deleteRecursively()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitForIdle()
     }

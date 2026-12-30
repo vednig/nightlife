@@ -19,17 +19,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            NightWordTheme { pageColors -> AppScreen(editor, pageColors, onClose = ::finish) }
+            NightWordTheme { pageColors -> AppScreen(editor, pageColors, onClose = ::close) }
         }
     }
 
-    /**
-     * Finishing is the user closing a document they have saved or chosen to discard. Any other stop
-     * may be the last the process hears, so the draft is brought up to date.
-     */
-    override fun onStop() {
-        super.onStop()
-        if (isFinishing) editor.dropDraft() else editor.syncDraft()
+    /** Only for a document the user has saved or chosen to discard. */
+    private fun close() {
+        editor.discardDraft()
+        finish()
     }
 
     /** Command shortcuts work wherever focus is; which chord means what comes from the core's registry. */
@@ -53,7 +50,7 @@ class MainActivity : ComponentActivity() {
             CommandRegistry.OPEN -> editor.requestOpen()
             CommandRegistry.SAVE -> editor.requestSave()
             CommandRegistry.SAVE_AS -> editor.requestSaveAs()
-            CommandRegistry.CLOSE -> editor.unlessDirty(::finish)
+            CommandRegistry.CLOSE -> editor.unlessDirty(::close)
             else -> editor.guard {
                 val s = editor.session ?: return@guard
                 when (command) {

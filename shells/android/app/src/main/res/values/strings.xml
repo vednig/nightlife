@@ -67,6 +67,16 @@
     <string name="recover_title">Recover unsaved changes?</string>
     <string name="recover_message">Recover unsaved changes to %1$s?</string>
     <string name="recover">Recover</string>
+    <string name="recover_partial">Only part of the unsaved changes could be recovered. Check the end of your last edits.</string>
+    <string name="draft_failed">Unsaved changes could not be backed up. Save soon.</string>
+    <string name="interrupted_title">A save was interrupted</string>
+    <string name="interrupted_message">Your last save of %1$s was interrupted. Restore the previous version, or keep the new version?</string>
+    <string name="interrupted_previous_unwritable">%1$s cannot be written. Save the previous version to another file.</string>
+    <string name="interrupted_new_unwritable">%1$s cannot be written. Save the new version to another file.</string>
+    <string name="restore_previous">Restore previous version</string>
+    <string name="keep_new">Keep new version</string>
+    <string name="later">Later</string>
+    <string name="restored_notice">Previous version restored</string>
     <string name="open_failed">The file could not be opened. %1$s</string>
     <string name="file_too_large">The file is larger than this version can open.</string>
 

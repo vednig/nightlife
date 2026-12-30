@@ -15,6 +15,10 @@ import org.nightlife.nightword.bridge.NightlifeCore
 import org.nightlife.nightword.bridge.NightlifeError
 import org.nightlife.nightword.bridge.NlNative
 import org.nightlife.nightword.commands.CommandRegistry
+import org.nightlife.nightword.editor.Autosave
+import org.nightlife.nightword.editor.rebuild
+import org.nightlife.nightword.files.EditJournal
+import java.io.File
 import org.nightlife.nightword.editor.MAX_PASTE_BYTES
 import org.nightlife.nightword.editor.readClipText
 import org.nightlife.nightword.editor.ClipboardRefused
@@ -763,5 +767,182 @@ abstract class CoreContractChecks {
         session.select(Pos(0, 0))
         session.deleteAround(0, 6)
         assertEquals("bridge", session.index.paragraphs[0])
+    }
+
+    // ---- recovery: the journal's base plus its edits is the live document ----
+
+    /** A document with autosave on, and what a new process would make of the journal left behind. */
+    private inner class Journalled(start: ByteArray) {
+        val file = File.createTempFile("journal", null).also { it.delete() }
+        val doc = if (start.isEmpty()) core.newDocument() else core.openDocx(start)
+        val autosave = Autosave(core, EditJournal(file), dirty = { core.isDirty(doc) }, onFailure = { throw it })
+        val session = EditorSession(core, doc)
+
+        init {
+            autosave.follow(doc, "journalled.docx", start, dirty = false)
+        }
+
+        private fun xml(of: Long) = Fixtures.documentXml(core.saveDocx(of))
+
+        /**
+         * Reads only the file, as after a kill: nothing is closed or flushed first. [exact]: the base is
+         * the pristine one, so even how the core splits runs must match.
+         */
+        fun checkRecovery(after: String, exact: Boolean = true) {
+            val left = EditJournal(file).read()!!
+            assertFalse("Cut short after $after", left.truncated)
+            val (again, complete) = core.rebuild(left)
+            assertTrue("An edit could not be replayed after $after", complete)
+            assertEquals(after, core.paragraphs(doc), core.paragraphs(again))
+            if (exact) {
+                assertEquals(after, xml(doc), xml(again))
+                // Byte for byte: the app relies on it to tell a draft that holds nothing beyond a save.
+                assertTrue(after, core.saveDocx(doc).contentEquals(core.saveDocx(again)))
+            } else {
+                assertEquals(after, formatting(xml(doc)), formatting(xml(again)))
+            }
+            core.closeDocument(again)
+        }
+
+        /** Each character with its properties, run splits and written-out "off" values aside. */
+        private fun formatting(xml: String): List<List<String>> {
+            val off = Regex("<w:(?:b|bCs|i|iCs) w:val=\"(?:0|false)\"/>|<w:u w:val=\"none\"/>")
+            val run = Regex("<w:r>(?:<w:rPr>(.*?)</w:rPr>)?(.*?)</w:r>")
+            val text = Regex("<w:t(?: [^>]*)?>([^<]*)</w:t>")
+            return Regex("<w:p(?: [^>]*)?>.*?</w:p>|<w:p/>").findAll(xml.replace(off, "").replace("<w:rPr></w:rPr>", ""))
+                .map { paragraph ->
+                    run.findAll(paragraph.value).flatMap { found ->
+                        val (properties, content) = found.destructured
+                        text.findAll(content).flatMap { t -> t.groupValues[1].map { "$it $properties" } }
+                    }.toList()
+                }.toList()
+        }
+    }
+
+    private fun Journalled.scriptedEdits(): List<Pair<String, () -> Unit>> = with(session) {
+        listOf(
+            "one character" to { insert("a") },
+            "a second" to { insert("é") },
+            "Enter" to { insert("\n") },
+            "italic on an empty paragraph" to { toggle(2) },
+            "typing into it" to { insert("italic") },
+            "Backspace" to { backspace() },
+            "a paste of paragraphs" to { insert("one\ntwo €\nthree") },
+            "bold on a selection" to { select(Pos(0, 0), Pos(2, 2)); toggle(1) },
+            "bold on paragraph breaks only" to { select(Pos(0, index.byteLength(0)), Pos(1, 0)); toggle(1) },
+            "composing h" to { setComposing("h") },
+            "composing he" to { setComposing("he") },
+            "composing hel" to { setComposing("hel") },
+            "commit" to { commit("help") },
+            "composing then cancelled" to { setComposing("zz"); setComposing(""); finishComposing() },
+            "delete across paragraphs" to { select(Pos(0, 1), Pos(2, 1)); insert("") },
+            "delete around" to { select(Pos(0, 1)); deleteAround(1, 2) },
+            "undo" to { undo(); Unit },
+            "undo again" to { undo(); Unit },
+            "redo" to { redo(); Unit },
+            "typing after redo" to { insert("x") },
+        )
+    }
+
+    @Test fun everyCommittedEditIsInTheJournalWhenItReturns() {
+        for (start in listOf(sample, ByteArray(0))) {
+            val j = Journalled(start)
+            for ((name, step) in j.scriptedEdits()) {
+                step()
+                j.checkRecovery(name)
+            }
+            assertEquals("Nothing was serialised to keep the journal", 0, j.autosave.serialisations)
+        }
+    }
+
+    @Test fun recoveryMatchesThroughThreeThousandRandomEdits() {
+        for (seed in 1L..10L) {
+            val j = Journalled(sample)
+            val s = j.session
+            val random = java.util.Random(seed)
+            val words = listOf("a", "é", "€", " ", "word", "\n", "two\nlines")
+            repeat(300) { step ->
+                fun anywhere() = s.index.toPos(random.nextInt(s.index.text.length + 1))
+                val what = random.nextInt(11)
+                when (what) {
+                    0, 1, 2 -> s.insert(words[random.nextInt(words.size)])
+                    3 -> s.backspace(random.nextBoolean())
+                    4 -> s.deleteForward()
+                    5 -> s.select(anywhere(), anywhere())
+                    6 -> s.toggle(1 shl random.nextInt(3))
+                    7 -> s.undo()
+                    8 -> s.redo()
+                    9 -> s.setComposing(words[random.nextInt(4)].repeat(1 + random.nextInt(3)))
+                    else -> s.commit(words[random.nextInt(words.size)])
+                }
+                if (s.index.text.length > 300) {
+                    s.select(Pos.START, s.index.toPos(200))
+                    s.insert("")
+                }
+                j.checkRecovery("seed $seed step $step (action $what)")
+            }
+        }
+    }
+
+    /** After a snapshot there is no history behind the base: what needs it takes another snapshot. */
+    @Test fun aCompactedJournalStillRecoversTheDocument() {
+        val j = Journalled(sample)
+        val s = j.session
+        s.insert("before ")
+        s.insert("the snapshot ")
+        repeat(Autosave.COMPACT_RECORDS) { s.insert("k"); s.backspace() }
+        j.autosave.compactIfLong()
+        assertEquals(1, j.autosave.serialisations)
+        assertTrue(EditJournal(j.file).read()!!.edits.isEmpty())
+        val steps: List<Pair<String, () -> Unit>> = listOf(
+            "typing" to { s.insert("y") },
+            "composing" to { s.setComposing("m"); s.setComposing("mo") },
+            "commit" to { s.commit("more") },
+            "undo of it" to { s.undo() },
+            "undo past the snapshot" to { s.undo(); s.undo(); s.undo() },
+            "redo" to { s.redo() },
+            "bold then undo" to { s.selectAll(); s.toggle(1); s.undo() },
+        )
+        for ((name, step) in steps) {
+            step()
+            j.checkRecovery(name, exact = false)
+        }
+    }
+
+    @Test fun aJournalResumedAfterAKillGoesOnRecoveringTheDocument() {
+        val j = Journalled(sample)
+        j.session.insert("first ")
+        // A torn record at the end, as a kill in the middle of a write would leave.
+        j.file.appendBytes(byteArrayOf(0, 0, 0, 40, 1, 2))
+        val left = EditJournal(j.file).read()!!
+        assertTrue(left.truncated)
+        val (again, complete) = core.rebuild(left)
+        assertFalse(complete)
+        val autosave = Autosave(core, EditJournal(j.file), dirty = { true }, onFailure = { throw it })
+        autosave.resume(again, left.name)
+        val session = EditorSession(core, again)
+        session.insert("second ")
+        session.undo()
+        session.undo()
+        session.redo()
+        val after = EditJournal(j.file).read()!!
+        assertFalse(after.truncated)
+        val (third, whole) = core.rebuild(after)
+        assertTrue(whole)
+        assertEquals(core.paragraphs(again), core.paragraphs(third))
+    }
+
+    @Test fun aDocumentUndoneBackToItsFileIsNotOfferedForRecovery() {
+        assumeTrue("The test double stays dirty after an undo back to the saved state", !fakeCore)
+        val j = Journalled(sample)
+        j.session.insert("x")
+        assertTrue(EditJournal(j.file).read()!!.worthRecovering)
+        j.session.undo()
+        assertFalse(core.isDirty(j.doc))
+        j.autosave.clean()
+        assertFalse(EditJournal(j.file).read()!!.worthRecovering)
+        j.session.redo()
+        assertTrue(EditJournal(j.file).read()!!.worthRecovering)
+        j.checkRecovery("redo after clean")
     }
 }

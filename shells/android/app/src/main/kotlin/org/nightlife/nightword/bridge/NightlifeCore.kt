@@ -17,6 +17,26 @@ enum class Boundary(val code: Int) {
     WORD_END(4),
 }
 
+/** A change the core has committed, in the terms it was asked in. */
+sealed interface Edit {
+    /** One operation of a transaction. */
+    sealed interface Op {
+        val para: Int
+        val byteOffset: Int
+    }
+
+    class Insert(override val para: Int, override val byteOffset: Int, val text: String) : Op
+    class Delete(override val para: Int, override val byteOffset: Int, val byteLength: Int) : Op
+    class Format(override val para: Int, override val byteOffset: Int, val byteLength: Int, val mask: Int, val values: Int) : Op
+
+    class Transaction(val ops: List<Op>) : Edit {
+        val changesText: Boolean get() = ops.any { it !is Format }
+    }
+
+    data object Undo : Edit
+    data object Redo : Edit
+}
+
 /**
  * Checked Kotlin face of nightlife.h. Every call goes through [call], which reads the Blood trap
  * record before trusting the status, because a trapped export returns 0 and 0 means success.
@@ -29,6 +49,8 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     private var ctx = 0L
     val abiMajor: Int
     val abiMinor: Int
+    /** Told of each committed change before the call that made it returns. Must not throw. */
+    var onEdit: ((doc: Long, edit: Edit) -> Unit)? = null
     init {
         trapped()?.let { throw it }
         // JVM threads are foreign to the Blood runtime and must register before calling in.
@@ -85,41 +107,54 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     /** Runs [block] inside one transaction (one undo step). Any failure aborts it. */
     fun <T> transaction(doc: Long, block: Transaction.() -> T): T {
         val txn = handle { native.txnBegin(ctx, doc, it) }
+        val transaction = Transaction(txn)
         var committed = false
-        try {
-            val result = Transaction(txn).block()
+        val result = try {
+            val result = transaction.block()
             call { native.txnCommit(ctx, txn) }
             committed = true
-            return result
+            result
         } finally {
             if (!committed) runCatching { call { native.txnAbort(ctx, txn) } }
         }
+        // Empty ones too: whether the core makes an undo step of one is its business, and a replay must match.
+        onEdit?.invoke(doc, Edit.Transaction(transaction.ops))
+        return result
     }
 
     inner class Transaction internal constructor(private val txn: Long) {
+        internal val ops = ArrayList<Edit.Op>()
+
         fun insert(para: Int, byteOffset: Int, text: String) {
             val bytes = text.encodeToByteArray()
             call { native.txnInsertText(ctx, txn, para.toLong(), byteOffset.toLong(), bytes) }
+            ops += Edit.Insert(para, byteOffset, text)
         }
 
-        fun delete(para: Int, byteOffset: Int, byteLength: Int) =
+        fun delete(para: Int, byteOffset: Int, byteLength: Int) {
             call { native.txnDeleteText(ctx, txn, para.toLong(), byteOffset.toLong(), byteLength.toLong()) }
+            ops += Edit.Delete(para, byteOffset, byteLength)
+        }
 
-        fun setFormat(para: Int, byteOffset: Int, byteLength: Int, mask: Int, values: Int) =
+        fun setFormat(para: Int, byteOffset: Int, byteLength: Int, mask: Int, values: Int) {
             call {
                 native.txnSetFormat(ctx, txn, para.toLong(), byteOffset.toLong(), byteLength.toLong(), mask, values)
             }
+            ops += Edit.Format(para, byteOffset, byteLength, mask, values)
+        }
     }
 
     fun undo(doc: Long): Boolean {
         val out = IntArray(1)
         call { native.docUndo(ctx, doc, out) }
+        if (out[0] != 0) onEdit?.invoke(doc, Edit.Undo)
         return out[0] != 0
     }
 
     fun redo(doc: Long): Boolean {
         val out = IntArray(1)
         call { native.docRedo(ctx, doc, out) }
+        if (out[0] != 0) onEdit?.invoke(doc, Edit.Redo)
         return out[0] != 0
     }
 

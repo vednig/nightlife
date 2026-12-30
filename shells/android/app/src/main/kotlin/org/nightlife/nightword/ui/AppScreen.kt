@@ -168,7 +168,50 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
         }
     }
     Dialogs(vm)
-    vm.recovery?.let { RecoveryPrompt(it.name, vm::recover, vm::discardRecovery) }
+    val interrupted = vm.interrupted
+    if (interrupted != null) {
+        InterruptedSavePrompt(vm, interrupted)
+    } else {
+        vm.recovery?.let { RecoveryPrompt(it.name, vm::recover, vm::discardRecovery) }
+    }
+}
+
+/**
+ * A save the last run did not finish. Restoring has the focus: it loses nothing, since the new version
+ * stays on offer as unsaved changes. Only an answer closes it.
+ */
+@Composable
+private fun InterruptedSavePrompt(vm: EditorViewModel, state: EditorViewModel.Interrupted) {
+    val name = state.save.name ?: stringResource(R.string.untitled)
+    val unwritable = state.unwritable
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.interrupted_title)) },
+        text = {
+            val message = when (unwritable) {
+                null -> R.string.interrupted_message
+                EditorViewModel.Version.PREVIOUS -> R.string.interrupted_previous_unwritable
+                EditorViewModel.Version.NEW -> R.string.interrupted_new_unwritable
+            }
+            Text(stringResource(message, name))
+        },
+        confirmButton = {
+            if (unwritable == null) {
+                DialogButton(R.string.restore_previous, "restore_previous", focusedFirst()) {
+                    vm.resolve(EditorViewModel.Version.PREVIOUS)
+                }
+            } else {
+                DialogButton(R.string.file_save_as, "interrupted_save_as", focusedFirst(), vm::saveInterruptedAs)
+            }
+        },
+        dismissButton = {
+            if (unwritable == null) {
+                DialogButton(R.string.keep_new, "keep_new") { vm.resolve(EditorViewModel.Version.NEW) }
+            } else {
+                DialogButton(R.string.later, "interrupted_later", onClick = vm::postpone)
+            }
+        },
+    )
 }
 
 /** Only an answer closes it: dismissing must not decide the fate of unsaved work. */
@@ -214,11 +257,11 @@ private fun FilePickers(vm: EditorViewModel) {
         pendingCreate = null
         if (uri != null) vm.write(uri, then ?: {})
     }
-    var pendingExport by remember { mutableStateOf<java.io.File?>(null) }
+    var pendingExport by remember { mutableStateOf<EditorViewModel.Picker.Export?>(null) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(DocumentIo.DOCX_MIME)) { uri ->
-        val previous = pendingExport
+        val request = pendingExport
         pendingExport = null
-        if (uri != null && previous != null) vm.export(uri, previous)
+        if (uri != null && request != null) vm.export(uri, request.save, request.version)
     }
     val picker = vm.picker
     LaunchedEffect(picker) {
@@ -232,7 +275,7 @@ private fun FilePickers(vm: EditorViewModel) {
                 create.launch(picker.suggestedName)
             }
             is EditorViewModel.Picker.Export -> {
-                pendingExport = picker.previous
+                pendingExport = picker
                 export.launch(picker.suggestedName)
             }
         }
@@ -493,7 +536,8 @@ private fun Dialogs(vm: EditorViewModel) {
             confirmButton = {
                 DialogButton(R.string.save_earlier, "save_earlier") {
                     vm.dialog = null
-                    vm.picker = EditorViewModel.Picker.Export(dialog.previous, "earlier-" + (vm.fileName ?: "document.docx"))
+                    val previous = EditorViewModel.Version.PREVIOUS
+                    vm.picker = EditorViewModel.Picker.Export(dialog.save, previous, vm.exportName(dialog.save, previous))
                 }
             },
             dismissButton = { DialogButton(R.string.ok, "ok") { vm.dialog = null } },
