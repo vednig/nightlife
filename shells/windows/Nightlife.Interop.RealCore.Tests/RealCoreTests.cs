@@ -320,7 +320,7 @@ public class RealCoreTests
     }
 
     [CoreV13Fact]
-    public void AParagraphOverTheLimitCanBeReadAndSplitButNotEdited()
+    public void AParagraphOverTheLimitCanBeSplitAndDeletedFromButNotTypedIn()
     {
         using var host = new DocumentHost();
         host.Open(Docx(["short", string.Join(' ', Enumerable.Repeat("long", 680_000)), "end"]), "long.docx");

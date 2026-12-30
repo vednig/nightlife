@@ -20,7 +20,7 @@ typedef struct { char *p; size_t n; int used; } Buf;
 static Doc docs[MAX];
 static Buf bufs[MAX];
 static size_t paragraph_limit = SIZE_MAX;
-static int32_t refuse_whole;
+static int32_t refuse_whole, refuse_commit, stray_aborts;
 static int32_t trap, trap_next, lost, live_buffers, fail_copy, fail_save, whole_layouts, deletes, calls_after_trap;
 static char last_error[256];
 
@@ -31,10 +31,14 @@ void nl_fake_trap_next(void) { trap_next = 1; }
 /* Saving fails as in the real core when its result does not read back: NL_E_INTERNAL, document untouched. */
 void nl_fake_fail_save(int32_t on) { fail_save = on; }
 void nl_fake_fail_copy(int32_t on) { fail_copy = on; }
-/* No edit may leave a paragraph longer than this, as with 3 MiB in the real core; one that was opened stays. 0: no limit. */
+/* Typing and formatting may not leave a paragraph longer than this, as with 3 MiB in the real core; Enter and deleting may. 0: no limit. */
 void nl_fake_paragraph_limit(int32_t bytes) { paragraph_limit = bytes ? (size_t)bytes : SIZE_MAX; }
 /* nl_doc_layout is refused, as for a reply over 64 MiB. */
 void nl_fake_refuse_whole_layout(int32_t on) { refuse_whole = on; }
+/* nl_txn_commit refuses any change: undoes it, closes the transaction, NL_E_UNSUPPORTED. */
+void nl_fake_refuse_commit(int32_t on) { refuse_commit = on; }
+/* Calls of nl_txn_abort without an open transaction. */
+int32_t nl_fake_stray_aborts(void) { return stray_aborts; }
 int32_t nl_fake_live_buffers(void) { return live_buffers; }
 int32_t nl_fake_deletes(void) { return deletes; }
 /* Calls other than nl_ctx_free since a trap. */
@@ -167,17 +171,17 @@ int32_t nl_doc_boundary(uint64_t c, uint64_t d, uint64_t p, uint64_t at, uint32_
 }
 
 int32_t nl_txn_begin(uint64_t c, uint64_t d, uint64_t *out) { (void)c; *out = 0; ENTER; DOC(d); if (doc->txn) return fail(TXN_STATE, "a transaction is already open"); doc->begin = copy(&doc->now); doc->txn = 1; *out = d; return OK; }
-static int32_t too_long(void) { return fail(UNSUPPORTED, "The document would become too large. Nothing was changed."); }
+static int32_t too_long(void) { return fail(UNSUPPORTED, "The paragraph is too long for that: typing and formatting work up to 3 MiB. Split it or delete part of it. Nothing was changed."); }
 int32_t nl_txn_insert_text(uint64_t c, uint64_t t, uint64_t p, uint64_t at, const uint8_t *text, size_t n) {
     (void)c; ENTER; TXN(t); size_t s, e;
     if (!para(&doc->now, p, &s, &e) || at > e - s || (at < e - s && !is_start(doc->now.text[s + at]))) return fail(RANGE, "offset is not a character boundary");
     for (size_t i = 0; i < n; i++) if (text[i] < 0x20 && text[i] != '\n' && text[i] != '\t' && text[i] != '\v') return fail(INVALID_ARG, "control character");
-    /* The paragraphs this makes: the text before joins the first line, the text after the last. */
-    for (size_t i = 0, line = at;; i++) {
+    /* The paragraphs this makes: the text before joins the first line, the text after the last. Only those that get text count. */
+    for (size_t i = 0, before = at, line = 0;; i++) {
         if (i < n && text[i] != '\n') { line++; continue; }
-        if (line + (i == n ? e - s - at : 0) > paragraph_limit) return too_long();
+        if (line && before + line + (i == n ? e - s - at : 0) > paragraph_limit) return too_long();
         if (i == n) break;
-        line = 0;
+        before = line = 0;
     }
     Model *m = &doc->now; size_t i = s + at; uint8_t f = i > s ? m->fmt[i - 1] : 0;
     m->text = realloc(m->text, m->len + n + 1); m->fmt = realloc(m->fmt, m->len + n + 1);
@@ -188,9 +192,7 @@ int32_t nl_txn_insert_text(uint64_t c, uint64_t t, uint64_t p, uint64_t at, cons
 int32_t nl_txn_delete_text(uint64_t c, uint64_t t, uint64_t p, uint64_t at, uint64_t n) {
     (void)c; ENTER; TXN(t); deletes++; Model *m = &doc->now; size_t s, e;
     if (!para(m, p, &s, &e) || at > e - s || s + at + n > m->len) return fail(RANGE, "range outside the text");
-    size_t i = s + at, tail = i + n;
-    while (tail < m->len && m->text[tail] != '\n') tail++;
-    if (tail - s - n > paragraph_limit) return too_long();
+    size_t i = s + at;
     memmove(m->text + i, m->text + i + n, m->len - i - n + 1); memmove(m->fmt + i, m->fmt + i + n, m->len - i - n);
     m->len -= n;
     return OK;
@@ -206,13 +208,17 @@ int32_t nl_txn_commit(uint64_t c, uint64_t t) {
     (void)c; ENTER; TXN(t);
     doc->txn = 0;
     if (same(&doc->begin, &doc->now)) { drop(&doc->begin); return OK; }
+    if (refuse_commit) {
+        drop(&doc->now); doc->now = doc->begin; memset(&doc->begin, 0, sizeof(Model));
+        return fail(UNSUPPORTED, "This change can't be saved correctly, so it was not made. Nothing was changed.");
+    }
     if (doc->undos == DEPTH) { drop(&doc->undo[0]); memmove(doc->undo, doc->undo + 1, sizeof(Model) * --doc->undos); }
     doc->undo[doc->undos++] = doc->begin;
     memset(&doc->begin, 0, sizeof(Model));
     while (doc->redos) drop(&doc->redo[--doc->redos]);
     return OK;
 }
-int32_t nl_txn_abort(uint64_t c, uint64_t t) { (void)c; ENTER; TXN(t); drop(&doc->now); doc->now = doc->begin; memset(&doc->begin, 0, sizeof(Model)); doc->txn = 0; return OK; }
+int32_t nl_txn_abort(uint64_t c, uint64_t t) { (void)c; ENTER; stray_aborts += !t || t > MAX || !docs[t - 1].txn; TXN(t); drop(&doc->now); doc->now = doc->begin; memset(&doc->begin, 0, sizeof(Model)); doc->txn = 0; return OK; }
 int32_t nl_doc_undo(uint64_t c, uint64_t d, uint32_t *out) { (void)c; *out = 0; ENTER; DOC(d); if (doc->txn) return fail(TXN_STATE, "transaction open"); if (doc->undos) { doc->redo[doc->redos++] = doc->now; doc->now = doc->undo[--doc->undos]; *out = 1; } return OK; }
 int32_t nl_doc_redo(uint64_t c, uint64_t d, uint32_t *out) { (void)c; *out = 0; ENTER; DOC(d); if (doc->txn) return fail(TXN_STATE, "transaction open"); if (doc->redos) { doc->undo[doc->undos++] = doc->now; doc->now = doc->redo[--doc->redos]; *out = 1; } return OK; }
 
@@ -221,7 +227,8 @@ typedef struct { char *p; size_t n, cap; } Out;
 static void put(Out *o, const char *s, size_t n) { if (o->n + n > o->cap) o->p = realloc(o->p, o->cap = (o->cap + n) * 2); memcpy(o->p + o->n, s, n); o->n += n; }
 #define PUTF(o, ...) do { char line[256]; put(o, line, (size_t)snprintf(line, sizeof line, __VA_ARGS__)); } while (0)
 static void run(Out *o, const Model *m, size_t ps, size_t from, size_t to, int *x) {
-    uint8_t f = from < to ? m->fmt[from] : 0; int chars = 0;
+    /* An empty line shows the format that text typed there gets. */
+    uint8_t f = from < to ? m->fmt[from] : from ? m->fmt[from - 1] : 0; int chars = 0;
     for (size_t i = from; i < to; i++) chars += is_start(m->text[i]);
     PUTF(o, "{\"x\":%d,\"w\":%d,\"text\":\"", *x, chars * ADVANCE);
     for (size_t i = from; i < to; i++) if (m->text[i] == '\t') put(o, "\\t", 2); else { if (m->text[i] == '"' || m->text[i] == '\\') put(o, "\\", 1); put(o, m->text + i, 1); }

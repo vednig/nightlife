@@ -295,7 +295,7 @@ public sealed class NightlifeDocument : IDisposable
 
 /// <summary>
 /// One undo step. Disposing without <see cref="Commit"/> restores the document. Since v1.3 every change may be refused with
-/// NL_E_UNSUPPORTED, when the document or the paragraph is too large for it.
+/// NL_E_UNSUPPORTED, when the document or the paragraph is too large for it; so may the commit.
 /// </summary>
 public sealed class NightlifeTransaction : IDisposable
 {
@@ -319,10 +319,15 @@ public sealed class NightlifeTransaction : IDisposable
     public void SetFormat(ulong paragraph, ulong offset, ulong length, TextFormat mask, TextFormat values) =>
         _context.Check(Native.SetFormat(_context.Handle, Handle, paragraph, offset, length, (uint)mask, (uint)values));
 
+    /// <summary>
+    /// Refused with NL_E_UNSUPPORTED when the result could not be saved correctly. The core has then undone everything and
+    /// closed the transaction, so it must not be aborted as well.
+    /// </summary>
     public void Commit()
     {
-        _context.Check(Native.TxnCommit(_context.Handle, Handle));
-        _handle = 0;
+        var status = Native.TxnCommit(_context.Handle, Handle);
+        if (status is 0 or NlStatus.Unsupported) _handle = 0;
+        _context.Check(status);
     }
 
     public void Dispose()

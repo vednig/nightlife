@@ -28,6 +28,7 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
     private DisplayGeometry? _whole, _part, _elsewhere;
     private (long From, long To) _viewport = (0, 1_000_000);
     private long? _goalX;
+    // The pending format: what the user switched on or off at the caret, for the text typed next. The core does not know it.
     private TextFormat _typingMask, _typingValues;
 
     public NightlifeDocument Document { get; } = document;
@@ -325,9 +326,7 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
                 at = at with { Offset = at.Offset + length };
             }
             return at;
-        });
-        // Typing goes on in the chosen format until the caret is moved.
-        (_typingMask, _typingValues) = (mask, values);
+        }, keepsTypingFormat: true); // typing goes on in it, also on a new line, until the caret is moved
     }
 
     /// <summary>Backspace or Delete: the selection if there is one, else the neighbouring character or word.</summary>
@@ -405,24 +404,33 @@ public sealed class EditorSession(NightlifeDocument document, bool? ranged = nul
         return true;
     }
 
-    /// <summary>One undo step. When the core refuses it, nothing has changed: not the text, the selection or the chosen format.</summary>
-    private void Edit(Func<NightlifeTransaction, TextPosition> change, TextPosition? anchor = null)
+    /// <summary>
+    /// One undo step. When the core refuses a part of it or the commit, nothing has changed: not the text, the selection or
+    /// the pending format. The view is told to draw all that again before the error goes on to the user.
+    /// </summary>
+    private void Edit(Func<NightlifeTransaction, TextPosition> change, TextPosition? anchor = null, bool keepsTypingFormat = false)
     {
         TextPosition caret;
-        using (var txn = Document.BeginTransaction())
+        try
         {
+            using var txn = Document.BeginTransaction();
             caret = change(txn);
             txn.Commit();
         }
-        TextChanged();
+        catch (BridgeException e) when (!e.ContextLost)
+        {
+            Changed?.Invoke(EditorChange.Selection);
+            throw;
+        }
+        TextChanged(keepsTypingFormat);
         Finish(caret, anchor ?? caret);
     }
 
-    private void TextChanged()
+    private void TextChanged(bool keepsTypingFormat = false)
     {
         _whole = _part = _elsewhere = null;
         _goalX = null;
-        _typingMask = TextFormat.None;
+        if (!keepsTypingFormat) _typingMask = TextFormat.None;
         Revision++;
     }
 

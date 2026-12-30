@@ -77,8 +77,13 @@ document's text and all offsets stay as typed.
 
 **Error texts** come from the core for damaged, unsupported and internal errors, otherwise from the shared table of
 `nightlife.h` (`NlStatus.Text`). Only a trap makes the shell restart the core; after any other error the document stays open.
-An edit the core refuses because the text is too large is undone as a whole, and its sentence is shown; text, selection, undo
-steps and the format chosen for typing stay as they were.
+An edit the core refuses, in one of its steps or at the commit, is undone as a whole: text, selection, undo steps and pending
+format stay as they were, the page is drawn again and the core's sentence is shown. After a refused commit the transaction is
+already closed, so the shell does not abort it.
+
+**Pending format.** Ctrl+B, Ctrl+I and Ctrl+U without a selection send nothing to the core. The editor holds the format, the ribbon
+shows it, and the next text that is typed or pasted gets it in the same transaction, so both are one undo step. It lasts through
+Enter and a refused edit, and ends when the caret moves or something is deleted or undone.
 
 **Long documents.** The core refuses a layout over 64 MiB, so with a v1.2 or later core the shell never asks for the whole one:
 only for the surroundings of the viewport (PERF-001), and for lines elsewhere a page or so at a time, found by bisection. That
@@ -91,10 +96,11 @@ it still works, but every edit lays out the whole document. Time from key to pai
 
 | Behaviour | Evidence | Status |
 |---|---|---|
-| Bridge calls, statuses, buffers, traps, threads | `InteropTests`, `RealCoreTests` | tested, fake core and real cores 1.1, 1.2 and 1.3 (`652d4a5`) |
+| Bridge calls, statuses, buffers, traps, threads | `InteropTests`, `RealCoreTests` | tested, fake core and real cores 1.1, 1.2 and 1.3 (`727bce5`) |
 | P/Invoke declarations, constants, status texts | `RealCoreTests.DeclarationsAndConstantsAreThoseOfTheHeader`, `StatusTextsAreThoseOfTheHeader` | same as `nightlife.h` 1.3 |
 | Selection, typing, undo, word and line movement, formatting | `EditorTests` | tested, fake core and real cores 1.1, 1.2 and 1.3 |
-| Refused edits; documents too long for one layout | `RefusedEditsChangeNothing`, `NothingTheUserDoesNeedsTheWholeLayout`, `RealCoreTests` with a 3.4 MB paragraph and with 150,000 paragraphs | tested, fake core and real core 1.3; the error dialog not |
+| Refused edits; documents too long for one layout | `RefusedEditsChangeNothing`, `ARefusedCommitChangesNothingAndIsNotAborted`, `NothingTheUserDoesNeedsTheWholeLayout`, `RealCoreTests` with a 3.4 MB paragraph and with 150,000 paragraphs | tested, fake core and real core 1.3; a refused commit only with the fake, as no real edit is known to cause one; the error dialog not |
+| Pending format | `EditorTests.APendingFormatGoesInWithTheNextText`, `AnEmptyLineShowsTheFormatThatTypingContinues` | tested, fake core and real core 1.3 |
 | Range layout (v1.2) | `EditorTests.AWindowedLayoutChangesNothingButTheCost`, `InteropTests.TypingInALongDocumentNeverLaysOutAllOfIt` | first test on the real core too; the second needs the fake's counters |
 | Pieces and positions of accented text | `EditorTests.MarksAreComposedForDrawingAndNothingAfterThemMoves` | tested; the drawn glyphs not |
 | Atomic save, failed save, `.docm` rule, recovery | `EditorTests`, `InteropTests` | tested; `File.Replace` on NTFS not |

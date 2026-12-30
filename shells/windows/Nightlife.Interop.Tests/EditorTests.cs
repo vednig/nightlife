@@ -252,51 +252,72 @@ public class EditorTests
         Assert.Equal("three).", word.GetText(-1));
     }
 
+    /// <summary>Runs an edit that the core refuses, and checks that the user keeps everything and gets the core's sentence.</summary>
+    internal static void Refused(EditorSession s, TextPosition anchor, TextPosition caret, string message, Action edit)
+    {
+        s.Select(anchor, caret);
+        RefusedHere(s, message, edit);
+    }
+
+    internal static void RefusedHere(EditorSession s, string message, Action edit)
+    {
+        string[] Texts() => [.. Enumerable.Range(0, (int)s.Document.ParagraphCount).Select(i => s.Document.ParagraphText((ulong)i))];
+        object State() => (s.Anchor, s.Caret, s.CaretUpstream, s.CaretRect, s.Revision, s.Document.IsDirty,
+            s.HasFormat(TextFormat.Bold), s.HasFormat(TextFormat.Italic), s.HasFormat(TextFormat.Underline));
+        var (texts, state) = (Texts(), State());
+        var redrawn = new List<EditorChange>();
+        void OnChanged(EditorChange change) => redrawn.Add(change);
+        s.Changed += OnChanged;
+        var e = Assert.Throws<BridgeException>(edit);
+        s.Changed -= OnChanged;
+        Assert.Equal((NlStatus.Unsupported, false), (e.Status, e.ContextLost));
+        Assert.StartsWith(message, e.Message);
+        Assert.True(texts.SequenceEqual(Texts())); // not Assert.Equal: these can be megabytes
+        Assert.Equal(state, State());
+        Assert.Equal([EditorChange.Selection], redrawn);
+    }
+
     /// <summary>
-    /// For a document whose second paragraph is longer than the core lets an edit leave it, but not twice as long. Each edit is refused as a whole, also where
-    /// its first part went through, and the user can carry on.
+    /// For a document whose second paragraph is longer than one may be for typing, but not twice as long. Each refusal
+    /// leaves everything as it was, also where a first part went through, and the user can carry on.
     /// </summary>
     internal static void RefusedEditsChangeNothing(DocumentHost host)
     {
+        const string tooLong = "The paragraph is too long for that: typing and formatting work up to 3 MiB.";
         var s = host.Session;
-        var count = s.Document.ParagraphCount;
         var (first, second) = (s.Document.ParagraphText(0), s.Document.ParagraphText(1));
         s.MoveTo(new(0, 0));
         s.Insert("x");
         s.Undo();
-        var revision = s.Revision;
 
-        void Refused(TextPosition anchor, TextPosition caret, Action edit)
-        {
-            s.Select(anchor, caret);
-            var e = Assert.Throws<BridgeException>(edit);
-            Assert.Equal((NlStatus.Unsupported, false), (e.Status, e.ContextLost));
-            Assert.Equal("The document would become too large. Nothing was changed.", e.Message);
-            Assert.Equal((anchor, caret, revision), (s.Anchor, s.Caret, s.Revision));
-            Assert.Equal((count, first), (s.Document.ParagraphCount, s.Document.ParagraphText(0)));
-            Assert.True(second == s.Document.ParagraphText(1));
-            Assert.False(s.HasFormat(TextFormat.Bold));
-        }
-        Refused(new(1, 3), new(1, 3), () => s.Insert("y"));
-        Refused(new(1, 3), new(1, 3), () => s.Erase(Back));
-        Refused(new(1, 7), new(1, 2), () => s.Erase(Forward));
-        Refused(new(1, 7), new(1, 2), () => s.Insert("y"));
-        // The first paragraph takes the format before the second refuses it.
-        Refused(new(0, 0), new(1, 4), () => s.ToggleFormat(TextFormat.Bold));
-
-        // The format chosen for the next letters outlives a refusal; undo, redo and splitting still work.
+        Refused(s, new(1, 3), new(1, 3), tooLong, () => s.Insert("y"));
+        // The deletion goes through before the letter is refused, the first paragraph takes the format before the second.
+        Refused(s, new(1, 7), new(1, 2), tooLong, () => s.Insert("y"));
+        Refused(s, new(0, 0), new(1, 4), tooLong, () => s.ToggleFormat(TextFormat.Bold));
         s.MoveTo(new(1, 3));
         s.ToggleFormat(TextFormat.Italic);
-        Assert.Throws<BridgeException>(() => s.Insert("y"));
-        Assert.True(s.HasFormat(TextFormat.Italic));
+        RefusedHere(s, tooLong, () => s.Insert("y"));
+        Assert.True(s.HasFormat(TextFormat.Italic)); // the pending format is still there
+
+        // Undo and redo are as before.
         Assert.True(s.Redo());
         Assert.Equal("x" + first, s.Document.ParagraphText(0));
         Assert.True(s.Undo());
         Assert.False(host.HasUnsavedChanges);
+
+        // Deleting and Enter work at any length; typing does once the paragraph is short enough.
+        s.MoveTo(new(1, 3));
+        s.Erase(Back);
+        Assert.True(second.Remove(2, 1) == s.Document.ParagraphText(1));
+        Assert.True(s.Undo());
+        s.MoveTo(new(1, 3));
+        s.Insert("\n");
+        Assert.Equal(new TextPosition(2, 0), s.Caret);
+        RefusedHere(s, tooLong, () => s.Insert("y"));
+        Assert.True(s.Undo());
         var middle = second.Length / 2;
         s.MoveTo(new(1, (ulong)middle));
         s.Insert("\n");
-        Assert.Equal(new TextPosition(2, 0), s.Caret);
         s.Insert("y");
         Assert.True(second[..middle] == s.Document.ParagraphText(1));
         Assert.True("y" + second[middle..] == s.Document.ParagraphText(2));
@@ -390,6 +411,79 @@ public class EditorTests
         Assert.False(s.HasFormat(TextFormat.Italic));
         s.MoveTo(new(0, 1));
         Assert.False(s.HasFormat(TextFormat.Italic));
+    }
+
+    /// <summary>What the user switches on at a caret is the shell's to hold; the core gets it with the text, as one undo step.</summary>
+    [CoreV11Fact]
+    public void APendingFormatGoesInWithTheNextText()
+    {
+        using var host = Host("");
+        var s = host.Session;
+        TextFormat Now() => new[] { TextFormat.Bold, TextFormat.Italic, TextFormat.Underline }.Where(s.HasFormat).Aggregate(TextFormat.None, (a, b) => a | b);
+        var shown = new List<TextFormat>(); // what the ribbon shows after each change
+        s.Changed += _ => shown.Add(Now());
+
+        s.ToggleFormat(TextFormat.Bold);
+        s.ToggleFormat(TextFormat.Italic);
+        s.ToggleFormat(TextFormat.Bold);
+        s.ToggleFormat(TextFormat.Underline);
+        const TextFormat chosen = TextFormat.Italic | TextFormat.Underline;
+        Assert.Equal((chosen, 0), (Now(), s.Revision));
+        Assert.False(host.HasUnsavedChanges);
+        Assert.False(s.Undo()); // nothing has reached the core yet
+
+        shown.Clear();
+        s.Insert("\n"); // it survives Enter on an empty line
+        s.Insert("ab\ncd");
+        s.Insert("e");
+        Assert.Equal([chosen, chosen, chosen], shown);
+        s.SelectAll();
+        Assert.All(s.Runs(s.Selection), run => Assert.Equal(chosen, EditorSession.FormatOf(run)));
+        Assert.Equal(["", "ab", "cde"], Paragraphs(host));
+
+        // One step each: text and format go and come back together.
+        Assert.True(s.Undo());
+        Assert.True(s.Undo());
+        Assert.Equal(["", ""], Paragraphs(host));
+        Assert.True(s.Redo());
+        s.SelectAll();
+        Assert.Equal(chosen, Now());
+
+        // Switching a format off in the middle of formatted text works the same way.
+        s.MoveTo(new(1, 1));
+        s.ToggleFormat(TextFormat.Italic);
+        s.Insert("x");
+        s.Select(new(1, 1), new(1, 2));
+        Assert.Equal(TextFormat.Underline, Now());
+        s.Select(new(1, 2), new(1, 3));
+        Assert.Equal(chosen, Now());
+        // Moving the caret, deleting and undoing drop what was not used.
+        foreach (var action in new Action[] { () => s.MoveHorizontally(Back, false), () => s.Erase(Back), () => s.Undo() })
+        {
+            s.MoveTo(new(1, 3));
+            s.ToggleFormat(TextFormat.Bold);
+            Assert.True(s.HasFormat(TextFormat.Bold));
+            action();
+            Assert.False(s.HasFormat(TextFormat.Bold));
+        }
+    }
+
+    [CoreV13Fact]
+    public void AnEmptyLineShowsTheFormatThatTypingContinues()
+    {
+        using var host = Host("");
+        var s = host.Session;
+        s.ToggleFormat(TextFormat.Bold);
+        s.Insert("a");
+        s.Insert("\n");
+        s.MoveTo(new(0, 0));
+        s.MoveTo(new(1, 0)); // no pending format any more; this is the core's
+        Assert.True(s.HasFormat(TextFormat.Bold));
+        s.ToggleFormat(TextFormat.Bold);
+        Assert.False(s.HasFormat(TextFormat.Bold));
+        s.Insert("b");
+        s.SelectAll();
+        Assert.Equal([1, 0], s.Runs(s.Selection).Select(r => r.b));
     }
 
     // ---- WIN-11, WIN-14: geometry ----

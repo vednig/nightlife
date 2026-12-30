@@ -12,6 +12,8 @@ public partial class InteropTests
     [LibraryImport("nightlife_core")] private static partial void nl_fake_fail_save(int on);
     [LibraryImport("nightlife_core")] private static partial void nl_fake_paragraph_limit(int bytes);
     [LibraryImport("nightlife_core")] private static partial void nl_fake_refuse_whole_layout(int on);
+    [LibraryImport("nightlife_core")] private static partial void nl_fake_refuse_commit(int on);
+    [LibraryImport("nightlife_core")] private static partial int nl_fake_stray_aborts();
     [LibraryImport("nightlife_core")] private static partial int nl_fake_live_buffers();
     [LibraryImport("nightlife_core")] private static partial int nl_fake_whole_layouts();
     [LibraryImport("nightlife_core")] private static partial void nl_fake_trap_in(int calls);
@@ -288,6 +290,44 @@ public partial class InteropTests
         nl_fake_paragraph_limit(100);
         try { EditorTests.RefusedEditsChangeNothing(host); }
         finally { nl_fake_paragraph_limit(0); }
+    }
+
+    /// <summary>The core has then already undone and closed the transaction. No real document is known to cause this.</summary>
+    [Fact]
+    public void ARefusedCommitChangesNothingAndIsNotAborted()
+    {
+        const string message = "This change can't be saved correctly, so it was not made. Nothing was changed.";
+        using var host = new DocumentHost();
+        host.Open("one\ntwo"u8.ToArray(), "/tmp/a.docx");
+        var s = host.Session;
+        s.Insert("x");
+        s.Insert("y");
+        s.Undo();
+        var aborts = nl_fake_stray_aborts();
+        nl_fake_refuse_commit(1);
+        try
+        {
+            EditorTests.Refused(s, new(1, 1), new(1, 1), message, () => s.Insert("z"));
+            EditorTests.Refused(s, new(1, 2), new(0, 1), message, () => s.Insert("z\nz"));
+            EditorTests.Refused(s, new(1, 2), new(0, 1), message, () => s.Erase(BoundaryDirection.Previous));
+            EditorTests.Refused(s, new(1, 0), new(1, 0), message, () => s.Erase(BoundaryDirection.Previous));
+            EditorTests.Refused(s, new(0, 1), new(1, 2), message, () => s.ToggleFormat(TextFormat.Bold));
+            s.MoveTo(new(1, 1));
+            s.ToggleFormat(TextFormat.Italic);
+            EditorTests.RefusedHere(s, message, () => s.Insert("z"));
+        }
+        finally { nl_fake_refuse_commit(0); }
+        Assert.Equal(aborts, nl_fake_stray_aborts());
+
+        // The pending format goes in with the text at the next try, and older steps are still there.
+        s.Insert("z");
+        s.Select(new(1, 1), new(1, 2));
+        Assert.Equal("z", s.SelectedText());
+        Assert.True(s.HasFormat(TextFormat.Italic));
+        Assert.True(s.Undo());
+        Assert.True(s.Undo());
+        Assert.False(s.Undo());
+        Assert.False(host.HasUnsavedChanges);
     }
 
     // ---- Placeholders (v1.1) ----
