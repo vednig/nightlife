@@ -221,6 +221,7 @@ final class MobileEditFlowTests: XCTestCase {
         if mode.label != "View: Page" { mode.tap() }
         XCTAssertEqual(mode.label, "View: Page")
         let before = canvas.frame
+        sleep(1) // the button cross-fades
         attach("18-before-pinch")
         // Not the whole app: fingers starting on its bars would miss the page.
         let page = app.scrollViews.containing(.any, identifier: "document.canvas").firstMatch
@@ -349,6 +350,38 @@ final class MobileEditFlowTests: XCTestCase {
         let named = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Untitled' AND NOT label CONTAINS 'Edited'")).firstMatch
         XCTAssertTrue(named.waitForExistence(timeout: 10))
         attach("09-saved-as")
+    }
+
+    /// The real core refuses the commit that joins the first two paragraphs of this file (contract v1.4).
+    func testRefusedCommit() {
+        file("menu.file.open")
+        pickFromFiles("refused-commit")
+        let opened = "Join the next line to this one.\nThe core refuses that, and changes nothing.\nEvery other edit works."
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text == opened }, evaluatedWith: nil)], timeout: 10)
+        if mode.label != "View: Reflow" { mode.tap() }
+        XCTAssertEqual(mode.label, "View: Reflow")
+        sleep(1)
+        let gutter: CGFloat = app.frame.width < 500 ? 8 : 24
+        canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: gutter + 2, dy: gutter + 27)).tap() // before "The"
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        let tip = app.buttons["Continue"].firstMatch
+        if tip.exists { tip.tap() }
+        let bold = app.buttons["format.bold"].firstMatch
+        bold.tap()
+        XCTAssertTrue(bold.isSelected)
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.staticTexts["This change can't be saved correctly, so it was not made. Nothing was changed."].exists, app.alerts.firstMatch.debugDescription)
+        sleep(1)
+        attach("26-refused-commit")
+        app.alerts.buttons.firstMatch.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(text, opened)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Edited'")).firstMatch.exists)
+        XCTAssertTrue(bold.isSelected, "the pending format is kept")
+        app.typeText("x")
+        XCTAssertEqual(text, opened.replacingOccurrences(of: "\nThe", with: "\nxThe"), "the caret stayed, and other edits work")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 
     func testCorruptFile() {

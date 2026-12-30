@@ -711,6 +711,24 @@ public final class EditorController: ObservableObject {
 
     public func deleteSelection() { if hasSelection { replace(from: selectionStart, to: selectionEnd, with: "") } }
 
+    /// A caret with the format chosen for the next text there.
+    public struct Caret {
+        fileprivate let position: TextPosition
+        fileprivate let pendingFormat: TextFormat?
+    }
+
+    /// Nil while text is selected.
+    public var caret: Caret? { hasSelection ? nil : Caret(position: head, pendingFormat: pendingFormat) }
+
+    /// Deletes a selection that the system made from `caret` for this deletion. If the core refuses, the caret is as it was.
+    public func deleteSelection(madeFrom caret: Caret) {
+        deleteSelection()
+        guard hasSelection else { return }
+        place(anchor: caret.position, head: caret.position)
+        pendingFormat = caret.pendingFormat
+        if let pending = caret.pendingFormat { format = pending }
+    }
+
     private func replace(from start: TextPosition, to end: TextPosition, with text: String) {
         let typing = pendingFormat
         let carried = pendingFormat ?? format

@@ -1,5 +1,5 @@
 import CNightlifeCore
-import NightlifeKit
+@testable import NightlifeKit
 import XCTest
 @testable import NightWordMobile
 
@@ -10,8 +10,8 @@ final class MobileHostedTests: XCTestCase {
     private var scroll: MobileCanvasScrollView!
     private var editor: EditorController!
 
-    private func show(_ mode: PageMode, _ size: CGSize, text: UIContentSizeCategory = .large) throws {
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "long", withExtension: "docx", subdirectory: "Fixtures"))
+    private func show(_ mode: PageMode, _ size: CGSize, file: String = "long", text: UIContentSizeCategory = .large) throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: file, withExtension: "docx", subdirectory: "Fixtures"))
         editor = try EditorController(document: Core().openDocx(Data(contentsOf: url)))
         scroll = MobileCanvasScrollView(editor: editor, mode: mode)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
@@ -118,6 +118,51 @@ final class MobileHostedTests: XCTestCase {
         XCTAssertEqual(scroll.traitCollection.preferredContentSizeCategory, category)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         layOut()
+    }
+
+    /// The real core refuses the commit that joins the first two paragraphs of this file (contract v1.4).
+    func testRefusedCommit() throws {
+        try XCTSkipIf(Engine.isTestDouble, "the double has no limits")
+        try show(.reflow, CGSize(width: 393, height: 700), file: "refused-commit")
+        let document = editor.document, core = document.core
+        let reason = "This change can't be saved correctly, so it was not made. Nothing was changed."
+        func lastError() throws -> String { String(decoding: try core.bytes { nl_ctx_last_error(core.ctx, $0) }, as: UTF8.self) }
+        func text() throws -> [String] { try (0..<document.paragraphCount()).map { try document.paragraphText($0) } }
+        let before = try text(), saved = try document.saveDocx()
+        XCTAssertThrowsError(try document.transaction { try $0.delete(paragraph: 0, byteOffset: 31, byteCount: 1) }) {
+            guard case NightlifeError.unsupported(reason) = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(try lastError(), reason, "an abort would have left its own error")
+
+        var errors: [Error] = []
+        editor.onError = { errors.append($0) }
+        XCTAssertTrue(scroll.canvas.becomeFirstResponder())
+        let start = TextPosition(para: 1, byte: 0)
+        editor.select(anchor: start, head: start)
+        editor.toggle(.bold)
+        let canvas = scroll.canvas, caret = canvas.selectedTextRange!.start
+        let lineBreak = canvas.textRange(from: canvas.position(from: caret, offset: -1)!, to: caret)
+        canvas.selectedTextRange = lineBreak // the system does this for Backspace, just before
+        canvas.deleteBackward()
+        layOut()
+        XCTAssertEqual(errors.map { ($0 as? EditRefused)?.failureReason }, [reason])
+        XCTAssertEqual(try text(), before)
+        XCTAssertEqual(try document.saveDocx(), saved)
+        XCTAssertFalse(try document.isDirty())
+        XCTAssertFalse(editor.hasSelection, "the user selected nothing")
+        XCTAssertEqual(editor.head, start)
+        XCTAssertEqual(editor.format, [.bold], "the pending format is kept")
+
+        canvas.selectedTextRange = lineBreak // the user does this, some time before
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        canvas.deleteBackward()
+        XCTAssertEqual(errors.count, 2)
+        XCTAssertEqual(editor.selectedText, "\n", "the user's own selection stays")
+        editor.select(anchor: start, head: start)
+        editor.toggle(.bold)
+        scroll.canvas.insertText("x")
+        XCTAssertEqual(try text(), [before[0], "x" + before[1], before[2]])
+        XCTAssertEqual(errors.count, 2)
     }
 
     /// How tall the first line near the top of the screen is, and how wide its first letter.

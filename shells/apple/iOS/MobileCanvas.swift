@@ -525,7 +525,16 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEd
 
     var hasText: Bool { editor.inputLength > 0 }
     func insertText(_ text: String) { byKeyboard { editor.insert(text) } }
-    func deleteBackward() { byKeyboard { editor.deleteBackward() } }
+    func deleteBackward() {
+        byKeyboard {
+            if let caret = caretBeforeSelection, editor.marked == nil { editor.deleteSelection(madeFrom: caret) } else { editor.deleteBackward() }
+        }
+        caretBeforeSelection = nil
+    }
+
+    /// For Backspace the system selects what is before the caret and then deletes the selection, in one go. This is the
+    /// caret until it is done, so that a refused deletion doesn't leave a selection the user never made.
+    private var caretBeforeSelection: EditorController.Caret?
 
     // MARK: UITextInput
 
@@ -541,6 +550,8 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEd
         get { Range(editor.inputSelection) }
         set {
             guard let range = (newValue as? Range)?.range, range != editor.inputSelection else { return }
+            caretBeforeSelection = editor.caret
+            RunLoop.main.perform { [weak self] in MainActor.assumeIsolated { self?.caretBeforeSelection = nil } }
             byKeyboard { editor.select(inputRange: range) }
         }
     }
