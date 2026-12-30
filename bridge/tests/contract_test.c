@@ -1,4 +1,4 @@
-/* Contract test for docs/BRIDGE.md v1.4: every function, its error paths, and trap reporting.
+/* Contract test for docs/BRIDGE.md v1.5: every function, its error paths, and trap reporting.
  * usage: contract_test <corpus dir>   (tests/corpus/docx) */
 #include "nightlife.h"
 
@@ -114,13 +114,13 @@ static uint8_t *read_file(const char *dir, const char *name, size_t *len) {
 
 static void test_version_and_context(void) {
     uint64_t ctx = 7;
-    TRUE(nl_abi_version() == 0x00010004u);
-    TRUE(NL_ABI_MAJOR == 1 && NL_ABI_MINOR == 4);
+    TRUE(nl_abi_version() == 0x00010005u);
+    TRUE(NL_ABI_MAJOR == 1 && NL_ABI_MINOR == 5);
     TRUE(blood_last_trap_code() == 0);
     EXPECT(nl_ctx_new(2, 0, &ctx), NL_E_VERSION);
     TRUE(ctx == 0);
     EXPECT(nl_ctx_new(0, 0, &ctx), NL_E_VERSION);
-    EXPECT(nl_ctx_new(1, 5, &ctx), NL_E_VERSION);
+    EXPECT(nl_ctx_new(1, NL_ABI_MINOR + 1, &ctx), NL_E_VERSION);
     /* A shell built for an older minor version still starts. */
     for (uint32_t older = 0; older <= 4; older++) {
         EXPECT(nl_ctx_new(1, older, &ctx), NL_OK);
@@ -257,10 +257,11 @@ static void test_documents(uint64_t ctx, const char *corpus) {
     EXPECT(nl_doc_open_docx(ctx, B("PK"), 2, NULL), NL_E_INVALID_ARG);
     EXPECT(nl_doc_open_docx(ctx, B("garbage"), 7, &doc), NL_E_FORMAT);
     const struct { const char *name; int32_t status; const char *why; } bad[] = {
+        {"95-ascii-bytes.docx", NL_E_FORMAT, "damaged"},
         {"90-corrupt.docx", NL_E_FORMAT, "damaged"},         {"91-truncated.docx", NL_E_FORMAT, "damaged"},
         {"92-encrypted.docx", NL_E_UNSUPPORTED, "encrypted"}, {"93-legacy.doc", NL_E_UNSUPPORTED, "legacy"},
         {"94-not-a-zip.docx", NL_E_FORMAT, "is not a DOCX document"}};
-    for (size_t i = 0; i < 5; i++) {
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
         uint8_t *d = read_file(corpus, bad[i].name, &len);
         EXPECT(nl_doc_open_docx(ctx, d, len, &doc), bad[i].status);
         TRUE(last_error_has(ctx, bad[i].why));
@@ -986,6 +987,23 @@ static void test_odd_markup(uint64_t ctx, const char *corpus) {
     TRUE(report_has(ctx, doc, "{\"construct\":\"w:pPrChange\",\"count\":1,\"handling\":\"dropped-on-edit\",\"location\":\"word/document.xml\"}"));
     TRUE(report_has(ctx, doc, "\"construct\":\"w:del\",\"count\":1,") && report_has(ctx, doc, "\"content_loss\":true"));
     EXPECT(nl_doc_close(ctx, doc), NL_OK);
+
+    /* More tracked changes on a line break than the format has: a box that says so, between paragraphs that can be edited. */
+    doc = open_file(ctx, corpus, "26-crowded-end.docx");
+    TRUE(para_is(ctx, doc, 0, "before") && para_is(ctx, doc, 1, "after"));
+    uint64_t buf = 0;
+    EXPECT(nl_doc_layout(ctx, doc, 0, &buf), NL_OK);
+    char *s = text_of(ctx, buf, NULL);
+    TRUE(strstr(s, "\"label\":\"Paragraph \xe2\x80\x94 not editable in this version\"") != NULL);
+    free(s);
+    TRUE(report_has(ctx, doc, "{\"construct\":\"w:p\",\"count\":1,\"handling\":\"placeholder-rendered\",\"location\":\"word/document.xml\"}"));
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 1, 0, B("and "), 4), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    again = saved_again(ctx, doc);
+    TRUE(para_is(ctx, again, 1, "and after") && report_has(ctx, again, "\"construct\":\"w:p\",\"count\":1,") && report_has(ctx, again, "\"content_loss\":false"));
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    EXPECT(nl_doc_close(ctx, again), NL_OK);
 }
 
 /* LR-010, CM-07: layout, report and saved bytes of every corpus file after an edit, as one number that must

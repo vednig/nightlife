@@ -236,7 +236,7 @@ Without a further word that way the result is the paragraph's end (`NEXT`) or st
 general category L*, Nd or Nl, so an emoji is no word, and in text without spaces between words, such as Chinese, each
 ideograph is one.
 
-## Builder notes for shells (core v1.4)
+## Builder notes for shells (core v1.5)
 
 What the core assumes about drawing, and what it does not do (LR-001, LR-008):
 
@@ -291,7 +291,7 @@ What the core assumes about drawing, and what it does not do (LR-001, LR-008):
   **To test your handling with the real core**, open `tests/corpus/refused-commit.docx` (copied to `bridge/corpus/` with the libraries), which is built that way, and join its second
   paragraph to the first (Backspace at the start of the second, `nl_txn_delete_text(ctx, txn, 0, 31, 1)`). That commit is refused every
   time, on every platform; every other edit of the file works. `test_refused_commit` in `bridge/tests/contract_test.c` shows the calls.
-- **Read-only content controls** (proposed for v1.5, see the end). A content control inside a paragraph that is bound to data (`w:dataBinding`: a title field, a form field
+- **Read-only content controls** (v1.5). A content control inside a paragraph that is bound to data (`w:dataBinding`: a title field, a form field
   filled from custom XML) or whose content is locked (`w:lock` with `contentLocked` or `sdtContentLocked`) shows its text, and that text cannot be
   changed. Other apps put the bound data back in place of any other text, so an edit there would be lost without a word. `nl_txn_insert_text`,
   `nl_txn_delete_text` and `nl_txn_set_format` return `NL_E_UNSUPPORTED` when the range touches such text, with "This part of the document is locked
@@ -307,7 +307,8 @@ What the core assumes about drawing, and what it does not do (LR-001, LR-008):
   deleted it; the mark of the joined paragraph's own end stays. What is recorded about an earlier format (`w:pPrChange`, `w:rPrChange`) goes with
   the format: both parts of a split have it, with an id each, and when a join gives up the properties of the second paragraph, its
   records are lost with them. The report then lists them as `dropped-on-edit`, and `content_loss` is true.
-  The format has at most four tracked changes of one line break, one of each kind. A paragraph with more is an opaque block: kept as it is, not edited.
+  The format has at most four tracked changes of one line break, one of each kind. A paragraph with more is an opaque block (v1.5): kept
+  byte for byte, drawn as a box and without a number, so no call can reach its text.
 - **White space.** `xml:space` counts for a text from the nearest element around it that has it. White space that does not count by that rule is not
   part of the text, and an edited paragraph is written without it.
 - **An empty line keeps its format.** The `b`, `i` and `u` of its empty run in the display list say how text typed there looks, and a save keeps
@@ -343,21 +344,26 @@ Core `727bce5` already refused commits while it answered `0x00010003`. Do not us
 - Speed, memory and corrected mistakes do not raise it. The commit in `bridge/BUILD_RESULTS.md` identifies a build.
 - A core serves every shell of the same major version whose minor version is not newer than its own.
 
-# Proposal: contract v1.5 (implemented, waiting for the orchestrator's decision)
+# Contract v1.5 (implemented; approved by the orchestrator)
 
-**Not approved yet. The core answers `0x00010004`, and `NL_ABI_MINOR` in `nightlife.h` is 4.** By the rule above the minor version has to rise, because
-calls are refused that were accepted before. No function is added or changed. What changes:
+`nl_abi_version()` = `0x00010005`. No function is added or changed: the 28 prototypes are those of v1.4. Source: format-fidelity round 3.
 
-| Call | Change | Source |
+What is refused now and was accepted before:
+
+| What | What happens | What the user reads |
 |---|---|---|
-| `nl_txn_insert_text`, `nl_txn_delete_text`, `nl_txn_set_format` | `NL_E_UNSUPPORTED` for text in a content control that is bound to data or locked; the transaction stays open and unchanged | FF-014 |
-| `nl_doc_open_docx` | `NL_E_FORMAT` for a main part that is declared as US-ASCII and has other bytes. That is no well-formed XML, and other apps refuse it too | FF-015 |
-| `nl_doc_fidelity_report` | new construct `w:sdt-read-only`, `preserved-verbatim`, counted beside `w:sdt` | FF-014 |
-| `nl_doc_fidelity_report` | `w:pPrChange` and `w:rPrChange` can be listed as `dropped-on-edit` with `content_loss: true` | FF-018 |
+| Editing text in a content control that is bound to data or whose content is locked: `nl_txn_insert_text`, `nl_txn_delete_text`, `nl_txn_set_format` (FF-014) | `NL_E_UNSUPPORTED`. The transaction stays **open** with what it held before | from `nl_ctx_last_error`: "This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed." |
+| Opening a file whose main part is declared as US-ASCII and has other bytes: `nl_doc_open_docx` (FF-015). That is no well-formed XML | `NL_E_FORMAT` | from `nl_ctx_last_error`: "This file is damaged or is not a DOCX document, so it cannot be opened." |
+| Editing a paragraph whose end has more than four tracked changes (FF-018). The format has four kinds, and one of each | No call is refused. The paragraph is kept byte for byte as an opaque block, as a table is: it has no number, and the paragraphs around it can be edited | in the display list, a box with the label "Paragraph — not editable in this version". One without text has no box |
 
-The JSON schema of the report stays as it is: no new key, no new value of `handling`.
+What the fidelity report can say now. Its JSON schema stays as it is: no new key, no new value of `handling`.
 
-What a shell has to do: show the message of a refused edit, as it does for one that is too large. A shell that checks every status needs no
-new code. One could draw read-only text differently, but the display list does not say which text that is; tell the core builder if you need it.
+- `w:sdt-read-only`, `preserved-verbatim`: how many content controls cannot be edited. They are counted under `w:sdt` as well.
+- `w:pPrChange` and `w:rPrChange`, `dropped-on-edit`: records of an earlier format that a join gave up. `content_loss` is then `true`.
+- `w:p`: paragraphs kept as opaque blocks, those with more than four tracked changes at their end among them: `placeholder-rendered`, or `preserved-verbatim` without text.
 
-On approval: `NL_ABI_MINOR` and `nl_abi_version()` become `0x00010005`, this section is headed "Contract v1.5", and the libraries are built and copied again.
+What a shell has to do: be rebuilt with the new `nightlife.h`, and show the message of a refused edit, as it does for one that is too large. A shell that checks every
+status needs no new code. The display list does not say which text is read-only; tell the core builder if you want to draw it differently.
+A shell built for v1.4 still starts on this core.
+
+Commits `eae0a29` to `a6a1865` already refused these while they answered `0x00010004`. Do not use a build of them.

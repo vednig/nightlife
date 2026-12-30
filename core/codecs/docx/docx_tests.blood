@@ -2,12 +2,13 @@
 namespace nightlife.docx
 
 const CORPUS: str = "../tests/corpus/docx"
-const GOOD: [str; 25] = [
+const GOOD: [str; 26] = [
     "01-plain-text.docx", "02-formatted-runs.docx", "03-table.docx", "04-footnotes.docx", "05-hyperlink-field.docx",
     "06-tracked-changes.docx", "07-image.docx", "08-unicode.docx", "09-empty.docx", "10-macros.docm", "11-structure.docx",
     "12-default-namespace.docx", "13-namespaces.docx", "14-default-no-prefix.docx", "15-container-ids.docx", "16-page-breaks.docx",
     "17-complex-script.docx", "18-scopes.docx", "19-mark-names.docx",
     "20-space-document.docx", "21-space-inherited.docx", "22-content-controls.docx", "23-ascii.docx", "24-run-names.docx", "25-tracked-ends.docx",
+    "26-crowded-end.docx",
 ]
 
 @derive(std.Json)
@@ -511,6 +512,7 @@ test "unreadable input is classified, never a trap" {
         assert verdict(load("92-encrypted.docx")?) == "refused"
         assert verdict(load("93-legacy.doc")?) == "refused"
         assert verdict(load("94-not-a-zip.docx")?) == "bad"
+        assert verdict(load("95-ascii-bytes.docx")?) == "bad"
         assert verdict("") == "bad"
         assert verdict("PK") == "bad"
     }

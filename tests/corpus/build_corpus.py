@@ -342,6 +342,12 @@ def build():
         "Tracked changes of paragraph ends and of formats", ["a", "added line", "deleted break", "moved here", "c"],
         constructs=["w:ins", "w:del", "w:moveTo", "w:pPrChange", "w:rPrChange"])
 
+    # The format has four kinds of tracked changes of a paragraph's end, and one of each.
+    five = "".join(f'<w:{kind} w:id="{i}" {REV}/>' for i, kind in enumerate(["ins", "del", "moveFrom", "moveTo", "ins"], 61))
+    add("26-crowded-end.docx", package(document(
+        para(run("before")) + para(run("kept"), ppr=f"<w:pPr><w:rPr>{five}</w:rPr></w:pPr>") + para(run("after")) + SECT)),
+        "A paragraph end with five tracked changes: kept as it is, and not editable", ["before", "after"], constructs=["w:p"])
+
     good = files["01-plain-text.docx"][0]
     at = good.index(b"word/document.xml") + len("word/document.xml") + 12
     broken = bytearray(good)
@@ -354,6 +360,8 @@ def build():
     add("93-legacy.doc", cfb + "WordDocument".encode("utf-16-le") + bytes(488),
         "Compound-file header with a WordDocument stream name (not a real .doc)", None, "NL_E_UNSUPPORTED")
     add("94-not-a-zip.docx", b"This is a text file with the wrong extension.\n", "Plain text named .docx", None, "NL_E_FORMAT")
+    add("95-ascii-bytes.docx", package(document(para(run("caf\u00e9")) + SECT).replace('encoding="UTF-8"', 'encoding="US-ASCII"')),
+        "A main part that is declared as US-ASCII and has other bytes", None, "NL_E_FORMAT")
     return files
 
 
