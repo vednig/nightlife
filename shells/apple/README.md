@@ -40,13 +40,10 @@ The app needs a v1.5 core (`nl_ctx_new` refuses an older one) and `nightlife.h`;
 |---|---|---|
 | Kit, 46 tests | Core 38d9d61 (v1.5): 43 pass, 3 skipped (they need a core that fails on request) | 38 pass, 7 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 and accepts the damaged file 95 |
 | macOS hosted, 23 tests | Core 38d9d61 (v1.5): 23 pass | Not run on this core version |
-| iOS UI, 17 tests; iOS in-app, 9 tests | **Core 986fe57 (v1.4)**, commit c311b6b, on iPhone 16 and on iPad Pro 11-inch, each: UI 16 pass, 1 skipped (needs the double); in-app 9 pass | Not run on this core version |
+| iOS UI, 20 tests; iOS in-app, 11 tests | Core 38d9d61 (v1.5), commit 6d13b6f, on iPhone 16 and on iPad Pro 11-inch, each: UI 19 pass, 1 skipped (needs the double); in-app 11 pass | Not run on this core version |
 
-iOS has not run on v1.5. The app and its tests compile with it, with 3 more UI tests and 2 more in-app tests for v1.5, which **have
-never run**.
-
-The final iOS logs are `ui-c311b6b-*` in `reports/g1/ios`; the app logged ABI 1.4 and was built for 1.4. These tests found three
-faults in the app, all fixed. A text size changed while a document was open was applied one change late
+The final iOS logs are `ui-6d13b6f-*` in `reports/g1/ios`; the app logged ABI 1.5 and was built for 1.5. Earlier runs of these
+tests found three faults in the app, all fixed. A text size changed while a document was open was applied one change late
 (`ipad/text-size-before-fix.log`). ⌘Z did nothing, on iPhone and iPad, because the system's Edit menu takes it and the document
 had no undo manager: 0 of 3 repeats passed without the fix and 3 of 3 with it (`iphone/command-z-*`). And a refused Backspace left
 a selection and lost the pending format, below. In two earlier iPhone runs, `ui-ff0c3a0-*` and `ui-4907a66-*`, the text-size UI
@@ -106,7 +103,7 @@ the same conditions, so the reason is not known. Neither Release nor iOS was mea
 | iOS Simulator arm64 | `5bb38921` |
 | `nightlife.h` | `fd07f60f` |
 
-These are core 38d9d61, contract v1.5. The iOS runs used core 986fe57: simulator library `985ba904`, header `30e963f4`.
+These are core 38d9d61, contract v1.5. All the final runs, macOS and iOS, used them.
 
 **Test-only:** `testsupport/nightlife_FAKE_core.cpp` is a test double. Only the `Debug-FAKE` configuration links it,
 and that build shows "TEST CORE, not the product engine" in the window. It is not a feature. Its marker strings are
@@ -114,8 +111,8 @@ absent from both Release executables; the same search does find them in the `Deb
 
 ## Evidence
 
-The macOS column is from core 38d9d61 (v1.5). The iOS column is from core 986fe57 (v1.4), except 10 to 12 on iPhone, which are
-older, from the v1.0 core.
+Both columns are from core 38d9d61 (v1.5), except iOS 10 to 12 on iPhone, which are older, from the v1.0 core, and the iOS items
+marked as test double.
 
 "Hosted" is a hosted macOS test, "UI test" is XCUITest on simulators with iOS 18.5 (iPhone 16, and iPad Pro
 11-inch where it says iPad), and "kit" is a NightlifeKit test. Screenshots are in `reports/g1/macos`,
@@ -134,9 +131,9 @@ older, from the v1.0 core.
 | Ribbon, menus, command bar | Verified: hosted, menus checked against the registry | Verified: iPhone command bar, iPad ribbon (ipad/01) |
 | Shortcuts from `nl_command_list` | Verified: hosted, including ⌘B, ⌘Z and ⌘S | ⌘Z and ⇧⌘Z verified by UI test on iPhone and iPad. **Not verified:** the others |
 | Fidelity banner and Details | Verified: hosted (05, 06) | Verified: UI test on iPhone and iPad (04, 05) |
-| Warning before a save that loses content | Verified: hosted, on the real core after a join that gives up a tracked change (07): Cancel leaves the file untouched, Save Anyway saves | **Test double only** (`ipad/test-double/15`): Cancel keeps the edits, Save Anyway saves |
-| An edit the core refuses | Verified: hosted (18), and by kit test for typing and formatting. A refused commit: hosted (19) and kit test on the real core, with `refused-commit.docx`. Read-only text: hosted (20, 21) and kit test | A refused commit: UI test (26) and in-app test on the real core. Other refusals: kit test only |
-| A paragraph the core can't edit | Verified: hosted, with its label for assistive apps (22), and kit test | **Not run** |
+| Warning before a save that loses content | Verified: hosted, on the real core after a join that gives up a tracked change (07): Cancel leaves the file untouched, Save Anyway saves | The warning and Cancel, which keeps the edits: verified by UI test on the real core after the same join (30). Save Anyway: **test double only** (`ipad/test-double/15`), on an earlier version |
+| An edit the core refuses | Verified: hosted (18), and by kit test for typing and formatting. A refused commit: hosted (19) and kit test on the real core, with `refused-commit.docx`. Read-only text: hosted (20, 21) and kit test | A refused commit: UI test (26) and in-app test. Read-only text, typing and Backspace: UI test (27, 28) and in-app test, all on the real core. Other refusals: kit test only |
+| A paragraph the core can't edit | Verified: hosted, with its label for assistive apps (22), and kit test | Verified: UI test finds the box by its label (29), and in-app test in both views |
 | Reflow and Page views (DR-0006) | n/a: always the page | Verified: UI test (21, 22; zoomed 23), and in-app tests that typing keeps the width |
 | Edit menu for a tap on the caret | n/a | Verified: UI test with short and long touches, one menu, closed by a further tap (24) |
 | Accessibility | Role, value, selection and labels verified through the API in process; focus ring contrast by kit test. **Not verified:** VoiceOver itself | Labels and value verified through XCUITest. **Not verified:** VoiceOver itself |
