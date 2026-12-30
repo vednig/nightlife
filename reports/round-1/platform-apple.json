@@ -1,0 +1,59 @@
+{
+  "critic": "platform-apple",
+  "round": 1,
+  "target": "Nightlife Apple shells, G1 open-edit-save DOCX, target head 4a5b035b8fffb6b0c81834ad21a9448003aabf7553ed5435af1c2d9c5dd03b74; macOS/iOS with core 727bce5",
+  "score": 77,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "APL-01",
+      "severity": "major",
+      "area": "Dynamic Type / accessibility text scaling",
+      "evidence": "shells/apple/iOS/MobileCanvas.swift:370-373; reports/g1/ios/iphone/13-accessibility-text-size.png; shell tests reports/g1/ios/iphone/ui-f50ea86-suite.log",
+      "expected": "At the iOS accessibility text-size setting, document text should scale for readability while retaining usable wrapping and controls.",
+      "actual": "Reflow sets a fixed scale of 4/3 and the custom canvas does not observe a Dynamic Type category. The accessibility-size screenshot shows the system fidelity banner enlarged, but the document text remains at its normal size.",
+      "repro": "Set the simulator to an accessibility text size and open sample.docx on iPhone; compare document text to its normal-size screenshot. The supplied screenshot is reports/g1/ios/iphone/13-accessibility-text-size.png.",
+      "required_fix": "Make the document canvas respond to the user's content-size setting and recompute Reflow width at the committed size without changing width per keystroke.",
+      "acceptance_test": "On iOS, assert a supported accessibility text-size category increases document glyph size and reflows within the viewport; verify Page remains available and no horizontal pan is introduced in Reflow."
+    },
+    {
+      "id": "APL-02",
+      "severity": "minor",
+      "area": "DR-0006 Reflow vertical layout",
+      "evidence": "shells/apple/iOS/MobileCanvas.swift:414-416; reports/g1/ios/iphone/21-view-default.png",
+      "expected": "Reflow should start at the text with the page's top margin removed, consistent with the Reflow canvas presenting text instead of page geometry.",
+      "actual": "The shell removes the horizontal page margin by shifting x, but keeps y at only the 8-point gutter while core line coordinates still include the document's 72-point top margin. The first line therefore starts roughly 100 screen points below the canvas top at the default 4/3 scale.",
+      "repro": "Open sample.docx on a compact-width iPhone in default Reflow and inspect screenshot 21; compare the first baseline to the top of the canvas. The source transform is y=gutter with no subtraction of the page top margin.",
+      "required_fix": "Offset the Reflow vertical origin by the document top margin (and keep hit testing, caret geometry, and viewport range calculations in the same transformed coordinate system).",
+      "acceptance_test": "A Reflow geometry test with a nonzero page top margin asserts the first line begins at the Reflow gutter, hit testing maps back to the same core position, and Page view retains its document margin."
+    },
+    {
+      "id": "APL-03",
+      "severity": "minor",
+      "area": "iPad command duplication",
+      "evidence": "shells/apple/iOS/RootView.swift:75-79; reports/g1/ios/ipad/01-typed-bold.png",
+      "expected": "Each history action should have one clear primary location in the iPad editing chrome.",
+      "actual": "Undo and Redo appear in the top navigation bar and again in the Home ribbon's History group.",
+      "repro": "Open the iPad screenshot reports/g1/ios/ipad/01-typed-bold.png and compare the trailing navigation controls with the Home ribbon.",
+      "required_fix": "Remove the duplicate navigation-bar history controls or give them a distinct, documented role that avoids duplicate command affordances.",
+      "acceptance_test": "An iPad UI test asserts each of Undo and Redo has one visible primary control while both remain available through the shared command registry and keyboard shortcuts."
+    },
+    {
+      "id": "APL-04",
+      "severity": "nit",
+      "area": "UI test screenshot hygiene",
+      "evidence": "reports/g1/ios/iphone/21-view-default.png; shells/apple/UITests/iOS/MobileEditFlowTests.swift:242-249; shells/apple/UITests/Fixtures/sample.docx",
+      "expected": "A default-view screenshot should show the unmodified fixture so it can serve as trustworthy open-flow evidence.",
+      "actual": "Screenshot 21 shows the fixture's first paragraph as `Night sky eveningsZq`; the DOCX fixture contains `Night sky evenings` without those characters. The view-modes test does not type text before capturing 21, so this is leaked or stale test state.",
+      "repro": "Compare screenshot 21 with the text in word/document.xml from the sample.docx fixture; rerun testViewModes from a clean app state and inspect the first paragraph.",
+      "required_fix": "Reset the app/document state before the view-mode case and capture its initial screenshot only after verifying the opened text matches the fixture.",
+      "acceptance_test": "A clean-run testViewModes screenshot contains the fixture's exact initial text and remains clean after switching between Page and Reflow."
+    }
+  ],
+  "novel_probes": [
+    "Reflow transform audit: compared core top margin coordinates to MobileCanvas.sheetOrigin. Horizontal page margin is compensated; top margin remains, producing a measurable blank region before the first text line.",
+    "Fixture-to-screenshot contamination check: inspected the DOCX XML and compared it to iPhone screenshot 21; the visible Zq suffix is absent from the fixture and the test case has no typing step before capture.",
+    "CANNOT_RUN: did not boot any iOS simulator as directed because an Android emulator is using the machine and free disk was about 4.7 GiB. Supplied iOS UI/in-app logs ran against core f50ea86, not required core 727bce5, so final-core iOS runtime behavior is unverified.",
+    "CANNOT_RUN: the real-core kit run skipped the injected refused-commit, trap, and failed-save cases (three skips); those paths have test-double evidence only. No real core trap/refused-commit stimulus was available in the supplied evidence."
+  ]
+}
