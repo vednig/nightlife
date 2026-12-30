@@ -98,6 +98,9 @@ priv fn nodes_in(raw: str) -> u64 {
     n
 }
 
+/// How much longer a fresh id can make an element.
+const NEW_ID: u64 = 12
+
 /// More than any limit.
 const NEVER: u64 = 1_099_511_627_776
 
@@ -116,6 +119,14 @@ pub fn weigh(p: Paragraph, c: Costs) -> Weight {
         out: 4 * c.prefix + 32 + p.attrs.len() + p.props.len() + p.section.len() + extra,
         nodes: 4 + nodes_in(p.props) + nodes_in(p.section),
     }
+    // Properties can hold tracked changes of the paragraph itself, whose copies get ids of their own.
+    let marks = NEW_ID * nodes_in(p.props)
+    w.held += 2 * marks
+    w.out += marks
+    // A section break needs properties around it.
+    if p.section != "" && p.props == "" { w.held += 2 * c.prefix + 11 + PIECE }
+    // Reading adds an item to type into where there is none.
+    if !p.inlines.any({ it => it is .Text { .. } }) { w.held += ITEM + PIECE }
     let mixed = is_mixed(p)
     // With `mixed`, for the paragraph and each open container: the scope inside it, whose cost includes that
     // of the scopes around it when it was read, and the cost of all others around it now.
@@ -124,12 +135,15 @@ pub fn weigh(p: Paragraph, c: Costs) -> Weight {
         match it {
             .Text { text, props, attrs, fmt, scope } => if text.len() == 0 {
                 // If there is no text at all, this goes into the paragraph's mark, and is read as part of the paragraph's
-                // properties and as an item.
-                if props != "" || fmt != 0 {
-                    let mark = 6 * c.prefix + 40 + props.len() + c.format + 2 * c.of(scope).text
-                    w.held += 2 * mark
+                // properties and as an item. It is not much: a paste can make a hundred thousand of these.
+                // The mark may have a format of its own to turn off.
+                if props != "" || fmt != 0 || p.props != "" {
+                    let more = c.format + 2 * c.of(scope).text
+                    // `w:pPr` around it.
+                    let mark = props.len() + more + 2 * c.prefix + 11
+                    w.held += mark + more + PIECE + (if props == "" { PIECE } else { 0 })
                     w.out += mark
-                    w.nodes += nodes_in(props) + 14
+                    w.nodes += nodes_in(props) + (if props == "" { 9 } else { 7 })
                 }
             } else {
                 let more = if fmt != 0 || props != "" { c.format } else { 0 }

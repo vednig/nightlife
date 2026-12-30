@@ -288,3 +288,10 @@ test "FF-012: writing the format of an empty line keeps everything else in the p
     change(mut d, { mut m => try m.delete_text(0, 0, 1) })?
     assert saves(d) && typing_gets(Docx.open(d.save()?)?, 0)?.1.contains("glow")
 }
+
+test "SEC-33: blank lines are only refused for their size when they are close to too large" {
+    let d = doc_of("<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>abc</w:t></w:r></w:p>")?
+    change(mut d, { mut m => try m.insert_text(0, 3, "\n".repeat(150_000)) })?
+    let again = Docx.open(d.save()?)?
+    assert again.doc.paragraph_count() == 150_001 && typing_gets(again, 150_000)?.0 == 1
+}
