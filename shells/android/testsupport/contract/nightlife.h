@@ -1,6 +1,6 @@
-/* Verbatim copy of bridge/include/nightlife.h v1.4 (core 986fe57), for building the test double. */
+/* Verbatim copy of bridge/include/nightlife.h v1.5 (core 38d9d61), for building the test double. */
 /*
- * Nightlife core — C ABI v1.4. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
+ * Nightlife core — C ABI v1.5. Normative header, maintained by hand; docs/BRIDGE.md is the contract.
  * bridge/tests/header_diff.sh checks these prototypes against the ones the Blood compiler emits.
  *
  * Rules that hold for every function
@@ -38,7 +38,7 @@ extern "C" {
 #endif
 
 #define NL_ABI_MAJOR 1
-#define NL_ABI_MINOR 4
+#define NL_ABI_MINOR 5
 
 #define NL_OK 0
 #define NL_E_INVALID_HANDLE 1
@@ -66,7 +66,7 @@ extern "C" {
 
 /* ---- Version and context ---- */
 
-/* (major << 16) | minor; v1.4 is 0x00010004. */
+/* (major << 16) | minor; v1.5 is 0x00010005. */
 uint32_t nl_abi_version(void);
 /* NL_E_VERSION if the major version differs or client_minor is newer than the core's. */
 int32_t nl_ctx_new(uint32_t client_major, uint32_t client_minor, uint64_t *out_ctx);

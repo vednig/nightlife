@@ -28,6 +28,7 @@ import org.nightlife.nightword.editor.MAX_CLIP_CHARS
 import org.nightlife.nightword.editor.TextClipboard
 import org.nightlife.nightword.editor.copyTo
 import org.nightlife.nightword.editor.cutTo
+import org.nightlife.nightword.editor.pasteText
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.Pos
 import org.nightlife.nightword.view.PageModel
@@ -780,16 +781,7 @@ abstract class CoreContractChecks {
     @Test fun theCommitTheRealCoreRefusesChangesNothingAndIsNotJournalled() {
         assumeTrue("The test double refuses no commit", !fakeCore)
         val calls = ArrayList<String>()
-        val spy = object : NlNative by JniNative {
-            override fun txnDeleteText(ctx: Long, txn: Long, para: Long, offset: Long, length: Long): Int =
-                JniNative.txnDeleteText(ctx, txn, para, offset, length).also { calls += "delete $para $offset $length: $it" }
-
-            override fun txnCommit(ctx: Long, txn: Long): Int =
-                JniNative.txnCommit(ctx, txn).also { calls += "commit: $it" }
-
-            override fun txnAbort(ctx: Long, txn: Long): Int =
-                JniNative.txnAbort(ctx, txn).also { calls += "abort: $it" }
-        }
+        val spy = recordingCalls(calls)
         NightlifeCore(spy).use { spied ->
             val start = Fixtures.refusedCommit()
             val doc = spied.openDocx(start)
@@ -838,6 +830,159 @@ abstract class CoreContractChecks {
             assertTrue(complete)
             assertEquals(session.index.paragraphs, spied.paragraphs(again))
         }
+    }
+
+    /** The real core, with each call that changes a document written to [calls] with its status. */
+    private fun recordingCalls(calls: MutableList<String>): NlNative = object : NlNative by JniNative {
+        override fun txnInsertText(ctx: Long, txn: Long, para: Long, offset: Long, text: ByteArray): Int =
+            JniNative.txnInsertText(ctx, txn, para, offset, text).also { calls += "insert $para $offset: $it" }
+
+        override fun txnDeleteText(ctx: Long, txn: Long, para: Long, offset: Long, length: Long): Int =
+            JniNative.txnDeleteText(ctx, txn, para, offset, length).also { calls += "delete $para $offset $length: $it" }
+
+        override fun txnSetFormat(ctx: Long, txn: Long, para: Long, offset: Long, length: Long, mask: Int, values: Int): Int =
+            JniNative.txnSetFormat(ctx, txn, para, offset, length, mask, values)
+                .also { calls += "format $para $offset $length: $it" }
+
+        override fun txnCommit(ctx: Long, txn: Long): Int =
+            JniNative.txnCommit(ctx, txn).also { calls += "commit: $it" }
+
+        override fun txnAbort(ctx: Long, txn: Long): Int =
+            JniNative.txnAbort(ctx, txn).also { calls += "abort: $it" }
+    }
+
+    // ---- content the core does not let be changed (v1.5) ----
+
+    /**
+     * Text in a content control that is bound to data or locked: the core refuses the call and leaves the
+     * transaction open, which the shell aborts, so that nothing of a larger edit is kept either.
+     */
+    @Test fun textInABoundOrLockedControlIsRefusedAndNeitherKeptNorJournalled() {
+        assumeTrue("The test double has no content controls", !fakeCore)
+        val sentence = "This part of the document is locked or linked to other data, so it can't be changed here. " +
+            "Nothing was changed."
+        val calls = ArrayList<String>()
+        NightlifeCore(recordingCalls(calls)).use { spied ->
+            val start = Fixtures.contentControls()
+            val doc = spied.openDocx(start)
+            val file = File.createTempFile("journal", null).also { it.delete() }
+            val autosave = Autosave(spied, EditJournal(file), dirty = { spied.isDirty(doc) }, onFailure = { throw it })
+            val session = EditorSession(spied, doc)
+            autosave.follow(doc, null, start, dirty = false)
+            assertEquals(
+                listOf(
+                    "Report: Old Title.", "Customer Example Ltd pays.", "Approved wording and free text",
+                    "Name: Click here to enter a name", "The control stays, its text is free",
+                ),
+                session.index.paragraphs,
+            )
+            fun readOnly() = spied.fidelityReport(doc).unsupported.single { it.construct == "w:sdt-read-only" }
+            assertEquals(3, readOnly().count)
+            // A step to redo, which must survive.
+            session.select(Pos(4, 0))
+            session.insert("x")
+            assertTrue(session.undo())
+
+            fun assertRefused(what: String, edit: () -> Unit) {
+                val text = session.index.text
+                val selection = session.anchor to session.caret
+                val format = session.format
+                val saved = Fixtures.documentXml(spied.saveDocx(doc))
+                val journal = file.readBytes()
+                calls.clear()
+                val error = assertThrows(what, NightlifeError.Unsupported::class.java) { edit() }
+                assertEquals(what, sentence, error.message)
+                // Refused at a call, then aborted: never committed.
+                assertTrue("$what: $calls", calls.size >= 2 && calls[calls.size - 2].endsWith(": 5"))
+                assertEquals("$what: $calls", "abort: 0", calls.last())
+                assertTrue("$what: $calls", calls.none { it.startsWith("commit") })
+                assertEquals(what, text, session.index.text)
+                assertEquals(what, text, spied.paragraphs(doc).joinToString("\n"))
+                assertEquals(what, selection, session.anchor to session.caret)
+                assertEquals(what, format, session.format)
+                assertFalse(what, spied.isDirty(doc))
+                assertEquals(what, saved, Fixtures.documentXml(spied.saveDocx(doc)))
+                assertArrayEquals("$what wrote to the journal", journal, file.readBytes())
+            }
+            fun at(para: Int, from: Int, to: Int = from) = session.select(Pos(para, from), Pos(para, to))
+
+            // Paragraph, first byte and length of the text of each read-only control.
+            for ((para, from, length) in listOf(Triple(0, 8, 9), Triple(1, 9, 11), Triple(2, 0, 16))) {
+                at(para, from + 2)
+                assertRefused("typing") { session.insert("x") }
+                assertRefused("Enter") { session.insert("\n") }
+                assertRefused("Backspace") { session.backspace() }
+                assertRefused("Delete") { session.deleteForward() }
+                assertRefused("the keyboard's delete") { session.deleteAround(1, 1) }
+                assertRefused("a paste") { session.pasteText("pasted\ntext") }
+                at(para, from, from + length)
+                assertRefused("bold") { session.toggle(1) }
+                assertRefused("typing over it") { session.insert("new") }
+                // The text reaches the clipboard, and stays in the document.
+                val clipboard = MemoryClipboard()
+                assertRefused("a cut") { session.cutTo(clipboard) }
+                assertEquals(session.index.text.substring(session.selectionStart, session.selectionEnd), clipboard.held)
+            }
+            // Bold from the last character of one paragraph into a control: the first part was accepted by
+            // the core before the second was refused, and neither stays.
+            session.select(Pos(0, 17), Pos(1, 12))
+            assertRefused("bold into a control") { session.toggle(1) }
+            assertEquals(listOf("format 0 17 1: 0", "format 1 0 12: 5", "abort: 0"), calls)
+
+            // A keyboard marks a word of a control to correct it. The mark is dropped with the refusal, so the
+            // next word typed goes to the caret and is not tried on the same text again.
+            at(4, 0)
+            session.setComposingRegion(8, 11)
+            assertRefused("a correction") { session.commit("New") }
+            assertEquals(null, session.composingRange)
+
+            assertTrue("The step to redo is still there", session.redo())
+            assertEquals("xThe control stays, its text is free", session.index.paragraphs[4])
+            session.commit("y")
+            // Beside a control, and in the prompt.
+            at(0, 8)
+            session.setComposing("on")
+            session.setComposing("on ")
+            session.finishComposing()
+            at(2, 16)
+            session.insert(",")
+            at(3, 6, 32)
+            session.insert("Carol")
+            assertEquals("Report: on Old Title.", session.index.paragraphs[0])
+            assertEquals("Approved wording, and free text", session.index.paragraphs[2])
+            assertEquals("Name: Carol", session.index.paragraphs[3])
+            assertEquals(3, readOnly().count)
+            val (again, complete) = spied.rebuild(EditJournal(file).read()!!)
+            assertTrue(complete)
+            assertEquals(session.index.paragraphs, spied.paragraphs(again))
+            assertEquals(session.index.paragraphs, spied.paragraphs(spied.openDocx(spied.saveDocx(doc))))
+        }
+    }
+
+    @Test fun aParagraphTheCoreKeepsWholeIsABoxBetweenParagraphsThatCanBeEdited() {
+        assumeTrue("The test double has no tracked changes", !fakeCore)
+        val doc = core.openDocx(Fixtures.crowdedEnd())
+        val session = EditorSession(core, doc)
+        fun assertBoxBetween() {
+            val list = session.geometry.list
+            val box = list.blocks.single()
+            assertEquals("Paragraph \u2014 not editable in this version", box.label)
+            assertTrue(box.height > 0)
+            val (first, second) = list.lines
+            assertTrue(first.y + first.height <= box.y && box.y + box.height <= second.y)
+        }
+        // It has no number: the paragraphs around it are the document's two.
+        assertEquals(listOf("before", "after"), session.index.paragraphs)
+        assertBoxBetween()
+        session.select(Pos(0, 6))
+        session.moveHorizontal(forward = true, extend = false)
+        assertEquals(Pos(1, 0), session.caret)
+        session.insert("and ")
+        assertEquals(listOf("before", "and after"), session.index.paragraphs)
+        assertBoxBetween()
+        val again = core.openDocx(core.saveDocx(doc))
+        assertEquals(listOf("before", "and after"), core.paragraphs(again))
+        assertEquals(1, EditorSession(core, again).geometry.list.blocks.size)
     }
 
     /**

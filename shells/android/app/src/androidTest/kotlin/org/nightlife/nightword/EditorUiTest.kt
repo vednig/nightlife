@@ -620,22 +620,23 @@ class EditorUiTest {
         assertTrue(Fixtures.documentXml(source.readBytes()).contains("Changed"))
     }
 
-    @Test fun aCommitTheCoreRefusesIsSaidOnScreenAndNotJournalled() {
-        val source = file("refused-commit.docx", Fixtures.refusedCommit())
+    /**
+     * Backspace at [caret] is an edit the core refuses: its [sentence] is on screen, and neither the
+     * document nor the edit journal has changed. The journal is then shown to be the one in use.
+     */
+    private fun assertBackspaceRefused(source: File, caret: (String) -> Int, sentence: String, shot: String) {
         open(source)
         val journal = File(context.filesDir, "draft/journal")
         val text = text()
-        // The start of the second paragraph, where Backspace joins it to the first.
-        val caret = text.indexOf('\n') + 1
-        ime { it.setSelection(caret, caret) }
+        val at = caret(text)
+        ime { it.setSelection(at, at) }
         val journalled = journal.readBytes()
 
         key(KeyEvent.KEYCODE_DEL)
         await("the refusal") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Error } }
         compose.waitForIdle()
-        compose.onNodeWithText("This change can't be saved correctly, so it was not made. Nothing was changed.")
-            .assertIsDisplayed()
-        screenshot("20-refused-commit")
+        compose.onNodeWithText(sentence).assertIsDisplayed()
+        screenshot(shot)
         assertEquals(text, text())
         assertFalse(onActivity { it.editor.dirty })
         assertArrayEquals("The refused edit was journalled", journalled, journal.readBytes())
@@ -644,11 +645,39 @@ class EditorUiTest {
         await("the dialog to close") { onActivity { it.editor.dialog == null } }
         compose.waitForIdle()
         await("window focus") { onActivity { it.hasWindowFocus() } }
-        assertEquals(caret to caret, onView { it.session!!.selectionStart to it.session!!.selectionEnd })
-        // The journal is the one in use: the next edit, at the same place, reaches it.
+        assertEquals(at to at, onView { it.session!!.selectionStart to it.session!!.selectionEnd })
+        // The next edit, at the start of the document, is accepted and reaches the journal.
+        ime { it.setSelection(0, 0) }
         ime { it.commitText("Now: ", 1) }
-        awaitText(text.substring(0, caret) + "Now: " + text.substring(caret))
+        awaitText("Now: $text")
         assertFalse(journalled.contentEquals(journal.readBytes()))
+    }
+
+    /** The start of the second paragraph, where Backspace would join it to the first. */
+    @Test fun aCommitTheCoreRefusesIsSaidOnScreenAndNotJournalled() = assertBackspaceRefused(
+        file("refused-commit.docx", Fixtures.refusedCommit()),
+        { it.indexOf('\n') + 1 },
+        "This change can't be saved correctly, so it was not made. Nothing was changed.",
+        "20-refused-commit",
+    )
+
+    /** Inside the title that is bound to the file's data. */
+    @Test fun textLinkedToOtherDataSaysSoOnScreenAndIsNotJournalled() = assertBackspaceRefused(
+        file("content-controls.docx", Fixtures.contentControls()),
+        { it.indexOf("Old Title") + 3 },
+        "This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed.",
+        "21-locked-content",
+    )
+
+    @Test fun aParagraphThatCannotBeEditedIsDrawnAsALabelledBox() {
+        open(file("crowded-end.docx", Fixtures.crowdedEnd()))
+        onView { view ->
+            val block = view.session!!.geometry.list.blocks.single()
+            assertEquals("Paragraph \u2014 not editable in this version", block.label)
+            val provider = view.accessibilityNodeProvider!!
+            assertEquals(block.label, provider.createAccessibilityNodeInfo(block.y)!!.contentDescription.toString())
+        }
+        screenshot("22-paragraph-kept-whole")
     }
 
     @Test fun theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp() {

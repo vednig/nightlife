@@ -7,9 +7,18 @@ import java.util.zip.ZipOutputStream
 
 /** Minimal synthetic DOCX files for the on-device tests. */
 object Fixtures {
-    /** `tests/corpus/refused-commit.docx` of core 986fe57: the real core refuses one edit of it at commit. */
-    fun refusedCommit(): ByteArray =
-        Fixtures::class.java.getResourceAsStream("/refused-commit.docx")!!.use { it.readBytes() }
+    // Files of the core's test corpus (tests/corpus of 38d9d61), byte for byte.
+    private fun corpus(name: String): ByteArray =
+        Fixtures::class.java.getResourceAsStream("/$name")!!.use { it.readBytes() }
+
+    /** The real core refuses one edit of it at commit. */
+    fun refusedCommit(): ByteArray = corpus("refused-commit.docx")
+
+    /** Content controls bound to data, locked, showing a prompt, and only locked against removal. */
+    fun contentControls(): ByteArray = corpus("22-content-controls.docx")
+
+    /** A paragraph with more tracked changes at its end than the format has, between two plain ones. */
+    fun crowdedEnd(): ByteArray = corpus("26-crowded-end.docx")
 
     fun docx(body: String, signed: Boolean = false): ByteArray {
         val out = ByteArrayOutputStream()

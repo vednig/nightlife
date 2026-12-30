@@ -109,7 +109,8 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     /**
      * Runs [block] inside one transaction (one undo step). Any failure leaves the document as it was.
      * A commit the core refuses ([NightlifeError.Unsupported]) has been undone and closed by the core
-     * itself; every other failure is aborted here. Either way [onEdit] is not told of it.
+     * itself. Every other failure is aborted here, a refused edit included, whose transaction the core
+     * leaves open (docs/BRIDGE.md, v1.5), so that nothing of it is kept. Either way [onEdit] is not told.
      */
     fun <T> transaction(doc: Long, block: Transaction.() -> T): T {
         val txn = handle { native.txnBegin(ctx, doc, it) }

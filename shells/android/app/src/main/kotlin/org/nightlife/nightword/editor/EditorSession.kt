@@ -375,8 +375,13 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
                     mutated()
                     anchor = previousAnchor
                     caret = previousCaret
+                    composition = previous
+                } else {
+                    // A region over text that could not be replaced: left marked, the next typing would
+                    // try to replace it again.
+                    composition = null
+                    changed(false)
                 }
-                composition = previous
                 throw e
             }
             c.applied = true

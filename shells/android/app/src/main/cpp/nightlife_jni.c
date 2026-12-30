@@ -8,8 +8,8 @@
 
 #include "nightlife.h"
 
-#if NL_ABI_MAJOR != 1 || NL_ABI_MINOR < 4
-#error "The shell needs the nightlife.h of contract 1.4 or later"
+#if NL_ABI_MAJOR != 1 || NL_ABI_MINOR < 5
+#error "The shell needs the nightlife.h of contract 1.5 or later"
 #endif
 
 JNIEXPORT jint JNICALL
