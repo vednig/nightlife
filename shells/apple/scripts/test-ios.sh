@@ -18,7 +18,7 @@ only=(); for test in "$@"; do case $test in MobileHostedTests*) bundle=NightWord
 result="build/ios-$config-$$.xcresult"; rm -rf "$result"
 xcodebuild test-without-building -project NightWord.xcodeproj -scheme NightWordMobile -configuration "$config" \
     -destination "platform=iOS Simulator,id=$device" -derivedDataPath build/xcode -resultBundlePath "$result" \
-    -parallel-testing-enabled NO ${NL_ITERATIONS:+-test-iterations "$NL_ITERATIONS"} ${only[@]+"${only[@]}"} > "build/ui-$config.log" 2>&1
+    -parallel-testing-enabled NO ${NL_ITERATIONS:+-test-iterations "$NL_ITERATIONS"} ${only[@]+"${only[@]}"} > "build/ui-$config-$device.log" 2>&1
 status=$?
 shots=$(mktemp -d "$PWD/build/shots.XXXX")
 xcrun xcresulttool export attachments --path "$result" --output-path "$shots" > /dev/null
@@ -31,5 +31,5 @@ for test in json.loads((source / "manifest.json").read_text()):
         if name.endswith(".png"): shutil.copy(source / item["exportedFileName"], out / name)
 P
 rm -rf "$shots" "$result"
-grep -E "Test Case.*(passed|failed)|error:|Executed|NOTE " "build/ui-$config.log" | sort -u
+grep -E "Test Case.*(passed|failed)|error:|Executed|NOTE " "build/ui-$config-$device.log" | sort -u
 exit $status

@@ -469,7 +469,7 @@ final class KitTests: XCTestCase {
         XCTAssertEqual(errors.count, 1)
         print("NOTE refused: \(error.errorDescription!) | \(error.failureReason!)")
         XCTAssertEqual(error.errorDescription, "NightWord couldn’t make that change.")
-        XCTAssertTrue(error.failureReason!.contains("too large"))
+        XCTAssertTrue(error.failureReason!.contains("Nothing was changed."), "the core's own sentence")
         XCTAssertNil(core.trap)
         editor.insert("!")
         XCTAssertEqual(try text(editor), ["keep!"])
@@ -478,7 +478,7 @@ final class KitTests: XCTestCase {
         XCTAssertEqual(errors.count, 1)
     }
 
-    /// Typing, deleting and formatting in a paragraph over the core's limit are each refused.
+    /// Typing and formatting in a paragraph over the core's limit are refused; deleting from it is not.
     func testRefusedEditsInAHugeParagraph() throws {
         guard ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] != "fake" else { throw XCTSkip("the double has no limits") }
         let editor = try open("huge-paragraph.docx")
@@ -487,7 +487,6 @@ final class KitTests: XCTestCase {
         let word = (TextPosition(para: 0, byte: 5), TextPosition(para: 0, byte: 9))
         let edits: [(String, () -> Void)] = [
             ("insert", { editor.select(anchor: word.0, head: word.0); editor.insert("x") }),
-            ("delete", { editor.select(anchor: word.0, head: word.1); editor.deleteBackward() }),
             ("format", { editor.select(anchor: word.0, head: word.1); editor.toggle(.bold) }),
         ]
         for (name, edit) in edits {
@@ -500,6 +499,11 @@ final class KitTests: XCTestCase {
         }
         print("NOTE huge paragraph: \((errors.first as? EditRefused)?.failureReason ?? "-")")
         errors = []
+        editor.select(anchor: word.0, head: word.1)
+        editor.deleteBackward()
+        XCTAssertEqual(try editor.document.paragraphText(0).utf8.count, 3_499_996)
+        XCTAssertTrue(editor.undo())
+        XCTAssertEqual(try editor.document.paragraphText(0).utf8.count, 3_500_000)
         editor.move(.documentEnd)
         editor.insert("!")
         XCTAssertEqual(try editor.document.paragraphText(1), "After it.!")

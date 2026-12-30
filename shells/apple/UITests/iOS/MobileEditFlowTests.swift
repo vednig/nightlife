@@ -31,7 +31,8 @@ final class MobileEditFlowTests: XCTestCase {
 
     /// Taps the canvas until it has focus. VoiceOver's label is what finds it.
     private func focus() {
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        // Near the top, but never off screen: a long document's canvas is tens of thousands of points tall.
+        canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: canvas.frame.width / 2, dy: min(canvas.frame.height * 0.05, 200))).tap()
         _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
         // First use shows the keyboard's own tip about sliding to type.
         let tip = app.buttons["Continue"].firstMatch
@@ -175,17 +176,41 @@ final class MobileEditFlowTests: XCTestCase {
         pickFromFiles("long")
         wait(for: [expectation(for: NSPredicate { _, _ in self.text.hasPrefix("0. The") }, evaluatedWith: nil)], timeout: 15)
         focus()
-        let spot = canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: canvas.frame.width / 2, dy: 200))
+        let spot = canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: canvas.frame.width / 2, dy: 260)) // not where focus() tapped
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Select All'")).firstMatch
         spot.tap()
         sleep(1)
+        XCTAssertFalse(all.exists, "the first tap only moves the caret")
         spot.tap()
-        let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Select All'")).firstMatch
         if !all.waitForExistence(timeout: 5) { attach("no-select-all") }
         XCTAssertTrue(all.exists)
         all.tap()
         for _ in 0..<3 { app.swipeUp(velocity: .fast) }
         sleep(2)
         attach("17-long-selection")
+    }
+
+    /// UIKit opens the menu itself only when the finger lifts within about 0.07 s, and a person's often doesn't.
+    func testTapOnTheCaretOpensTheEditMenuHoweverLongTheTouch() {
+        file("menu.file.open")
+        pickFromFiles("long")
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text.hasPrefix("0. The") }, evaluatedWith: nil)], timeout: 15)
+        focus()
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Select All'"))
+        for (index, touch) in [0.02, 0.15, 0.02, 0.15].enumerated() {
+            let spot = canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: canvas.frame.width / 3, dy: 130 + CGFloat(index) * 38))
+            spot.tap()
+            sleep(1)
+            XCTAssertFalse(all.firstMatch.exists, "the first tap only moves the caret")
+            spot.press(forDuration: touch)
+            XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 3), "touch of \(touch) s")
+            sleep(1)
+            if index == 1 { attach("24-edit-menu") }
+            XCTAssertEqual(app.descendants(matching: .menuItem).matching(NSPredicate(format: "label == 'Select All'")).count, 1, "one menu")
+            spot.press(forDuration: touch)
+            sleep(1)
+            XCTAssertFalse(all.firstMatch.exists, "a further tap closes it, after a touch of \(touch) s")
+        }
     }
 
     func testPinchChangesThePageSizeOnly() {

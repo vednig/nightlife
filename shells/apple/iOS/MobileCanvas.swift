@@ -127,6 +127,8 @@ final class MobileCanvasScrollView: UIScrollView {
 private final class Position: UITextPosition {
     let offset: Int
     init(_ offset: Int) { self.offset = offset }
+    override func isEqual(_ other: Any?) -> Bool { (other as? Position)?.offset == offset }
+    override var hash: Int { offset }
 }
 
 private final class Range: UITextRange {
@@ -135,6 +137,9 @@ private final class Range: UITextRange {
     override var start: UITextPosition { Position(range.location) }
     override var end: UITextPosition { Position(NSMaxRange(range)) }
     override var isEmpty: Bool { range.length == 0 }
+    /// UIKit compares ranges with this, and without it sets the selection again to what it was.
+    override func isEqual(_ other: Any?) -> Bool { (other as? Range)?.range == range }
+    override var hash: Int { range.hashValue }
 }
 
 private final class SelectionRect: UITextSelectionRect {
@@ -195,7 +200,7 @@ private final class Tokenizer: UITextInputStringTokenizer {
 
 /// The page on iOS. Full UITextInput: the system supplies caret, handles, loupe, edit menu and
 /// input methods through UITextInteraction. Offsets are UTF-16 in the text the input method sees.
-final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate {
+final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEditMenuInteractionDelegate {
     private let editor: EditorController
     private let surface = PageSurface()
     var changed: (() -> Void)?
@@ -223,6 +228,12 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate {
         doubleTap.cancelsTouchesInView = false
         doubleTap.delegate = self
         addGestureRecognizer(doubleTap)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        addGestureRecognizer(tap)
+        caretTap = tap
+        addInteraction(caretMenu)
         accessibilityLabel = "Document"
         accessibilityIdentifier = "document.canvas"
         editor.onTextWillChange = { [weak self] in self?.tellKeyboard { $0.textWillChange($1) } }
@@ -256,6 +267,49 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    // MARK: The edit menu for a tap on the caret
+
+    private weak var caretTap: UITapGestureRecognizer?
+    private lazy var caretMenu = UIEditMenuInteraction(delegate: self)
+    /// The caret when the finger came down, if a tap there should open the menu.
+    private var touchedCaret: NSRange?
+    private var menuIsOpen = false
+    private var touches = 0
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === caretTap {
+            touches += 1
+            let caret = editor.inputSelection
+            touchedCaret = isFirstResponder && !menuIsOpen && editor.marked == nil && caret.length == 0 ? caret : nil
+        }
+        return true
+    }
+
+    /// A tap that leaves the caret where it was opens the edit menu. The system does that itself only for
+    /// touches under about 0.07 s. A longer one near the caret goes to its caret-dragging gesture, which
+    /// opens the menu in a UITextView but not in a custom text view. The system's menu, when it comes, is
+    /// there 0.2 s after the finger lifts.
+    @objc private func tapped(_ gesture: UITapGestureRecognizer) {
+        guard let caret = touchedCaret else { return }
+        let touch = touches
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self, touch == self.touches, !self.menuIsOpen, self.isFirstResponder,
+                  self.editor.marked == nil, self.editor.inputSelection == caret else { return }
+            let box = self.caretRect(for: Position(caret.location))
+            self.caretMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: box.midX, y: box.minY)))
+        }
+    }
+
+    // The system's own menu.
+    func willPresentEditMenu(animator: any UIEditMenuInteractionAnimating) { menuIsOpen = true }
+    func willDismissEditMenu(animator: any UIEditMenuInteractionAnimating) { menuIsOpen = false }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration) -> CGRect {
+        caretRect(for: Position(NSMaxRange(editor.inputSelection)))
+    }
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willPresentMenuFor configuration: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) { menuIsOpen = true }
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) { menuIsOpen = false }
 
     private func updateSelectionDisplay() {
         for case let display as UITextSelectionDisplayInteraction in interactions { display.setNeedsSelectionUpdate() }

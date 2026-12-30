@@ -89,7 +89,11 @@ struct DocumentScreen: View {
     private var modeButton: some View {
         let other: PageMode = mode == .page ? .reflow : .page
         return Button { model.pageMode = other } label: {
-            Label(mode.rawValue, systemImage: mode == .page ? "doc.text" : "text.justify.left").labelStyle(.titleAndIcon)
+            // Not a Label: a toolbar shows only its icon, and the view has to be named (DR-0006).
+            HStack(spacing: 4) {
+                Image(systemName: mode == .page ? "doc.text" : "text.justify.left")
+                Text(mode.rawValue)
+            }
         }
         .accessibilityLabel("View: \(mode.rawValue)")
         .accessibilityHint("Changes to \(other.rawValue) view")
