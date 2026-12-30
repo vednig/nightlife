@@ -1,27 +1,28 @@
-	 Executed 19 tests, with 0 failures (0 unexpected) in 33.695 (33.704) seconds
-	 Executed 19 tests, with 0 failures (0 unexpected) in 33.695 (33.705) seconds
+	 Executed 19 tests, with 0 failures (0 unexpected) in 33.509 (33.518) seconds
+	 Executed 19 tests, with 0 failures (0 unexpected) in 33.509 (33.519) seconds
+	 Executed 19 tests, with 0 failures (0 unexpected) in 33.509 (33.520) seconds
 CORRUPT ["The document “corrupt.docx” could not be opened. This file is damaged or is not a DOCX document, so it cannot be opened.", "This file is damaged or is not a DOCX document, so it cannot be opened.", ""]
 MENUS NightWord[] | About NightWord[] | [] | Settings…[,] | [] | Services[] | [] | Hide NightWord[h] | Hide Others[h] | Show All[] | [] | Quit NightWord[q] | File[] | New[n] | Open…[o] | Open Recent[] | [] | Clear Menu[] | [] | Close[w] | Save[s] | Save As…[s] | [] | Info[] | Edit[] | Undo[z] | Redo[z] | [] | Cut[x] | Copy[c] | Paste[v] | Delete[] | Select All[a] | [] | AutoFill[] | Contact…[] | Passwords…[] | Start Dictation…[🎤] | Start Dictation…[d] | Emoji & Symbols[ ] | Emoji & Symbols[ ] | Emoji & Symbols[e] | View[] | Format[] | Bold[b] | Italic[i] | Underline[u] | Window[] | Minimize[m] | Zoom[] | [] | Bring All to Front[] | [] | Untitled[] | Help[] | NightWord Help[?] | Toggle Sidebar[s]
 NOTE core is the test double: false
 NOTE this core reports content_loss=false; warning path not exercised
-TIMING keystroke-to-paint long.docx lines=3300 0.0114044166 seconds
-TIMING keystroke-to-paint sample.docx lines=7 0.0014323354 seconds
-Test Case '-[NightWordHostedTests.HostedTests testAccessibility]' passed (0.534 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testAppearancesAndResize]' passed (6.895 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testClosingAnEditedDocumentAsks]' passed (1.872 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testCorruptFileFailsWithAReadableMessage]' passed (1.573 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testEditingKeys]' passed (1.102 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testFailedSaveStaysEdited]' passed (0.301 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testFidelityBannerDetailsAndLossWarning]' passed (3.049 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testInputMethodComposition]' passed (1.593 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testLongDocumentScrolls]' passed (4.342 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testMenuBarMirrorsTheRegistry]' passed (0.234 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testMenuCommandsFollowTheFrontDocument]' passed (0.835 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testMouseSelection]' passed (1.566 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testOpenTypeBoldUndoSaveAsReopen]' passed (5.133 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testPasteboard]' passed (0.317 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testRefusedCompositionStaysAndStopsASave]' passed (0.915 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testRefusedEditShowsAMessageAndKeepsTheDocument]' passed (1.844 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testReportsKeystrokeToPaint]' passed (0.845 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testSaveCommandWritesInPlace]' passed (0.386 seconds).
-Test Case '-[NightWordHostedTests.HostedTests testToolbarFormatControl]' passed (0.358 seconds).
+TIMING keystroke-to-paint long.docx lines=3300 0.0114582 seconds
+TIMING keystroke-to-paint sample.docx lines=7 0.00143161875 seconds
+Test Case '-[NightWordHostedTests.HostedTests testAccessibility]' passed (0.414 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testAppearancesAndResize]' passed (6.907 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testClosingAnEditedDocumentAsks]' passed (1.870 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testCorruptFileFailsWithAReadableMessage]' passed (1.569 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testEditingKeys]' passed (1.084 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testFailedSaveStaysEdited]' passed (0.306 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testFidelityBannerDetailsAndLossWarning]' passed (3.065 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testInputMethodComposition]' passed (1.576 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testLongDocumentScrolls]' passed (4.345 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testMenuBarMirrorsTheRegistry]' passed (0.230 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testMenuCommandsFollowTheFrontDocument]' passed (0.842 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testMouseSelection]' passed (1.554 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testOpenTypeBoldUndoSaveAsReopen]' passed (5.110 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testPasteboard]' passed (0.322 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testRefusedCompositionStaysAndStopsASave]' passed (0.925 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testRefusedEditShowsAMessageAndKeepsTheDocument]' passed (1.805 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testReportsKeystrokeToPaint]' passed (0.826 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testSaveCommandWritesInPlace]' passed (0.378 seconds).
+Test Case '-[NightWordHostedTests.HostedTests testToolbarFormatControl]' passed (0.381 seconds).

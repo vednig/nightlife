@@ -25,6 +25,7 @@ final class MobileCanvasScrollView: UIScrollView {
         didSet {
             guard mode != oldValue else { return }
             isZoomed = false
+            updateColors()
             settle()
         }
     }
@@ -39,6 +40,11 @@ final class MobileCanvasScrollView: UIScrollView {
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (view: Self, _: UITraitCollection) in
             view.updateColors()
         }
+        // The user's text size (Dynamic Type) sets the size of the document's text too. A new choice replaces a pinch.
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: Self, _: UITraitCollection) in
+            view.isZoomed = false
+            view.settle()
+        }
         updateColors()
         canvas.changed = { [weak self] in self?.setNeedsLayout() }
         addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
@@ -48,7 +54,8 @@ final class MobileCanvasScrollView: UIScrollView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private func updateColors() {
-        backgroundColor = UIColor(cgColor: canvas.renderer.theme.canvas)
+        let theme = canvas.renderer.theme
+        backgroundColor = UIColor(cgColor: mode == .reflow ? theme.sheet : theme.canvas)
         canvas.setNeedsDisplay()
     }
 
@@ -86,7 +93,8 @@ final class MobileCanvasScrollView: UIScrollView {
     }
 
     /// Lays the document out for this view, screen width and zoom. Only this changes the width the core lays
-    /// out for, and it runs for a new view, rotation or resizing, and a finished zoom; typing never gets here.
+    /// out for, and it runs for a new view, rotation or resizing, another text size in the system's settings, and a
+    /// finished zoom; typing never gets here.
     private func settle() {
         guard bounds.width > 0 else { return }
         let first = contentOffset.y > 0 ? canvas.text(at: bounds.origin) : nil
@@ -368,16 +376,21 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEd
         let room = max(width - 2 * gutter, 1)
         switch mode {
         case .reflow:
-            // As large as text is elsewhere on a phone: 12-point text takes 16 points.
-            if !keepingScale { scale = 4 / 3 }
+            // As large as text is elsewhere on a phone, 12-point text taking 16 points, times the user's text size.
+            if !keepingScale { scale = 4 / 3 * userTextScale }
             editor.setTextWidth(Int(room / scale * 1000))
         case .page:
             editor.setTextWidth(nil)
-            // Full size or, on a narrower screen, as large as whole lines allow.
-            if !keepingScale { scale = min(1, room * 1000 / CGFloat(max(editor.displayList.page.textWidth, 1))) }
+            // Full size, or larger for a user who wants larger text, but only as large as whole lines allow.
+            if !keepingScale { scale = min(max(1, userTextScale), room * 1000 / CGFloat(max(editor.displayList.page.textWidth, 1))) }
         }
         updateSelectionDisplay()
         setNeedsDisplay()
+    }
+
+    /// 1 at the system's usual text size, up to 3.1 at the largest accessibility size.
+    private var userTextScale: CGFloat {
+        UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traitCollection) / 17
     }
 
     /// In Page view the whole page fits.
@@ -387,8 +400,11 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEd
 
     func fit(width: CGFloat) -> CGSize {
         let sheet = renderer.sheetSize
-        return CGSize(width: mode == .reflow ? width : max(width, sheet.width * scale + 2 * gutter), height: sheet.height * scale + 2 * gutter)
+        return CGSize(width: mode == .reflow ? width : max(width, sheet.width * scale + 2 * gutter), height: flow.height * scale + 2 * gutter)
     }
+
+    /// Reflow shows the text without the pages' margins.
+    private var flow: SheetFlow { SheetFlow(editor.displayList, continuous: mode == .reflow) }
 
     /// The left edge of the text on the sheet.
     var columnStart: CGFloat { CGFloat(editor.displayList.page.margin) / 1000 }
@@ -402,9 +418,9 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEd
     func frame(of position: TextPosition) -> CGRect { onPage(editor.caretRect(position)) }
 
     /// From this view's coordinates to the sheet's, and back.
-    func sheetPoint(_ point: CGPoint) -> CGPoint { CGPoint(x: (point.x - sheetOrigin.x) / scale, y: (point.y - sheetOrigin.y) / scale) }
+    func sheetPoint(_ point: CGPoint) -> CGPoint { CGPoint(x: (point.x - sheetOrigin.x) / scale, y: flow.sheet((point.y - sheetOrigin.y) / scale)) }
     func onPage(_ rect: CGRect) -> CGRect {
-        CGRect(x: rect.minX * scale + sheetOrigin.x, y: rect.minY * scale + sheetOrigin.y, width: rect.width * scale, height: rect.height * scale)
+        CGRect(x: rect.minX * scale + sheetOrigin.x, y: flow.shown(rect.minY) * scale + sheetOrigin.y, width: rect.width * scale, height: rect.height * scale)
     }
 
     var placeholders: [(label: String, frame: CGRect)] {
@@ -412,23 +428,32 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEd
     }
 
     private var sheetOrigin: CGPoint {
-        // Reflow shows the text only; the page's side margins are off the screen.
+        // In Reflow the page's side margins are off the screen.
         CGPoint(x: mode == .reflow ? gutter - columnStart * scale : ((bounds.width - renderer.sheetSize.width * scale) / 2).rounded(.down), y: gutter)
     }
 
     fileprivate func drawPage(_ rect: CGRect, in context: CGContext) {
         let part = editor.part(covering: heights(rect))
         let renderer = PageRenderer(displayList: part.displayList, theme: theme), origin = sheetOrigin
-        context.setFillColor(renderer.theme.canvas)
+        let flow = SheetFlow(part.displayList, continuous: mode == .reflow)
+        context.setFillColor(flow.continuous ? renderer.theme.sheet : renderer.theme.canvas)
         context.fill(rect)
         context.translateBy(x: origin.x, y: origin.y)
         context.scaleBy(x: scale, y: scale)
-        renderer.drawSheet(in: context, focused: isFirstResponder)
-        let dirty = CGRect(origin: sheetPoint(rect.origin), size: CGSize(width: rect.width / scale, height: rect.height / scale))
-        renderer.drawPlaceholders(in: context, dirty: dirty)
-        renderer.drawText(in: context, dirty: dirty)
-        if let marked = editor.marked {
-            renderer.drawMarked(renderer.layoutMarked(marked, at: editor.caretRect(editor.head)), in: context)
+        if !flow.continuous { renderer.drawSheet(in: context, focused: isFirstResponder) }
+        let left = (rect.minX - origin.x) / scale, top = (rect.minY - origin.y) / scale
+        for piece in flow.pieces(top...top + rect.height / scale) {
+            let shown = CGRect(x: left, y: piece.shown.lowerBound, width: rect.width / scale, height: piece.shown.upperBound - piece.shown.lowerBound)
+            context.saveGState()
+            context.clip(to: shown)
+            context.translateBy(x: 0, y: -piece.offset)
+            let dirty = shown.offsetBy(dx: 0, dy: piece.offset)
+            renderer.drawPlaceholders(in: context, dirty: dirty)
+            renderer.drawText(in: context, dirty: dirty)
+            if let marked = editor.marked {
+                renderer.drawMarked(renderer.layoutMarked(marked, at: editor.caretRect(editor.head)), in: context)
+            }
+            context.restoreGState()
         }
     }
 
@@ -559,6 +584,12 @@ final class MobileCanvas: UIView, UITextInput, UIGestureRecognizerDelegate, UIEd
     func setBaseWritingDirection(_ direction: NSWritingDirection, for range: UITextRange) {}
 
     func caretRect(for position: UITextPosition) -> CGRect {
+        var caret = scaledCaretRect(for: position)
+        caret.size.width = 2 // at any text size
+        return caret
+    }
+
+    private func scaledCaretRect(for position: UITextPosition) -> CGRect {
         let offset = (position as! Position).offset
         if let marked = editor.marked, let range = editor.markedRange, offset > range.location, offset <= NSMaxRange(range) {
             var at = marked

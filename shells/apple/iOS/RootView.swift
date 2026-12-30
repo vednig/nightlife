@@ -72,12 +72,6 @@ struct DocumentScreen: View {
             }
             ToolbarItem(placement: .topBarLeading) { fileMenu }
             ToolbarItem(placement: .topBarTrailing) { modeButton }
-            if width == .regular {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    historyButton(.undo, enabled: editor.canUndo)
-                    historyButton(.redo, enabled: editor.canRedo)
-                }
-            }
         }
         .background { shortcuts }
     }
@@ -109,10 +103,6 @@ struct DocumentScreen: View {
             Button("Info", systemImage: "info.circle") { model.showsInfo = true }
         }
         .accessibilityIdentifier("file.menu")
-    }
-
-    private func historyButton(_ id: CommandID, enabled: Bool) -> some View {
-        Button(registry.label(id), systemImage: id.symbol) { model.run(id) }.disabled(!enabled)
     }
 
     /// The phone's command bar. It rides above the keyboard, and scrolls sideways at large text sizes.

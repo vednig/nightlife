@@ -527,6 +527,55 @@ final class KitTests: XCTestCase {
         XCTAssertEqual(try text(editor), ["keep this"])
     }
 
+    /// Reflow leaves out the pages' top and bottom margins, at the start and at every page break; Page keeps them.
+    func testReflowRunsOnOverPageBreaks() throws {
+        let editor = try open("long.docx")
+        editor.setTextWidth(283_000)
+        editor.show(0..<5_000_000)
+        let list = editor.displayList, flow = SheetFlow(list, continuous: true), page = SheetFlow(list, continuous: false)
+        XCTAssertEqual(list.lines[0].y, 72_000, "the core's lines include the margin")
+        XCTAssertGreaterThan(Set(list.lines.map { $0.y / list.page.h }).count, 5, "several pages")
+        print("NOTE last loaded line is shown at \(flow.shown(CGFloat(list.lines.last!.y) / 1000)) of \(flow.height)")
+        XCTAssertEqual(flow.shown(72), 0)
+        XCTAssertEqual(page.shown(72), 72)
+        XCTAssertEqual(page.height, CGFloat(list.sheetHeight) / 1000)
+        XCTAssertEqual(flow.height, CGFloat(list.pages * 648), accuracy: 0.001)
+        for (line, next) in zip(list.lines, list.lines.dropFirst()) {
+            let y = CGFloat(line.y) / 1000, h = CGFloat(line.h) / 1000
+            XCTAssertEqual(flow.sheet(flow.shown(y)), y, accuracy: 0.001)
+            XCTAssertEqual(flow.sheet(flow.shown(y + h / 2)), y + h / 2, accuracy: 0.001)
+            let gap = flow.shown(CGFloat(next.y) / 1000) - flow.shown(y) - h
+            XCTAssertTrue(gap > -0.01 && gap < h, "gap of \(gap) after line at \(y)")
+            // What is drawn is where a touch looks for it.
+            let shown = flow.shown(y)
+            let piece = try XCTUnwrap(flow.pieces(0...flow.height).first { $0.shown.contains(shown + h / 2) }, "\(shown)")
+            XCTAssertEqual(y - piece.offset, shown, accuracy: 0.001)
+        }
+        let pieces = flow.pieces(-10...2_000)
+        XCTAssertEqual(pieces.count, 4)
+        XCTAssertEqual(pieces.first?.shown.lowerBound, -10)
+        XCTAssertEqual(pieces.last?.shown.upperBound, 2_000)
+        for (a, b) in zip(pieces, pieces.dropFirst()) { XCTAssertEqual(a.shown.upperBound, b.shown.lowerBound) }
+        XCTAssertEqual(page.pieces(-10...2_000).count, 1)
+    }
+
+    /// The largest accessibility text size leaves about 90 points for a line on a phone.
+    func testLinesWrapAtTheLargestTextSize() throws {
+        let editor = try open("sample.docx")
+        editor.move(.documentEnd)
+        editor.insert("\nDonaudampfschifffahrtsgesellschaftskapitän")
+        editor.setTextWidth(90_000)
+        editor.show(0..<5_000_000)
+        let list = editor.displayList, end = list.page.margin + list.page.textWidth
+        XCTAssertEqual(list.page.textWidth, 90_000, accuracy: 500)
+        XCTAssertGreaterThan(list.lines.count, 20)
+        for line in list.lines {
+            guard let run = line.runs.last else { continue }
+            let hanging = run.text.last == " " ? run.advances.last! : 0
+            XCTAssertLessThanOrEqual(run.x + run.w - hanging, end + 1, run.text)
+        }
+    }
+
     /// The core refuses an edit that would make the document too large, and the document stays as it was.
     func testRefusedEditKeepsTheDocument() throws {
         guard ProcessInfo.processInfo.environment["NL_CORE_UNDER_TEST"] != "fake" else { throw XCTSkip("the double has no limits") }

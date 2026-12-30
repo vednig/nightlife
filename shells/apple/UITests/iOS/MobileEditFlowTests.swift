@@ -1,7 +1,8 @@
 import XCTest
 
-/// Drives the app and the system file picker. scripts/test-ios.sh first puts sample.docx, table.docx
-/// and corrupt.docx in the app's own Documents folder, which Files shows as "NightWord".
+/// Drives the app and the system file picker. scripts/test-ios.sh first puts the fixtures in the app's own
+/// Documents folder, which Files shows as "NightWord". editing.docx is a copy of sample.docx for the test
+/// that saves in place; nothing else may write to a fixture.
 final class MobileEditFlowTests: XCTestCase {
     private var app: XCUIApplication!
     private var canvas: XCUIElement { app.descendants(matching: .any)["document.canvas"].firstMatch }
@@ -73,7 +74,7 @@ final class MobileEditFlowTests: XCTestCase {
 
     func testOpenEditSaveReopen() {
         file("menu.file.open")
-        pickFromFiles("sample")
+        pickFromFiles("editing")
         let opened = NSPredicate { _, _ in self.text.hasPrefix("Night sky evenings") }
         wait(for: [expectation(for: opened, evaluatedWith: nil)], timeout: 10)
         attach("02-opened")
@@ -92,7 +93,7 @@ final class MobileEditFlowTests: XCTestCase {
         XCTAssertTrue(canvas.waitForExistence(timeout: 20))
         XCTAssertEqual(text, "")
         file("menu.file.open")
-        pickFromFiles("sample")
+        pickFromFiles("editing")
         wait(for: [expectation(for: NSPredicate { _, _ in self.text == edited }, evaluatedWith: nil)], timeout: 10)
         attach("03-reopened")
     }
@@ -160,10 +161,10 @@ final class MobileEditFlowTests: XCTestCase {
     private func doubleTapSky(at x: CGFloat) {
         focus()
         app.typeText("Night sky evenings")
-        // Reflow starts at the text; Page view, on an iPad, has the page in the middle.
+        // Reflow starts at the text, without margins; Page view, on an iPad, has the page in the middle.
         let phone = app.frame.width < 500, gutter: CGFloat = phone ? 8 : 24, scale: CGFloat = phone ? 4 / 3 : 1
         let left = phone ? gutter : (canvas.frame.width - 612) / 2 + 72
-        canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: left + x * scale, dy: gutter + (72 + 7) * scale)).doubleTap()
+        canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: left + x * scale, dy: gutter + (phone ? 7 : 72 + 7) * scale)).doubleTap()
         sleep(1)
         attach("16-double-tap-\(Int(x))")
         app.typeText("moon")
@@ -244,12 +245,14 @@ final class MobileEditFlowTests: XCTestCase {
         pickFromFiles("sample")
         wait(for: [expectation(for: NSPredicate { _, _ in self.text.hasPrefix("Night sky") }, evaluatedWith: nil)], timeout: 10)
         let phone = app.frame.width < 500, opened = text
+        XCTAssertEqual(opened, Self.sample, "the fixture as it is in the file")
         XCTAssertEqual(mode.label, phone ? "View: Reflow" : "View: Page")
         attach("21-view-default")
         if phone { XCTAssertEqual(canvas.frame.width, app.frame.width, accuracy: 1, "nothing to pan to sideways") }
         mode.tap()
         XCTAssertEqual(mode.label, phone ? "View: Page" : "View: Reflow")
         sleep(1) // the button cross-fades
+        XCTAssertEqual(text, Self.sample)
         attach("22-view-other")
         mode.tap()
         XCTAssertEqual(mode.label, phone ? "View: Reflow" : "View: Page")
@@ -260,6 +263,58 @@ final class MobileEditFlowTests: XCTestCase {
         sleep(1)
         XCTAssertEqual(canvas.frame.width, app.frame.width, accuracy: 1, "zoomed text wraps to the screen again")
         attach("23-reflow-zoomed")
+    }
+
+    private static let sample = """
+        Night sky evenings
+        The observatory opens at dusk on the first Friday of each month. Visitors climb the spiral stair to the dome, where a volunteer points the telescope at whatever the season offers. Dress warmly, because the dome is not heated.
+        Bring warm clothes, a red torch and a notebook.
+
+        Café, naïve, 5 €
+        """
+
+    private func openSample(textSize: String) {
+        app.terminate()
+        app.launchArguments = ["-NLDiscardDraft", "-UIPreferredContentSizeCategoryName", textSize]
+        app.launch()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 20))
+        file("menu.file.open")
+        pickFromFiles("sample")
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text == Self.sample }, evaluatedWith: nil)], timeout: 10)
+        sleep(1)
+    }
+
+    /// The document's text follows the user's text size, and Page view is still one tap away.
+    func testAccessibilityTextSize() {
+        let phone = app.frame.width < 500
+        openSample(textSize: "UICTContentSizeCategoryL")
+        if !phone { mode.tap(); sleep(1) }
+        XCTAssertEqual(mode.label, "View: Reflow")
+        let usual = canvas.frame.height
+        openSample(textSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        attach("13-accessibility-text-size")
+        if !phone { mode.tap(); sleep(1); attach("13-accessibility-text-size-reflow") }
+        XCTAssertEqual(mode.label, "View: Reflow")
+        XCTAssertGreaterThan(canvas.frame.height, usual * 2.5)
+        XCTAssertEqual(canvas.frame.width, app.frame.width, accuracy: 1, "nothing to pan to sideways")
+        XCTAssertTrue(mode.isHittable)
+        mode.tap()
+        XCTAssertEqual(mode.label, "View: Page")
+    }
+
+    /// APL-03: one control each for Undo and Redo, and the registry's shortcuts still work.
+    func testUndoAndRedoHaveOneControlAndAShortcut() {
+        focus()
+        app.typeText("ab")
+        for (id, label) in [("edit.undo", "Undo"), ("edit.redo", "Redo")] {
+            XCTAssertEqual(app.buttons.matching(identifier: id).count, 1)
+            XCTAssertEqual(app.navigationBars.buttons.matching(NSPredicate(format: "label == %@", label)).count, 0)
+        }
+        attach("25-one-undo")
+        app.typeKey("z", modifierFlags: .command)
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text == "a" }, evaluatedWith: nil)], timeout: 5)
+        app.typeKey("z", modifierFlags: [.command, .shift])
+        wait(for: [expectation(for: NSPredicate { _, _ in self.text == "ab" }, evaluatedWith: nil)], timeout: 5)
     }
 
     func testUnsavedChangesPrompt() {

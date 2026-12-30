@@ -9,12 +9,13 @@ final class MobileHostedTests: XCTestCase {
     private var scroll: MobileCanvasScrollView!
     private var editor: EditorController!
 
-    private func show(_ mode: PageMode, _ size: CGSize) throws {
+    private func show(_ mode: PageMode, _ size: CGSize, text: UIContentSizeCategory = .large) throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "long", withExtension: "docx", subdirectory: "Fixtures"))
         editor = try EditorController(document: Core().openDocx(Data(contentsOf: url)))
         scroll = MobileCanvasScrollView(editor: editor, mode: mode)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         window = UIWindow(windowScene: scene)
+        window.traitOverrides.preferredContentSizeCategory = text // whatever the simulator is set to
         window.rootViewController = UIViewController()
         window.rootViewController!.view.addSubview(scroll)
         window.isHidden = false
@@ -98,6 +99,80 @@ final class MobileHostedTests: XCTestCase {
         scroll.mode = .reflow
         layOut()
         XCTAssertEqual(width, portrait, "back at the usual size")
+    }
+
+    /// How tall a line of the document is on screen, and how wide its first letter.
+    private var glyph: CGSize {
+        let line = editor.displayList.lines[0]
+        return scroll.canvas.onPage(CGRect(x: 0, y: CGFloat(line.y) / 1000, width: CGFloat(line.runs[0].advances[0]) / 1000, height: CGFloat(line.h) / 1000)).size
+    }
+
+    /// APL-01: the document's text follows the system's text size and still fits the screen.
+    func testTextSizeSettingEnlargesTheDocument() throws {
+        let screen = CGSize(width: 393, height: 700)
+        try show(.reflow, screen)
+        let usual = glyph, usualWidth = width
+        var last = usual
+        for category in [UIContentSizeCategory.extraExtraExtraLarge, .accessibilityMedium, .accessibilityExtraExtraExtraLarge] {
+            window.traitOverrides.preferredContentSizeCategory = category
+            window.updateTraitsIfNeeded()
+            layOut()
+            XCTAssertGreaterThan(glyph.height, last.height * 1.1, category.rawValue)
+            XCTAssertGreaterThan(glyph.width, last.width * 1.1, category.rawValue)
+            XCTAssertLessThan(width, usualWidth, "larger text, shorter lines")
+            XCTAssertLessThanOrEqual(textEnd, 393 - 8 + 1, category.rawValue)
+            XCTAssertEqual(scroll.contentSize.width, 393, "nothing to pan to sideways")
+            last = glyph
+        }
+        print("NOTE text size: line height \(usual.height) -> \(last.height) points, core width \(usualWidth) -> \(width)")
+        XCTAssertGreaterThan(last.height, usual.height * 2.5)
+
+        let before = width, widths = NSMutableSet()
+        XCTAssertTrue(scroll.canvas.becomeFirstResponder())
+        for key in "Typing at the largest size.\nMore" { scroll.canvas.insertText(String(key)); layOut(); widths.add(width) }
+        scroll.canvas.deleteBackward(); layOut(); widths.add(width)
+        XCTAssertEqual(widths, [before], "typing never changes the width")
+        XCTAssertEqual(scroll.canvas.caretRect(for: scroll.canvas.endOfDocument).width, 2)
+
+        scroll.mode = .page
+        layOut()
+        XCTAssertEqual(width, 612_000, "Page view stays available, with the document's own lines")
+        scroll.mode = .reflow
+        layOut()
+        XCTAssertEqual(width, before)
+        window.traitOverrides.preferredContentSizeCategory = .large
+        window.updateTraitsIfNeeded()
+        layOut()
+        XCTAssertEqual(width, usualWidth)
+        XCTAssertEqual(glyph, usual)
+    }
+
+    /// Page view keeps the document's lines, so it grows only until they fill the screen.
+    func testTextSizeSettingInPageView() throws {
+        try show(.page, CGSize(width: 834, height: 1000), text: .accessibilityExtraExtraExtraLarge)
+        XCTAssertEqual(width, 612_000)
+        XCTAssertEqual(scroll.canvas.scale, (834 - 48) / 468, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(scroll.canvas.onPage(CGRect(x: 72, y: 72, width: 468, height: 1)).minX - scroll.contentOffset.x, 0)
+        XCTAssertLessThanOrEqual(scroll.canvas.onPage(CGRect(x: 72, y: 72, width: 468, height: 1)).maxX - scroll.contentOffset.x, 834)
+    }
+
+    /// APL-02: no page margins in Reflow, at the start or at a page break, and touches find the text where it is.
+    func testReflowHasNoPageMargins() throws {
+        try show(.reflow, CGSize(width: 393, height: 700))
+        let canvas = scroll.canvas
+        XCTAssertEqual(editor.displayList.page.margins?.top, 72_000)
+        func frame(_ para: Int) -> CGRect { canvas.frame(of: TextPosition(para: para, byte: 0)) }
+        XCTAssertEqual(frame(0).minY, 8, accuracy: 0.01, "the first line begins at the gutter")
+        for para in 0..<60 { // over three page breaks
+            let box = frame(para), next = frame(para + 1)
+            XCTAssertLessThan(next.minY - box.minY, box.height * 7, "no blank band after paragraph \(para)")
+            XCTAssertEqual(canvas.text(at: CGPoint(x: box.minX + 1, y: box.midY)).position, TextPosition(para: para, byte: 0))
+            let position = canvas.closestPosition(to: CGPoint(x: box.minX + 1, y: box.midY))!
+            XCTAssertEqual(canvas.caretRect(for: position).minY, box.minY, accuracy: 0.01)
+        }
+        scroll.mode = .page
+        layOut()
+        XCTAssertEqual(frame(0).minY, 8 + 72 * canvas.scale, accuracy: 0.01, "Page view keeps the margin")
     }
 
     func testPageViewOnAWideScreen() throws {

@@ -38,9 +38,9 @@ The app needs a v1.3 core (`nl_ctx_new` refuses an older one) and `nightlife.h`;
 
 | Suite | Real v1.3 core | Test double |
 |---|---|---|
-| Kit, 40 tests | Core 727bce5: 37 pass, 3 skipped (they need a core that fails on request) | 36 pass, 3 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 |
+| Kit, 42 tests | Core 727bce5: 39 pass, 3 skipped (they need a core that fails on request) | 38 pass, 3 skipped (it has no limits), 1 fails: the corpus test, because the double cannot read files 12 and 14 |
 | macOS hosted, 19 tests | Core 727bce5: 19 pass | Not run on this core version |
-| iOS UI, 14 tests; iOS in-app, 3 tests | **Core f50ea86:** 13 pass, 1 skipped (needs the double), and 3 pass, on iPhone 16 and on iPad Pro 11-inch, each in one run | Not run on this core version |
+| iOS UI, 16 tests; iOS in-app, 6 tests | **Not run in this state**; they compile. Before the text-size and margin changes, on core f50ea86, the 14 UI tests of then gave 13 pass and 1 skipped (needs the double), and the 3 in-app tests passed, on iPhone 16 and on iPad Pro 11-inch | Not run on this core version |
 
 iOS has not run on core 727bce5; the code compiles with it. The refused commit and its handling, added for that core, are
 shared code tested by the kit, and only with the double: no edit is known that makes the real core refuse a commit.
@@ -52,9 +52,13 @@ How the shell uses the core:
 
 - **Layout:** `nl_doc_layout_range` for the viewport and half of one above and below; never the whole layout.
   The Mac always asks for width 0, the document's own page, and shrinks it to fit a narrow window.
-- **iOS views (DR-0006):** phones start in **Reflow**, where lines break to the screen and 12-point text takes 16 points;
+- **iOS views (DR-0006):** phones start in **Reflow**, where lines break to the screen, 12-point text takes 16
+  points and the pages' margins are left out, also at page breaks (`SheetFlow`);
   iPads start in **Page**. The button at the top right shows the name of the view and changes it. The width changes only for a
-  new view, rotation or resizing, and the end of a pinch, never for typing. Neither view changes what is saved.
+  new view, rotation or resizing, another system text size, and the end of a pinch, never for typing. Neither view changes what is saved.
+- **Text size (Dynamic Type):** Reflow multiplies its scale by what the system does to 17-point body text, up to 3.1 times,
+  and breaks the lines again. Page view keeps the document's lines, so it grows only until they fill the screen: on an
+  iPad by up to 1.7 times, on a phone not at all. A new setting replaces a pinch.
 - **Text units:** characters and words come from `nl_doc_boundary`. Option-Right goes to the next word end and
   Option-Left to the previous word start; crossing into another paragraph is a step of its own.
 - **Refused edits:** when the core returns `NL_E_UNSUPPORTED` for an edit, its message is shown and nothing changes.
@@ -147,6 +151,7 @@ checks it.
   that says what changed or where a line number is.
 - Each typed character is one undo step.
 - After an engine trap, that document's unsaved changes are lost; there is no recovery.
+- In Reflow a document ends with the rest of its last page as blank space, which is long at the largest text sizes.
 - On iPad, File appears twice: in the title bar and as a ribbon tab.
 - No text shaping or right-to-left layout. No Insert menu on macOS, and View has only system items.
 - macOS does not autosave, so a file is never rewritten without the content-loss warning.

@@ -403,13 +403,14 @@ static int32_t layout(uint64_t h, uint64_t doc, uint32_t width, bool ranged, uin
     if (from > to) { *out = 0; return fail(c, NL_E_INVALID_ARG, "y_from is past y_to."); }
     auto wanted = [&](int y, int h) { return !ranged || ((uint64_t)(y + h) > from && (uint64_t)y < to); };
     uint64_t rev = width;
-    const int margin = std::min(72000, (int)width / 8), right = (int)width - margin;
+    const int edge = 72000, margin = std::min(edge, (int)width / 8), right = (int)width - margin;
     const int page = 792000; int pages = 1;
-    std::string o = "{\"v\":1,\"page\":{\"w\":" + std::to_string(width) + ",\"h\":792000,\"margin\":" + std::to_string(margin) + "},\"lines\":[";
-    int y = margin; bool first = true; std::string blocks;
+    std::string o = "{\"v\":1,\"page\":{\"w\":" + std::to_string(width) + ",\"h\":792000,\"margin\":" + std::to_string(margin)
+        + ",\"margins\":{\"top\":72000,\"right\":" + std::to_string(margin) + ",\"bottom\":72000,\"left\":" + std::to_string(margin) + "}},\"lines\":[";
+    int y = edge; bool first = true; std::string blocks;
     auto place = [&](size_t before) {
         for (auto &[at, label] : d.tables) if (std::min(at, d.m.size()) == before) {
-            if (y + 24000 > pages * page - margin) y = pages++ * page + margin;
+            if (y + 24000 > pages * page - edge) y = pages++ * page + edge;
             rev = rev * 1099511628211u + (uint64_t)y;
             if (wanted(y, 24000)) blocks += (blocks.empty() ? "" : ",") + ("{\"kind\":\"table\",\"para_after\":" + std::to_string(before)) + ",\"y\":" + std::to_string(y) + ",\"h\":24000,\"label\":\"" + label + "\"}";
             y += 30000;
@@ -422,7 +423,7 @@ static int32_t layout(uint64_t h, uint64_t doc, uint32_t width, bool ranged, uin
             int x = margin; size_t j = i, brk = 0;
             while (j < t.size()) { int a = advance(t[j]); if (x + a > right && j > i && t[j].s != " ") break; x += a; j++; if (t[j - 1].s == " ") brk = j; if (t[j - 1].s == "\v") { brk = j; break; } }
             if (j < t.size() && brk > i) j = brk;
-            if (y + 14000 > pages * page - margin) y = pages++ * page + margin;
+            if (y + 14000 > pages * page - edge) y = pages++ * page + edge;
             rev = rev * 1099511628211u + (uint64_t)y;
             if (!wanted(y, 14000)) { for (size_t a = i; a < j; a++) byte += t[a].s.size(); y += 14000; i = j; continue; }
             o += std::string(first ? "" : ",") + "{\"para\":" + std::to_string(p) + ",\"y\":" + std::to_string(y) + ",\"baseline\":" + std::to_string(y + 10500) + ",\"h\":14000,\"runs\":[";
