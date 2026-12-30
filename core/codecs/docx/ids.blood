@@ -70,20 +70,47 @@ pub fn Ids.unique(mut ids: Ids, src: [u8], n: Names, raw: str, close: str) -> st
     whole.push(close)
     let t = Tree.parse(std.bytes.of_str(whole))?
     let .Some(at) = id_holder(n, t) else { return raw.clone() }
-    let b: [u8] = raw
-    let tag = t.nodes[at.0]
+    let .Some(v) = id_value(t, at.0, at.1) else { return raw.clone() }
+    "${raw[..v.0]}${ids.fresh(src)}${raw[v.1..]}"
+}
+
+/// Where the value of attribute `name` of node `i` is, whatever its prefix.
+priv fn id_value(t: Tree, i: u64, name: str) -> Option<(u64, u64)> {
+    let b = t.src.view_of()
+    let tag = t.nodes[i]
     for s in attr_spans(b, tag.name_end.to_u64(), tag.end.to_u64() - (if tag.kind is .EmptyTag { 2 } else { 1 })) {
-        let name = b[s.name..s.name_end]
-        if !std.bytes.ends_with(name, ":${at.1}") && !std.bytes.eq(name, at.1) { continue }
-        if ids.used.is_none() { ids.used = .Some(used_ids(src)) }
-        if ids.used is .Some(used) { while ids.next / 64 < used.len() && (used[ids.next / 64] >> (ids.next % 64)) & 1 == 1 { ids.next += 1 } }
-        let out = raw[..s.value].clone()
-        out.push("${ids.next}")
-        out.push(raw[s.value_end..])
-        ids.next += 1
-        return out
+        let q = b[s.name..s.name_end]
+        if std.bytes.ends_with(q, ":$name") || std.bytes.eq(q, name) { return .Some((s.value, s.value_end)) }
     }
-    raw.clone()
+    .None
+}
+
+/// A number that no id in the file has.
+priv fn Ids.fresh(mut ids: Ids, src: [u8]) -> u64 {
+    if ids.used.is_none() { ids.used = .Some(used_ids(src)) }
+    if ids.used is .Some(used) { while ids.next / 64 < used.len() && (used[ids.next / 64] >> (ids.next % 64)) & 1 == 1 { ids.next += 1 } }
+    ids.next += 1
+    ids.next - 1
+}
+
+/// Paragraph properties as they should be written: both halves of a paragraph that was split have them, and with
+/// them the ids of tracked changes of the paragraph itself. Those seen before get a fresh one.
+pub fn Ids.unique_props(mut ids: Ids, src: [u8], n: Names, props: str) -> str fails { DocxError } {
+    if !props.contains("id=") { return props.clone() }
+    let t = Tree.parse(std.bytes.of_str(props))?
+    let out = ""
+    let from: u64 = 0
+    for i in 0..t.nodes.len() {
+        let .Some(local) = n.local(t, i) else { continue }
+        if !is_revision(local) && local != "pPrChange" { continue }
+        if ids.seen.insert(std.hash.wyhash(t.raw(i), 0)) && !ids.trial { continue }
+        let .Some(v) = id_value(t, i, "id") else { continue }
+        out.push(props[from..v.0])
+        out.push("${ids.fresh(src)}")
+        from = v.1
+    }
+    out.push(props[from..])
+    out
 }
 
 pub fn Ids.remember(mut ids: Ids, raw: str) { let _ = ids.seen.insert(std.hash.wyhash(raw, 0)) }

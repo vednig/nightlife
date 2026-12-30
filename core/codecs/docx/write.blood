@@ -27,7 +27,7 @@ pub fn write_body(src: [u8], n: Names, scopes: Scopes, head: str, tail: str, blo
 priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, scopes: Scopes, p: nightlife.model.Paragraph, mut ids: Ids) fails { DocxError } {
     out.push_str("<${n.w}p${p.attrs}${scopes.text(p.scope)}>")
     let own = Place.at(p.scope)
-    let props = scopes.place(scopes.props_of(n, p)?, "", 0, own)
+    let props = scopes.place(ids.unique_props(src, n, scopes.props_of(n, p)?)?, "", 0, own)
     let section = if p.section == "" { "" } else {
         scopes.place(p.section, "", 0, if props == "" { own } else { scopes.enter(own, props[..first_tag(props).1 + 1], 0xFFFF_FFFF, 0) })
     }
@@ -97,11 +97,12 @@ pub fn Scopes.props_of(s: Scopes, n: Names, p: nightlife.model.Paragraph) -> str
     let made = ""
     if fresh != "" || first != "" || last != "" {
         let kids = ""
-        let attrs = ""
+        // What the old mark declares goes on holding for its revision marks.
+        let attrs = if full { "" } else if old is .Some(k) { attr_text(bindings_in(t.attributes(k))) } else { "" }
         if fresh != "" {
             let f = Tree.parse(std.bytes.of_str(fresh))?
             let top = f.root()
-            attrs = f.attrs_raw(top)
+            if full { attrs = f.attrs_raw(top) }
             c = f.first(top)
             while c < f.end(top) {
                 if !is_revision(n.local(f, c) ?? "") { kids.push(f.raw(c)) }

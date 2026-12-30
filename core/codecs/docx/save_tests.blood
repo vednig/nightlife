@@ -50,6 +50,9 @@ priv fn shortcut_holds(d: Docx, mut hits: u64) -> bool fails { DocxError } {
         if b is .Para { p } {
             let q = d.doc.paragraph(at) catch { _ => return false }
             at += 1
+            // An estimate below the truth could let a document grow over what can be opened.
+            let (real, said) = (p.view().weight, q.weight)
+            if q.origin.is_none() && (real.held > said.held || real.out > said.out || real.nodes > said.nodes) { return false }
             if q.origin.is_none() && p.view().origin is .Some(span) && is_verbatim(d.names, q, d.scopes.props_of(d.names, q)?, t.src[span.start..span.end]) {
                 hits += 1
                 if !d.names_match(t, q, span)? { return false }
@@ -133,7 +136,11 @@ priv fn any_body(mut tape: std.Tape) -> str {
         let props = [
             "", "", "<w:pPr><w:keepNext/></w:pPr>", "<w:pPr><w:sectPr/></w:pPr>", "<w:pPr><w:rPr><w:i/><w:sz w:val=\"30\"/></w:rPr></w:pPr>",
             "<w:pPr><w:jc w:val=\"left\"/><w:rPr><w:ins w:id=\"990\" w:author=\"A\"/><w:b/><w:rPrChange w:id=\"991\"><w:rPr/></w:rPrChange></w:rPr><w:pPrChange w:id=\"992\"><w:pPr/></w:pPrChange></w:pPr>",
-        ][tape.pick(6)]
+            // The mark or the properties declare names of their own.
+            "<w:pPr><w:rPr xmlns:v=\"urn:v\"><w:del w:id=\"993\" w:author=\"A\" v:a=\"1\"/></w:rPr></w:pPr>",
+            "<w:pPr><w:rPr xmlns:z=\"urn:mark\"><w:ins w:id=\"994\" w:author=\"A\" z:a=\"1\"/><w:sz w:val=\"30\" z:a=\"2\"/></w:rPr></w:pPr>",
+            "<w:pPr xmlns:z=\"urn:props\"><w:jc w:val=\"left\" z:a=\"1\"/><w:rPr><z:x/><w:rPrChange w:id=\"995\" z:a=\"1\"><w:rPr/></w:rPrChange></w:rPr></w:pPr>",
+        ][tape.pick(9)]
         out.push("<w:p>$props${any_content(mut tape, 0)}</w:p>")
         if tape.pick(6) == 0 { out.push("<w:tbl/>") }
     }
@@ -289,9 +296,43 @@ test "FF-012: writing the format of an empty line keeps everything else in the p
     assert saves(d) && typing_gets(Docx.open(d.save()?)?, 0)?.1.contains("glow")
 }
 
+test "SEC-31: a mark that declares names for its revision marks keeps them and gets the format" {
+    let mark = "<w:rPr xmlns:v=\"urn:v\"><w:del w:id=\"1\" w:author=\"A\" v:a=\"1\"/></w:rPr>"
+    let bold = "<w:r><w:rPr><w:b/></w:rPr><w:t>abc</w:t></w:r>"
+    for edit in 0..3 {
+        let d = doc_of("<w:p><w:pPr>$mark</w:pPr>$bold</w:p>")?
+        change(mut d, { mut m => try {
+            if edit == 2 { m.insert_text(0, 3, "d")? }
+            if edit == 1 { m.delete_text(0, 0, 3)? } else { m.insert_text(0, m.paragraph(0)?.len(), "\n")? }
+        } })?
+        let again = Docx.open(d.save()?)?
+        let last = again.doc.paragraph_count() - 1
+        assert texts(again)? == "abc,;;abcd,".split(";")[edit].split(",") && typing_gets(again, last)?.0 == 1
+        // The other half of the split paragraph has id 1.
+        let id: u64 = if edit == 1 { 1 } else { 2 }
+        assert xml_of(d)?.contains("<w:rPr xmlns:v=\"urn:v\"><w:del w:id=\"$id\" w:author=\"A\" v:a=\"1\"/><w:b/>")
+    }
+}
+
 test "SEC-33: blank lines are only refused for their size when they are close to too large" {
     let d = doc_of("<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>abc</w:t></w:r></w:p>")?
     change(mut d, { mut m => try m.insert_text(0, 3, "\n".repeat(150_000)) })?
     let again = Docx.open(d.save()?)?
     assert again.doc.paragraph_count() == 150_001 && typing_gets(again, 150_000)?.0 == 1
+}
+
+test "the halves of a paragraph with tracked changes of its own get ids of their own" {
+    let props = "<w:pPr><w:rPr><w:del w:id=\"1\" w:author=\"A\"/><w:rPrChange w:id=\"2\"><w:rPr/></w:rPrChange></w:rPr><w:pPrChange w:id=\"3\"><w:pPr/></w:pPrChange></w:pPr>"
+    let d = doc_of("<w:p>$props<w:r><w:t>abc</w:t></w:r></w:p>")?
+    change(mut d, { mut m => try m.insert_text(0, 1, "\n") })?
+    let xml = xml_of(d)?
+    for id in 1..7 { assert xml.split("w:id=\"$id\"").len() == 2 }
+    // However many there are, there is room for them.
+    let many = doc_of("<w:p><w:pPr><w:rPr>${"<w:ins w:id=\"1\"/>".repeat(2_000)}</w:rPr></w:pPr><w:r><w:t>abc</w:t></w:r></w:p>")?
+    change(mut many, { mut m => try m.insert_text(0, 1, "\n") })?
+    let hits: u64 = 0
+    assert shortcut_holds(many, mut hits)? && saves(many)
+    // Joined again, there is one of each, as before.
+    change(mut d, { mut m => try m.delete_text(0, 1, 1) })?
+    assert xml_of(d)?.contains(props) && xml_of(d)?.split("w:id=").len() == 4
 }
