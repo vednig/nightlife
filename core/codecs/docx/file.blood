@@ -15,6 +15,8 @@ pub struct Docx {
     priv scopes: Scopes
     priv head: str
     priv tail: str
+    /// `head` as a save after an edit writes it, if that is something else.
+    priv pinned: str
     /// Around paragraphs alone: the start tags of the root and the body, and their ends.
     priv frame: (str, str)
     /// Raw final section properties.
@@ -212,6 +214,7 @@ pub fn Docx.open_within(bytes: [u8], within: nightlife.model.Limits) -> Docx fai
     }
     if from.missing() is .Some(at) { let _ = try blocks.insert(at, nightlife.model.Block.of(unwritten_paragraph())) }
     let frame = from.frame(t)
+    let root_name = t.nodes[t.root()].name_end.to_u64()
     let body = from.finish(t)?
     let part_facts = Facts.new()
     let signed = note_parts(archive, types, main, mut part_facts)?
@@ -224,9 +227,10 @@ pub fn Docx.open_within(bytes: [u8], within: nightlife.model.Limits) -> Docx fai
     let Tree { src, .. } = move t
     let inserted = if may_have_insertions(src) { insertion_texts(names, blocks) } else { Map.new() }
     let costs = scopes.costs(names, ascii)
+    let pinned = if names.pins == "" { "" } else { with_pins(head, root_name, names.pins) }
     Docx {
         doc: nightlife.model.Document.within(move blocks, base, limits, move costs), archive: move archive, comment: archive_comment(bytes),
-        main: move main, original: move original, src: move src, names: move names, scopes: move scopes, head: move head, tail: move tail, frame: move frame,
+        main: move main, original: move original, src: move src, names: move names, scopes: move scopes, head: move head, tail: move tail, pinned: move pinned, frame: move frame,
         section: move section, facts: move facts, part_facts: move part_facts, signed, inserted: move inserted, limits, ascii,
     }
 }
@@ -368,8 +372,10 @@ pub fn Docx.commit(mut d: Docx) fails { nightlife.model.EditError } {
     d.doc.commit()?
 }
 
-/// Would the paragraphs that the open transaction leaves behind save? What a save makes of a paragraph depends on
-/// no other one, so these are written alone and read back like a whole document.
+/// Would the document that the open transaction leaves behind save? How a paragraph is written and read depends on the
+/// rest of the document only through the prefixes that mean WordprocessingML. As long as the root and the body say all about those,
+/// the edited paragraphs are written alone and read back like a whole document. If anything else has a say, now or in what the
+/// edit wrote, only a real save can tell.
 priv fn Docx.check_edited(d: Docx) fails { DocxError } {
     let at = d.doc.unchecked()
     if at.len() == 0 { return }
@@ -397,7 +403,8 @@ priv fn Docx.check_edited(d: Docx) fails { DocxError } {
     if !own { t.check_names()? }
     real.held += from.scopes_held()
     // The budget trusts these estimates. Should one ever be too low, only a real save can tell.
-    if real.held > said.held + d.scopes.held() || real.out > said.out || real.nodes > said.nodes { let _ = d.read_back(d.main_xml()?)? }
+    let sure = real.held <= said.held + d.scopes.held() && real.out <= said.out && real.nodes <= said.nodes
+    if !sure || d.names.local || from.binds_locally() { let _ = d.read_back(d.main_xml()?)? }
 }
 
 /// Never hand out a main part that would not open again with the same paragraphs, or where a name moved by
@@ -480,7 +487,8 @@ priv fn Docx.names_known(d: Docx, q: nightlife.model.Paragraph, props: str) -> b
 pub fn DocxError.why(e: DocxError) -> str { match e { .Bad { why } | .Refused { why } | .Internal { why } => why.clone() } }
 
 pub fn Docx.main_xml(d: Docx) -> Vec<u8> fails { DocxError } {
-    let out = write_body(d.src, d.names, d.scopes, d.head, d.tail, d.doc.blocks(), d.doc.weight().out)?
+    let head: view str = if d.pinned == "" || d.doc.is_pristine() { d.head } else { d.pinned }
+    let out = write_body(d.src, d.names, d.scopes, head, d.tail, d.doc.blocks(), d.doc.weight().out)?
     if d.ascii && !is_ascii(out) { with_references(out) } else { out }
 }
 

@@ -136,7 +136,7 @@ pub fn BodyReader.new(t: Tree, location: str, limits: nightlife.model.Limits, pu
     }
     if !n.is(t, root, "document") { fail .Refused { why: NOT_DOCX } }
     if n.w.len() > MAX_PREFIX { fail .Refused { why: ODD_NAMES } }
-    let base = nightlife.model.Weight { held: BASE, out: t.src.len(), nodes: t.nodes.len() }
+    let base = nightlife.model.Weight { held: BASE + 2 * n.pins.len(), out: t.src.len() + n.pins.len(), nodes: t.nodes.len() }
     if base.total() > limits.document { fail .Refused { why: TOO_LARGE } }
     let facts = Facts.new()
     let body: u64 = 0
@@ -251,8 +251,15 @@ pub fn BodyReader.scopes_held(b: BodyReader) -> u64 { b.r.scopes.held() }
 pub fn BodyReader.frame(b: BodyReader, t: Tree) -> (str, str) {
     let root = t.nodes[t.root()]
     let w = b.r.n.w
-    ("${t.slice(root.start.to_u64(), root.end.to_u64())}<${w}body${t.attrs_raw(b.body)}>", "</${w}body></${w}document>")
+    let head = with_pins(t.slice(root.start.to_u64(), root.end.to_u64()), (root.name_end - root.start).to_u64(), b.r.n.pins)
+    ("$head<${w}body${t.attrs_raw(b.body)}>", "</${w}body></${w}document>")
 }
+
+/// Does anything in it that the root and the body do not declare bind a prefix to WordprocessingML?
+pub fn BodyReader.binds_locally(b: BodyReader) -> bool { b.r.n.local }
+
+/// `head`, a start of the main part, with `pins` in the root's start tag, whose name ends at `at`.
+priv fn with_pins(head: str, at: u64, pins: str) -> str { if pins == "" { head.clone() } else { "${head[..at]}$pins${head[at..]}" } }
 
 pub fn BodyReader.finish(move b: BodyReader, t: Tree) -> Body fails { DocxError } {
     let BodyReader { r, body, section, base, .. } = move b

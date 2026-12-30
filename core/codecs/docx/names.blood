@@ -15,6 +15,11 @@ pub struct Names {
     pub uri: str
     /// Further prefixes, with colon, that mean the namespace wherever the file declares them.
     pub aliases: Vec<str>
+    /// Does anything below the body bind a further prefix to the namespace? Then what one paragraph says can change how another
+    /// one is read.
+    pub local: bool = false
+    /// Declarations that a save after an edit adds to the root, see `find_aliases`.
+    pub pins: str = ""
 }
 
 /// Most aliases; blocks that use more stay opaque.
@@ -45,30 +50,62 @@ pub fn Names.of_root(t: Tree, root: u64) -> Option<Names> {
 
 priv fn declaration_of(prefix: str) -> str { if prefix == "" { "xmlns" } else { "xmlns:${prefix[..prefix.len() - 1]}" } }
 
-/// Fill in `aliases`, the prefixes bound to the namespace and never to another one, and `spare`.
+/// Bound where nothing uses it, so that a prefix goes on having two meanings in the file.
+const UNUSED: str = "urn:unused"
+
+/// Fill in `aliases` and `spare`. What a prefix means must not depend on content that an edit can take away. So the root and
+/// the body decide about the prefixes that they bind: they are never edited. Another one is an alias if everything in the file
+/// binds it to the namespace. When something binds it otherwise, a save after an edit says so at the root (`pins`).
 priv fn find_aliases(t: Tree, root: u64, mut n: Names) {
+    // For each prefix that the root or the body binds: is it to the namespace?
+    let head: Map<str, bool> = Map.new()
+    let order: Vec<str> = []
+    n.bind_head(t, root, mut head, mut order)
+    let body = t.first(root)
+    while body < t.end(root) && !n.is(t, body, "body") { body = t.next(body) }
+    if body < t.end(root) { n.bind_head(t, body, mut head, mut order) }
     let good: Vec<str> = []
     let found: Set<str> = Set.new()
     let clash: Set<str> = Set.new()
     // Most files declare everything on the root.
     let rest = t.nodes[root].end.to_u64()
     let more = std.bytes.find(t.src, rest, t.src.len(), "xmlns") < t.src.len()
-    for i in root..(if more { t.nodes.len() } else { root + 1 }) {
-        if !t.is_element(i) { continue }
+    for i in root + 1..(if more { t.nodes.len() } else { root + 1 }) {
+        if i == body || !t.is_element(i) { continue }
         let tag = t.nodes[i]
         if std.bytes.find(t.src, tag.name_end.to_u64(), tag.end.to_u64(), "xmlns:") == tag.end.to_u64() { continue }
         for a in t.attributes(i) {
             if !a.0.starts_with("xmlns:") { continue }
             let p = "${a.0[6..]}:"
-            if p == n.w || p == n.attr { continue }
+            if p == n.w || p == n.attr || head.contains(p) { continue }
             if a.1 != n.uri { let _ = clash.insert(move p) } else if p.len() <= MAX_PREFIX && found.insert(p.clone()) { good.push(move p) }
         }
     }
-    for p in good { if n.aliases.len() < MAX_ALIASES && !clash.contains(p) { n.aliases.push(p.clone()) } }
+    n.local = good.len() > 0
+    let room = MAX_FRAME.to_u64() - std.num.min(rest - t.nodes[root].start.to_u64(), MAX_FRAME.to_u64())
+    for p in good {
+        if n.aliases.len() < MAX_ALIASES && !clash.contains(p) { n.aliases.push(p.clone()); continue }
+        let pin = attr_text([(declaration_of(p), UNUSED)])
+        // Without room for all of them the check of an edit finds out whether that matters.
+        if n.pins.len() + pin.len() <= room { n.pins.push(pin) }
+    }
     if n.aliases.len() > 0 { n.spare = n.aliases[0].clone(); return }
     let k: u64 = 0
     n.spare = "nlw:"
-    while clash.contains(n.spare) { k += 1; n.spare = "nlw$k:" }
+    while clash.contains(n.spare) || found.contains(n.spare) || head.contains(n.spare) { k += 1; n.spare = "nlw$k:" }
+}
+
+/// Take over what node `i`, the root or the body in it, binds.
+priv fn Names.bind_head(mut n: Names, t: Tree, i: u64, mut head: Map<str, bool>, mut order: Vec<str>) {
+    for a in t.attributes(i) {
+        if !a.0.starts_with("xmlns:") { continue }
+        let p = "${a.0[6..]}:"
+        if p == n.w || p == n.attr { continue }
+        if !head.contains(p) { order.push(p.clone()) }
+        head.insert(move p, a.1 == n.uri)
+    }
+    n.aliases = []
+    for p in order { if n.aliases.len() < MAX_ALIASES && p.len() <= MAX_PREFIX && head.lookup_str(p) == .Some(true) { n.aliases.push(p.clone()) } }
 }
 
 /// Is `prefix` (with colon) one this document uses for the namespace?

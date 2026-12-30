@@ -333,6 +333,115 @@ test "FF-016, FF-018: markup moved out to the body gets the same declarations by
     assert changed > 40
 }
 
+/// Bodies in which a prefix means WordprocessingML in one place and something else in another, and how many paragraphs can be edited.
+priv fn torn_bodies() -> Vec<str> {
+    let out: Vec<str> = []
+    for a in ["a", "ns0"] {
+        let odd = "<w:p><w:r xmlns:$a=\"urn:1\"><w:t>cd</w:t></w:r></w:p>"
+        // The review's own file first.
+        out.push("$odd<w:p><w:r xmlns:$a=\"$W_NS\"></w:r></w:p>")
+        out.push("$odd<w:p xmlns:$a=\"$W_NS\"><w:r></w:r></w:p>")
+        out.push("$odd<w:p xmlns:$a=\"$W_NS\"><$a:r><$a:t>later</$a:t></$a:r></w:p>")
+        out.push("<w:p xmlns:$a=\"$W_NS\"><$a:r><$a:t>before</$a:t></$a:r></w:p>$odd")
+        out.push("<w:p xmlns:$a=\"urn:1\">${plain("cd")}</w:p><w:tbl xmlns:$a=\"$W_NS\"><$a:tr/></w:tbl><$a:p xmlns:$a=\"$W_NS\"/>")
+        out.push("<w:p><w:r xmlns:$a=\"urn:1\" $a:x=\"1\"><w:rPr><$a:fx/></w:rPr><w:t>cd</w:t></w:r></w:p><w:p><w:r><w:rPr><$a:b xmlns:$a=\"$W_NS\"/></w:rPr><w:t>e</w:t></w:r></w:p>")
+    }
+    // More prefixes for WordprocessingML than the reader follows: which ones it does must not depend on the first being there.
+    let many = "<w:p><w:r xmlns:q0=\"$W_NS\"><w:t>cd</w:t></w:r></w:p>"
+    for i in 1..20 { many.push("<w:p><w:r xmlns:q$i=\"$W_NS\"><w:rPr><q$i:b/></w:rPr><w:t>cd</w:t></w:r></w:p>") }
+    out.push(move many)
+    out
+}
+
+test "FF-019: whatever else a prefix means elsewhere, an accepted edit can be saved" {
+    for body in torn_bodies() {
+        for kind in 0..6 {
+            let d = doc_in("", body)?
+            let before = texts(d)?
+            let at: u64 = 0
+            while texts(d)?[at] != "cd" { at += 1 }
+            change(mut d, { mut m => try { match kind {
+                0 => m.insert_text(at, 1, "x")?,
+                1 => m.delete_text(at, 0, 1)?,
+                2 => m.insert_text(at, 1, "\n")?,
+                3 => m.set_format(at, 0, 2, 1, 1)?,
+                4 => m.delete_text(at, 0, 2)?,
+                _ => m.insert_text(at, 2, "\nmore\n")?,
+            } } })?
+            let bytes = d.save()?
+            let again = Docx.open(bytes)?
+            assert texts(again)? == texts(d)?
+            // And once more, in the document that was saved.
+            change(mut again, { mut m => try m.insert_text(at, 0, "y") })?
+            assert texts(Docx.open(again.save()?)?)? == texts(again)?
+            while d.doc.undo()? {}
+            assert d.main_xml()? == d.src && texts(d)? == before
+        }
+    }
+}
+
+test "FF-019: with that mistake planted again, the commit is refused and nothing has changed" {
+    // The review's own file.
+    let main = "<w:p><w:r xmlns:a=\"urn:1\"><w:t>cd</w:t></w:r></w:p><w:p><w:r xmlns:a=\"$W_NS\"></w:r></w:p>"
+    for kind in 0..4 {
+        let d = doc_in("", main)?
+        assert d.names.pins != "" && d.names.local
+        plant(mut d)
+        let before = d.doc.blocks().to_vec()
+        let report = d.report()
+        d.doc.begin()?
+        match kind {
+            0 => d.doc.insert_text(0, 1, "x")?,
+            1 => d.doc.delete_text(0, 0, 2)?,
+            2 => d.doc.insert_text(0, 1, "\n")?,
+            _ => d.doc.set_format(0, 0, 2, 1, 1)?,
+        }
+        assert !saves(d) && (try d.commit()) is .Err(.Unsaveable)
+        assert !d.doc.in_txn() && !d.doc.is_dirty() && d.doc.blocks().to_vec() == before && d.report() == report && d.main_xml()? == d.src
+        // Without the planted mistake the same edit is accepted: see the test above.
+    }
+}
+
+test "FF-019: another mistake of a writer that only the rest of the document shows is refused too" {
+    // Nothing is bound to WordprocessingML but at the root, and only as the default namespace. A format needs a prefix for its attribute.
+    let main = "<document xmlns=\"$W_NS\"><body><p><r><t>ab</t></r></p><p><r xmlns:z=\"urn:z\"><rPr><z:x/></rPr><t>cd</t></r></p></body></document>"
+    let good = with_main(std.bytes.of_str(main))?
+    assert !good.names.local && good.names.spare != "z:"
+    change(mut good, { mut m => try m.set_format(0, 0, 2, 4, 4) })?
+    assert texts(Docx.open(good.save()?)?)? == ["ab", "cd"]
+    // The mistake: a prefix that means something else in the other paragraph.
+    let bad = with_main(std.bytes.of_str(main))?
+    bad.names.spare = "z:"
+    let before = bad.doc.blocks().to_vec()
+    bad.doc.begin()?
+    bad.doc.set_format(0, 0, 2, 4, 4)?
+    assert !saves(bad) && (try bad.commit()) is .Err(.Unsaveable)
+    assert bad.doc.blocks().to_vec() == before && bad.main_xml()? == bad.src
+}
+
+test "FF-019: what the root says about a prefix holds, whatever content says" {
+    let odd = "<w:p><w:r xmlns:a=\"urn:1\"><w:t>cd</w:t></w:r></w:p>"
+    // The second paragraph uses the prefix of the root; the first one gives it another meaning, so it is kept as it is.
+    let d = doc_in(" xmlns:a=\"$W_NS\"", "$odd<a:p><a:r><a:t>ef</a:t></a:r></a:p>")?
+    assert texts(d)? == ["ef"] && d.names.pins == ""
+    change(mut d, { mut m => try m.insert_text(0, 1, "\n") })?
+    assert texts(Docx.open(d.save()?)?)? == ["e", "f"] && xml_of(d)?.contains(odd)
+    // The body hides the root.
+    let main = "<w:document xmlns:w=\"$W_NS\" xmlns:a=\"$W_NS\"><w:body xmlns:a=\"urn:1\">$odd<w:p xmlns:a=\"$W_NS\"/></w:body></w:document>"
+    let hidden = with_main(std.bytes.of_str(main))?
+    assert texts(hidden)? == ["cd"] && hidden.names.aliases.len() == 0
+    change(mut hidden, { mut m => try m.delete_text(0, 0, 2) })?
+    assert texts(Docx.open(hidden.save()?)?)? == [""]
+    // A save adds to the root only after an edit, and only for a prefix with two meanings.
+    let torn = doc_in("", "$odd<w:p xmlns:a=\"$W_NS\"/>")?
+    assert torn.main_xml()? == torn.src
+    change(mut torn, { mut m => try m.insert_text(0, 0, "b") })?
+    assert xml_of(torn)?.split(" xmlns:a=\"urn:unused\"").len() == 2
+    let same = doc_in("", odd)?
+    change(mut same, { mut m => try m.insert_text(0, 0, "b") })?
+    assert !xml_of(same)?.contains("unused")
+}
+
 test "FF-020: Enter behind a locked control works, whatever the control ends with" {
     let inner = "<w:r><w:drawing/></w:r>"
     // With an id of its own: the second of two equal ones gets another one.

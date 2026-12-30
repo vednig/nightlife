@@ -107,11 +107,26 @@ test "SEC-29: a link around a field splits again and again, each part with text 
     assert texts(Docx.open(once.save()?)?)? == ["Chapter one\t1", "", "2"]
 }
 
+/// FF-019: something that binds a second prefix, to WordprocessingML or to something else.
+priv fn any_torn(mut tape: std.Tape) -> str {
+    let a = ["a", "ns0"][tape.pick(2)]
+    let main = tape.pick(2) == 0
+    let bound = "xmlns:$a=\"${if main { W_NS } else { "urn:1" }}\""
+    match tape.pick(6) {
+        0 => "<w:r $bound><w:t>q</w:t></w:r>",
+        1 => "<w:r $bound></w:r>",
+        2 => "<w:r $bound><w:rPr><$a:i/></w:rPr><w:t>qr</w:t></w:r>",
+        3 => "<w:r $bound $a:rsidR=\"1\"><w:t>q</w:t><w:sym/></w:r>",
+        4 => if main { "<$a:r $bound><$a:t>s</$a:t></$a:r>" } else { "<$a:r $bound/>" },
+        _ => "<w:hyperlink $bound w:anchor=\"x\"><w:r><w:t>q</w:t></w:r></w:hyperlink>",
+    }
+}
+
 /// Content of a paragraph, containers in containers. Now and then a field starts or ends in another paragraph.
 priv fn any_content(mut tape: std.Tape, depth: u64) -> str {
     let out = ""
     for _ in 0..tape.pick(4) + (if depth == 0 { 1 } else { 0 }) {
-        let kind = tape.pick(if depth < 4 { 23 } else { 12 })
+        let kind = tape.pick(if depth < 4 { 25 } else { 12 })
         let id = tape.pick(4)
         let space = ["", " xml:space=\"preserve\"", " xml:space=\"default\""][tape.pick(3)]
         match kind {
@@ -132,6 +147,7 @@ priv fn any_content(mut tape: std.Tape, depth: u64) -> str {
             17 | 18 => out.push("<w:ins w:id=\"$id\" w:author=\"A\">${any_content(mut tape, depth + 1)}</w:ins>"),
             19 => out.push("<w:moveTo w:id=\"$id\" xmlns:z=\"urn:$id\" z:k=\"1\">${any_content(mut tape, depth + 1)}</w:moveTo>"),
             20 => out.push("<w:sdt><w:sdtPr><w:id w:val=\"$id\"/></w:sdtPr><w:sdtContent>${any_content(mut tape, depth + 1)}</w:sdtContent></w:sdt>"),
+            23 | 24 => out.push(any_torn(mut tape)),
             _ => out.push("$BEGIN${any_content(mut tape, depth + 1)}$END"),
         }
     }
@@ -149,23 +165,24 @@ priv fn any_body(mut tape: std.Tape) -> str {
             "<w:pPr><w:rPr xmlns:z=\"urn:mark\"><w:ins w:id=\"994\" w:author=\"A\" z:a=\"1\"/><w:sz w:val=\"30\" z:a=\"2\"/></w:rPr></w:pPr>",
             "<w:pPr xmlns:z=\"urn:props\"><w:jc w:val=\"left\" z:a=\"1\"/><w:rPr><z:x/><w:rPrChange w:id=\"995\" z:a=\"1\"><w:rPr/></w:rPrChange></w:rPr></w:pPr>",
         ][tape.pick(9)]
-        let space = ["", "", "", " xml:space=\"preserve\"", " xml:space=\"default\"", " xmlns:z=\"urn:p\""][tape.pick(6)]
+        let space = ["", "", "", " xml:space=\"preserve\"", " xml:space=\"default\"", " xmlns:z=\"urn:p\"", " xmlns:a=\"$W_NS\"", " xmlns:a=\"urn:1\"", " xmlns:ns0=\"$W_NS\""][tape.pick(9)]
         out.push("<w:p$space>$props${any_content(mut tape, 0)}</w:p>")
-        if tape.pick(6) == 0 { out.push("<w:tbl/>") }
+        if tape.pick(6) == 0 { out.push(["<w:tbl/>", "<w:tbl xmlns:a=\"$W_NS\"/>", "<a:p xmlns:a=\"$W_NS\"><a:r><a:t>p</a:t></a:r></a:p>"][tape.pick(3)]) }
     }
     out
 }
 
 /// The document around `inner`. Now and then what it says at its root matters further down.
 priv fn any_doc(inner: str, mut tape: std.Tape) -> Docx fails { DocxError, zip.Error } {
-    let root = ["", "", " xmlns:z=\"urn:root\"", " xml:space=\"preserve\""][tape.pick(4)]
+    let root = ["", "", " xmlns:z=\"urn:root\"", " xml:space=\"preserve\"", " xmlns:a=\"$W_NS\"", " xmlns:a=\"urn:root\""][tape.pick(6)]
     let ascii = tape.pick(4) == 0
     let text = "<w:document xmlns:w=\"$W_NS\" xmlns:r=\"$R_NS\"$root><w:body>$inner</w:body></w:document>"
     if ascii { text = "<?xml version='1.0' encoding='us-ascii'?>${text.replace("é", "&#233;").replace("漢", "&#x6f22;")}" }
     with_main(std.bytes.of_str(text))?
 }
 
-/// What each deleted text says, with white space as `xml:space` around it wants it.
+/// What each deleted text says, with white space as `xml:space` around it wants it. Not in the order of the document: a block
+/// that is not a paragraph follows the paragraph that a deletion across it leaves, so what it says can change places.
 priv fn deleted_texts(src: [u8]) -> Vec<str> fails { DocxError } {
     let t = Tree.parse(src.to_vec())?
     let out: Vec<str> = []
@@ -177,6 +194,7 @@ priv fn deleted_texts(src: [u8]) -> Vec<str> fails { DocxError } {
         if t.attr(i, "xml:space") is .Some(v) { around.push((t.next(i), v == "preserve")) }
         if std.bytes.eq(t.name(i), "w:delText") { out.push(if around[around.len() - 1].1 { "[${t.slice(t.nodes[i].end.to_u64(), t.nodes[t.end(i)].start.to_u64())}]" } else { "x" }) }
     }
+    out.sort_by_key({ x => x.clone() })
     out
 }
 
@@ -227,19 +245,39 @@ priv fn any_change(mut m: nightlife.model.Document, mut tape: std.Tape) fails { 
     }
 }
 
-priv fn edits_save(mut tape: std.Tape, mut hits: u64) -> bool fails { DocxError, zip.Error, nightlife.model.EditError } {
+/// Takes back the correction of FF-019: a save says no more what the prefixes mean that an edit took a declaration of away.
+priv fn plant(mut d: Docx) {
+    d.frame.0 = d.frame.0.replace(d.names.pins, "")
+    d.names.pins = ""
+    d.pinned = ""
+}
+
+/// Edits of a random document. With `planted`, its writer has the mistake of FF-019, and `refused` counts the commits that it cost.
+priv fn edits_save(mut tape: std.Tape, planted: bool, mut hits: u64, mut refused: u64) -> bool fails { DocxError, zip.Error, nightlife.model.EditError } {
     let inner = any_body(mut tape)
+    if planted { inner = "<w:p><w:r xmlns:a=\"urn:1\"><w:t>cd</w:t></w:r></w:p><w:p xmlns:a=\"$W_NS\"><w:r><w:t>e</w:t></w:r></w:p>$inner" }
     let d = any_doc(inner, mut tape)?
+    if planted {
+        if d.names.pins == "" { return true }
+        plant(mut d)
+    }
     let deleted = deleted_texts(d.src)?
     let locked = locked_items(d)
     let marks = marks_in(d)
     let pictures = inner.split("<w:drawing/>").len()
     let good = saves(d) && reads_lean(d, d.src)?
     for _ in 0..1 + tape.pick(5) {
+        let before = d.doc.blocks().to_vec()
         d.doc.begin()?
         for _ in 0..1 + tape.pick(3) { try_change(mut d.doc, mut tape)? }
-        // Nothing here gives the check at commit a reason to refuse.
-        d.commit()?
+        // Nothing here gives the check at commit a reason to refuse, but for the planted mistake.
+        if planted {
+            if (try d.commit()) is .Err(_) {
+                refused += 1
+                good = good && !d.doc.in_txn() && saves(d) && d.doc.blocks().to_vec() == before
+                continue
+            }
+        } else { d.commit()? }
         good = good && saves(d) && shortcut_holds(d, mut hits)? && xml_of(d)?.split("<w:drawing/>").len() == pictures
         let written = d.main_xml()?
         good = good && deleted_texts(written)? == deleted && locked_items(d) == locked && marks_in(d) <= marks && (!d.ascii || is_ascii(written))
@@ -259,8 +297,16 @@ priv fn edits_save(mut tape: std.Tape, mut hits: u64) -> bool fails { DocxError,
 
 test "SEC-29, SEC-30: after every commit the document can be saved" (seed: u64) {
     let hits: u64 = 0
-    verify.property(seed: seed + 1, trials: 200) { mut tape => edits_save(mut tape, mut hits) ?? false }
-    assert hits > 100
+    let refused: u64 = 0
+    verify.property(seed: seed + 1, trials: 200) { mut tape => edits_save(mut tape, false, mut hits, mut refused) ?? false }
+    assert hits > 100 && refused == 0
+}
+
+test "FF-019: with a mistake in the writer that the edited paragraph alone does not show, no commit is accepted that cannot be saved" (seed: u64) {
+    let hits: u64 = 0
+    let refused: u64 = 0
+    verify.property(seed: seed + 1, trials: 200) { mut tape => edits_save(mut tape, true, mut hits, mut refused) ?? false }
+    assert refused > 5
 }
 
 test "markup counts as written verbatim only where its names mean the same" {
