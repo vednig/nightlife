@@ -113,7 +113,7 @@ final class MobileHostedTests: XCTestCase {
         layOut()
     }
 
-    /// How tall a line of the document is on screen, and how wide its first letter.
+    /// How tall the first line near the top of the screen is, and how wide its first letter.
     private var glyph: CGSize {
         let line = editor.displayList.lines[0]
         return scroll.canvas.onPage(CGRect(x: 0, y: CGFloat(line.y) / 1000, width: CGFloat(line.runs[0].advances[0]) / 1000, height: CGFloat(line.h) / 1000)).size
@@ -143,6 +143,8 @@ final class MobileHostedTests: XCTestCase {
 
         let before = width, widths = NSMutableSet()
         XCTAssertTrue(scroll.canvas.becomeFirstResponder())
+        let end = scroll.canvas.endOfDocument
+        scroll.canvas.selectedTextRange = scroll.canvas.textRange(from: end, to: end)
         for key in "Typing at the largest size.\nMore" { scroll.canvas.insertText(String(key)); layOut(); widths.add(width) }
         scroll.canvas.deleteBackward(); layOut(); widths.add(width)
         XCTAssertEqual(widths, [before], "typing never changes the width")
@@ -156,6 +158,9 @@ final class MobileHostedTests: XCTestCase {
         XCTAssertEqual(width, before)
         choose(.large, atOnce: atOnce)
         XCTAssertEqual(width, usualWidth)
+        if !atOnce { XCTAssertGreaterThan(scroll.contentOffset.y, 0, "still where the user was typing") } // scrolling there takes a frame
+        scroll.contentOffset = .zero // to measure the first line again
+        layOut()
         XCTAssertEqual(glyph, usual)
     }
 
