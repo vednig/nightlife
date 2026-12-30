@@ -20,6 +20,9 @@
 #include "nightlife.h"
 #include "nightlife_FAKE_advances.h"
 
+/* The app's build looks for this string and refuses to ship a library that has it. */
+__attribute__((used, visibility("default"))) const char nightlife_FAKE_marker[] = "NIGHTLIFE_FAKE_CORE";
+
 #define MAX_HANDLES 4096
 #define UNDO_DEPTH 100
 #define FONT_SIZE 11000

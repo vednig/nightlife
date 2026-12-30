@@ -91,6 +91,31 @@ val checkCarlito = tasks.register("checkCarlito") {
 }
 tasks.named("preBuild") { dependsOn(checkCarlito) }
 
+// Release and device-test builds are of the product, so they need the real core: not the test double,
+// neither as the fallback above nor as a file copied to where the real one goes. Debug builds of the
+// app may still use it, and say so in BuildConfig.USING_FAKE_CORE.
+val checkRealCore = tasks.register("checkRealCore") {
+    val core = realCore
+    doLast {
+        check(core.isFile) {
+            "libnightlife_core.so is missing from app/src/main/jniLibs/arm64-v8a. " +
+                "Release and androidTest builds never use the FAKE test double."
+        }
+        val bytes = core.readBytes()
+        val elf = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 2)
+        // e_machine 183 is AArch64.
+        check(bytes.size > 64 && bytes.copyOf(5).contentEquals(elf) && bytes[18] == 183.toByte() && bytes[19] == 0.toByte()) {
+            "$core is not an arm64 shared library."
+        }
+        check(!String(bytes, Charsets.ISO_8859_1).contains("NIGHTLIFE_FAKE_CORE")) {
+            "$core is the FAKE test double. Release and androidTest builds need the real core."
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" || it.name == "preDebugAndroidTestBuild" }.configureEach {
+    dependsOn(checkRealCore)
+}
+
 dependencies {
     val compose = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(compose)
