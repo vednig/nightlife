@@ -553,6 +553,34 @@ static void test_layout_range(uint64_t ctx) {
 }
 
 /* BA-01, LR-002: a paragraph wider than 2^32 milli-points. */
+/* What typing into an empty line gives is the same after saving and opening again. */
+static void test_empty_line_format(uint64_t ctx) {
+    uint64_t doc = doc_with(ctx, "head", 4), txn = 0, buf = 0, again = 0;
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_set_format(ctx, txn, 0, 0, 4, 7, NL_FORMAT_BOLD | NL_FORMAT_ITALIC), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 4, B("\n"), 1), NL_OK);
+    EXPECT(nl_txn_delete_text(ctx, txn, 0, 0, 4), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+    size_t len = 0;
+    char *file = text_of(ctx, buf, &len);
+    EXPECT(nl_doc_open_docx(ctx, (const uint8_t *)file, len, &again), NL_OK);
+    for (int i = 0; i < 2; i++) {
+        char *json = range_of(ctx, i ? again : doc, 0, 0, 1000000);
+        TRUE(count_of(json, "\"text\":\"\"") == 2 && count_of(json, "\"b\":1,\"i\":1,\"u\":0") == 2);
+        free(json);
+    }
+    EXPECT(nl_txn_begin(ctx, again, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 1, 0, B("x"), 1), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    char *json = range_of(ctx, again, 0, 0, 1000000);
+    TRUE(count_of(json, "\"text\":\"x\"") == 1 && count_of(json, "\"b\":1,\"i\":1,\"u\":0") == 2);
+    free(json);
+    free(file);
+    EXPECT(nl_doc_close(ctx, again), NL_OK);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+}
+
 static void test_endless_line(uint64_t ctx) {
     const size_t n = 2000000;
     const uint32_t widths[] = {36000, 612000, 100000000};
@@ -979,6 +1007,7 @@ int main(int argc, char **argv) {
     test_layout_and_commands(ctx);
     test_boundaries(ctx);
     test_layout_range(ctx);
+    test_empty_line_format(ctx);
     test_endless_line(ctx);
     test_long_paragraphs(ctx);
     print_digest(ctx, corpus);
