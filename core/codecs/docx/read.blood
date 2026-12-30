@@ -348,7 +348,12 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
                 } else {
                     kept.push(t.raw(k))
                     if r.n.is(t, k, "rPr") {
-                        mark = mark_props(t, mut r, k)
+                        mark = mark_props(r.n, t, k)
+                        let x = t.first(k)
+                        while x < t.end(k) {
+                            if r.n.local(t, x) is .Some(l) && is_revision(l) { r.note("w:$l", .Preserved) }
+                            x = t.next(x)
+                        }
                         mark_fmt = read_format(r.n, t, k)
                     } else if r.n.is(t, k, "pageBreakBefore") {
                         page_before = is_on(r.n, t, k)
@@ -393,19 +398,18 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
 }
 
 /// The paragraph mark's `w:rPr` without its revision marks, as run properties for new text.
-priv fn mark_props(t: Tree, mut r: Reader, i: u64) -> str {
+priv fn mark_props(n: Names, t: Tree, i: u64) -> str {
     let out = ""
     let c = t.first(i)
     while c < t.end(i) {
-        let local = r.n.local(t, c) ?? ""
-        match local {
-            "ins" | "del" | "moveFrom" | "moveTo" | "rPrChange" => r.note("w:$local", .Preserved),
-            _ => out.push(t.raw(c)),
-        }
+        if !is_revision(n.local(t, c) ?? "") { out.push(t.raw(c)) }
         c = t.next(c)
     }
-    if out == "" { "" } else { "<${r.n.w}rPr${attr_text(bindings_in(t.attributes(i)))}>$out</${r.n.w}rPr>" }
+    if out == "" { "" } else { "<${n.w}rPr${attr_text(bindings_in(t.attributes(i)))}>$out</${n.w}rPr>" }
 }
+
+/// Does the child `local` of a paragraph mark's `w:rPr` say how the mark was changed, not how it looks?
+priv fn is_revision(local: str) -> bool { match local { "ins" | "del" | "moveFrom" | "moveTo" | "rPrChange" => true, _ => false } }
 
 priv fn read_inlines(t: Tree, mut r: Reader, from: u64, to: u64, depth: u64, scope: u32, mut out: Items) {
     let c = from

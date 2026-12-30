@@ -395,6 +395,10 @@ priv fn Docx.paragraph(d: Docx, at: u64) -> view nightlife.model.Paragraph fails
 /// Paragraph `at` is `q` in the model and `p` as read from `t`.
 priv fn Docx.same_paragraph(d: Docx, t: Tree, at: u64, q: nightlife.model.Paragraph, p: nightlife.model.Paragraph) fails { DocxError } {
     if q.text() != p.text() { fail .Internal { why: "refusing to write a document that would open with another text in paragraph $at" } }
+    if q.origin.is_none() && empty_text(q) is .Some(a) && q.inlines[a.0] is .Text { fmt, .. } {
+        let kept = if empty_text(p) is .Some(b) && p.inlines[b.0] is .Text { fmt: f, .. } { f == fmt } else { false }
+        if !kept { fail .Internal { why: "refusing to write a document that would open with another format in the empty paragraph $at" } }
+    }
     if !(d.same_names(t, q, p) ?? false) { fail .Internal { why: "refusing to write a document with other XML namespaces in paragraph $at" } }
 }
 
@@ -403,13 +407,14 @@ priv fn Docx.same_names(d: Docx, t: Tree, q: nightlife.model.Paragraph, p: night
     if q.origin.is_some() { return true }
     let .Some(span) = p.origin else { return false }
     if span.end == 0 { return true }
-    if is_verbatim(d.names, q, t.src[span.start..span.end]) { return true }
+    let props = d.scopes.props_of(d.names, q)?
+    if is_verbatim(d.names, q, props, t.src[span.start..span.end]) { return true }
     d.names_match(t, q, span)?
 }
 
 /// Are the names in the paragraph at `span` of `t` those that `q` must have?
 pub fn Docx.names_match(d: Docx, t: Tree, q: nightlife.model.Paragraph, span: nightlife.model.Span) -> bool fails { DocxError } {
-    let want = d.scopes.names_of_paragraph(d.names, q)?
+    let want = d.scopes.names_of_paragraph(d.names, q, d.scopes.props_of(d.names, q)?)?
     // Nodes are in source order.
     let lo: u64 = 0
     let hi = t.nodes.len()

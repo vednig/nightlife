@@ -27,7 +27,7 @@ pub fn write_body(src: [u8], n: Names, scopes: Scopes, head: str, tail: str, blo
 priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, scopes: Scopes, p: nightlife.model.Paragraph, mut ids: Ids) fails { DocxError } {
     out.push_str("<${n.w}p${p.attrs}${scopes.text(p.scope)}>")
     let own = Place.at(p.scope)
-    let props = scopes.place(p.props, "", 0, own)
+    let props = scopes.place(scopes.props_of(n, p)?, "", 0, own)
     let section = if p.section == "" { "" } else {
         scopes.place(p.section, "", 0, if props == "" { own } else { scopes.enter(own, props[..first_tag(props).1 + 1], 0xFFFF_FFFF, 0) })
     }
@@ -56,6 +56,85 @@ priv fn write_paragraph(mut out: std.bytes.Bytes, src: [u8], n: Names, scopes: S
         }
     }
     out.push_str("</${n.w}p>")
+}
+
+/// The properties `p` is written with. Without any text in it only its mark can say how text typed there looks, so
+/// then the mark says that; its revision marks stay.
+pub fn Scopes.props_of(s: Scopes, n: Names, p: nightlife.model.Paragraph) -> str fails { DocxError } {
+    let (at, outside) = match empty_text(p) { .Some(x) => x, .None => return p.props.clone() }
+    let .Text { props: want, fmt, scope, .. } = p.inlines[at] else { return p.props.clone() }
+    if p.props == "" && want == "" && fmt == 0 { return "" }
+    let t = Tree.parse(std.bytes.of_str(if p.props == "" { "<${n.w}pPr></${n.w}pPr>" } else { p.props }))?
+    let root = t.root()
+    let old: Option<u64> = .None
+    let slot = t.nodes[t.end(root)].start.to_u64()
+    let c = t.first(root)
+    while c < t.end(root) {
+        if n.is(t, c, "rPr") { old = .Some(c) } else if n.is(t, c, "pPrChange") { slot = t.nodes[c].start.to_u64() }
+        c = t.next(c)
+    }
+    let mark = ""
+    let have: u32 = 0
+    // Revision marks come first, but for the change of the format.
+    let first = ""
+    let last = ""
+    let bound = has_bindings(t, root)
+    if old is .Some(k) {
+        mark = mark_props(n, t, k)
+        have = read_format(n, t, k)
+        c = t.first(k)
+        while c < t.end(k) {
+            let local = n.local(t, c) ?? ""
+            if local == "rPrChange" { last.push(t.raw(c)) } else if is_revision(local) { first.push(t.raw(c)) }
+            c = t.next(c)
+        }
+        bound = bound || (first != "" || last != "") && (scope != 0 || has_bindings(t, k))
+    }
+    if mark == want && have == fmt { return p.props.clone() }
+    // Text typed beside a container gets no more than the format. Nor does the mark if names could change their meaning.
+    let full = outside && !bound && !((first != "" || last != "") && want.contains("xmlns"))
+    let fresh = write_format(n, if full { want } else { mark }, fmt)?
+    let made = ""
+    if fresh != "" || first != "" || last != "" {
+        let kids = ""
+        let attrs = ""
+        if fresh != "" {
+            let f = Tree.parse(std.bytes.of_str(fresh))?
+            let top = f.root()
+            attrs = f.attrs_raw(top)
+            c = f.first(top)
+            while c < f.end(top) {
+                if !is_revision(n.local(f, c) ?? "") { kids.push(f.raw(c)) }
+                c = f.next(c)
+            }
+        }
+        made = "<${n.w}rPr$attrs>$first$kids$last</${n.w}rPr>"
+        if full { made = s.place(made, "", scope, Place.at(0)) }
+    }
+    if p.props == "" { return if made == "" { "" } else { "<${n.w}pPr>$made</${n.w}pPr>" } }
+    let (from, to) = if old is .Some(k) { (t.span(k).start, t.span(k).end) } else { (slot, slot) }
+    "${p.props[..from]}$made${p.props[to..]}"
+}
+
+priv fn has_bindings(t: Tree, i: u64) -> bool { t.attributes(i).any({ a => is_binding(a.0) }) }
+
+/// The item that typing into a paragraph without text takes its format from, and whether it is outside of all
+/// containers. `.None` if there is text.
+priv fn empty_text(p: nightlife.model.Paragraph) -> Option<(u64, bool)> {
+    let found: Option<(u64, bool)> = .None
+    let depth: u64 = 0
+    for i in 0..p.inlines.len() {
+        match p.inlines[i] {
+            .Text { text, .. } => {
+                if text.len() > 0 { return .None }
+                if found.is_none() { found = .Some((i, depth == 0)) }
+            },
+            .Open { .. } => depth += 1,
+            .Close { .. } => if depth > 0 { depth -= 1 },
+            .Opaque { .. } => (),
+        }
+    }
+    found
 }
 
 /// `w:pPr` with the section break put back in its schema position (last, before `w:pPrChange`).

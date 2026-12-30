@@ -122,7 +122,16 @@ pub fn weigh(p: Paragraph, c: Costs) -> Weight {
     let around: Vec<(u32, ScopeCost)> = [(p.scope, ScopeCost {})]
     for it in p.inlines {
         match it {
-            .Text { text, props, attrs, fmt, .. } => if text.len() > 0 {
+            .Text { text, props, attrs, fmt, scope } => if text.len() == 0 {
+                // If there is no text at all, this goes into the paragraph's mark, and is read as part of the paragraph's
+                // properties and as an item.
+                if props != "" || fmt != 0 {
+                    let mark = 6 * c.prefix + 40 + props.len() + c.format + 2 * c.of(scope).text
+                    w.held += 2 * mark
+                    w.out += mark
+                    w.nodes += nodes_in(props) + 14
+                }
+            } else {
                 let more = if fmt != 0 || props != "" { c.format } else { 0 }
                 let pieces: u64 = 1
                 let marks: u64 = 0

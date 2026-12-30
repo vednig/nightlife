@@ -312,13 +312,13 @@ priv fn Scopes.hides_main(s: Scopes, n: Names, id: u32) -> bool {
     id != 0 && s.find(id, declaration_of(n.w)) != .Some(n.uri.clone())
 }
 
-/// Has `b`, written from `p`, all markup that `p` holds, byte for byte and in order, with nothing between but tags of
+/// Has `b`, written from `p` with properties `props`, all markup that `p` holds, byte for byte and in order, with nothing between but tags of
 /// WordprocessingML, and no declaration around any of it? Then all names mean what they meant where they were read.
 /// A no says nothing: then the names have to be compared.
-priv fn is_verbatim(n: Names, p: nightlife.model.Paragraph, b: [u8]) -> bool {
+priv fn is_verbatim(n: Names, p: nightlife.model.Paragraph, props: str, b: [u8]) -> bool {
     if n.w == "" || p.scope != 0 || p.section != "" { return false }
     let at: u64 = 0
-    if !goes_on(n, b, mut at, "<${n.w}p${p.attrs}>") || !goes_on(n, b, mut at, p.props) { return false }
+    if !goes_on(n, b, mut at, "<${n.w}p${p.attrs}>") || !goes_on(n, b, mut at, props) { return false }
     for it in p.inlines {
         let found = match it {
             .Text { text, props, attrs, scope, .. } => text.len() == 0
@@ -356,12 +356,11 @@ priv fn skip_plain_tag(n: Names, b: [u8], mut at: u64) -> bool {
     true
 }
 
-/// Fingerprints of the foreign names a paragraph must have when written, from the model alone.
-pub fn Scopes.names_of_paragraph(s: Scopes, n: Names, p: nightlife.model.Paragraph) -> Vec<u64> fails { DocxError } {
+/// Fingerprints of the foreign names a paragraph must have when written with `props`, from the model alone.
+pub fn Scopes.names_of_paragraph(s: Scopes, n: Names, p: nightlife.model.Paragraph, props: str) -> Vec<u64> fails { DocxError } {
     let out: Vec<u64> = []
     let _ = s.names_of_raw(n, "<${n.w}p${p.attrs}>", "</${n.w}p>", p.scope, mut out)?
     // The section break is the last property but for `w:pPrChange`.
-    let props = with_section(n, p.props, "")?
     let cut = if p.section == "" { props.len() } else { section_slot(n, props)? }
     let ends: Vec<Vec<u64>> = []
     s.names_around(n, props, cut, p.section, mut out)?

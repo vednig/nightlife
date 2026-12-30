@@ -50,7 +50,7 @@ priv fn shortcut_holds(d: Docx, mut hits: u64) -> bool fails { DocxError } {
         if b is .Para { p } {
             let q = d.doc.paragraph(at) catch { _ => return false }
             at += 1
-            if q.origin.is_none() && p.view().origin is .Some(span) && is_verbatim(d.names, q, t.src[span.start..span.end]) {
+            if q.origin.is_none() && p.view().origin is .Some(span) && is_verbatim(d.names, q, d.scopes.props_of(d.names, q)?, t.src[span.start..span.end]) {
                 hits += 1
                 if !d.names_match(t, q, span)? { return false }
             }
@@ -130,7 +130,10 @@ priv fn any_content(mut tape: std.Tape, depth: u64) -> str {
 priv fn any_body(mut tape: std.Tape) -> str {
     let out = ""
     for _ in 0..1 + tape.pick(3) {
-        let props = ["", "", "<w:pPr><w:keepNext/></w:pPr>", "<w:pPr><w:sectPr/></w:pPr>"][tape.pick(4)]
+        let props = [
+            "", "", "<w:pPr><w:keepNext/></w:pPr>", "<w:pPr><w:sectPr/></w:pPr>", "<w:pPr><w:rPr><w:i/><w:sz w:val=\"30\"/></w:rPr></w:pPr>",
+            "<w:pPr><w:jc w:val=\"left\"/><w:rPr><w:ins w:id=\"990\" w:author=\"A\"/><w:b/><w:rPrChange w:id=\"991\"><w:rPr/></w:rPrChange></w:rPr><w:pPrChange w:id=\"992\"><w:pPr/></w:pPrChange></w:pPr>",
+        ][tape.pick(6)]
         out.push("<w:p>$props${any_content(mut tape, 0)}</w:p>")
         if tape.pick(6) == 0 { out.push("<w:tbl/>") }
     }
@@ -171,6 +174,11 @@ priv fn edits_save(mut tape: std.Tape, mut hits: u64) -> bool fails { DocxError,
     }
     let again = Docx.open(d.save()?)?
     good = good && texts(again)? == texts(d)?
+    for i in 0..d.doc.paragraph_count() {
+        // An empty line looks and types as before the save.
+        let p = d.doc.paragraph(i)?
+        if p.text() == "" && p.inlines.any({ it => it is .Text { .. } }) { good = good && typing_gets(d, i)?.0 == typing_gets(again, i)?.0 }
+    }
     good = good && reads_lean(d, d.main_xml()?)?
     while d.doc.undo()? {}
     good && d.main_xml()? == d.src
@@ -189,12 +197,12 @@ test "markup counts as written verbatim only where its names mean the same" {
     let run = "<w:r z=\"1\"><w:t>one</w:t></w:r>"
     let picture = "<w:r><w:drawing><r:x/></w:drawing></w:r>"
     let end = "</w:hyperlink></w:p>"
-    assert is_verbatim(d.names, p, std.bytes.of_str("<w:p>$link$run$picture$end"))
+    assert is_verbatim(d.names, p, "", std.bytes.of_str("<w:p>$link$run$picture$end"))
     for bad in [
         "<w:p>$link$run$end", "<w:p>$picture$link$run$end", "<w:p>$run$picture</w:p>", "<w:p>$link<w:r><w:t>one</w:t></w:r>$picture$end",
         "<w:p xmlns:r=\"urn:x\">$link$run$picture$end", "<w:p>$link<w:ins xmlns:r=\"urn:x\">$run$picture</w:ins>$end",
         "<w:p>$link$run<r:y/>$picture$end", "<w:p>$link$run$picture<r:y/>$end",
-    ] { assert !is_verbatim(d.names, p, std.bytes.of_str(bad)) }
+    ] { assert !is_verbatim(d.names, p, "", std.bytes.of_str(bad)) }
 }
 
 test "an edit whose result would not save is undone at commit" {
@@ -231,4 +239,52 @@ test "SEC-28: what has to be repeated for a run is not held twice to check or co
     assert d.doc.paragraph(1)?.weight.held > 10_000_000 && reads_lean(d, d.src)?
     change(mut d, { mut m => try m.insert_text(0, 0, "b") })?
     assert saves(d) && Docx.open(d.save()?)?.doc.paragraph(1)?.weight == d.doc.paragraph(1)?.weight
+}
+
+/// Format and properties that text typed into paragraph `i` gets.
+priv fn typing_gets(d: Docx, i: u64) -> (u32, str) fails { nightlife.model.EditError } {
+    for it in d.doc.paragraph(i)?.inlines { if it is .Text { fmt, props, .. } { return (fmt, props.clone()) } }
+    (0, "")
+}
+
+test "FF-012: an empty line keeps the format for typing there through a save" {
+    let d = doc_of("<w:p><w:r><w:rPr><w:b/><w:sz w:val=\"40\"/></w:rPr><w:t>head</w:t></w:r></w:p><w:p/>")?
+    change(mut d, { mut m => try m.insert_text(0, 4, "\n") })?
+    change(mut d, { mut m => try m.insert_text(2, 0, "x") })?
+    change(mut d, { mut m => try m.set_format(2, 0, 1, 7, 6) })?
+    change(mut d, { mut m => try m.delete_text(2, 0, 1) })?
+    let again = Docx.open(d.save()?)?
+    assert texts(again)? == ["head", "", ""]
+    assert typing_gets(again, 1)? == (1, "<w:rPr><w:b/><w:sz w:val=\"40\"/></w:rPr>")
+    assert typing_gets(again, 2)?.0 == 6
+}
+
+test "FF-012: writing the format of an empty line keeps everything else in the paragraph's properties" {
+    let marks = "<w:ins w:id=\"1\" w:author=\"A\"/>"
+    let was = "<w:rPrChange w:id=\"2\" w:author=\"A\"><w:rPr/></w:rPrChange>"
+    let change_of = "<w:pPrChange w:id=\"3\" w:author=\"A\"><w:pPr/></w:pPrChange>"
+    let run = "<w:r><w:rPr><w:b/><w:color w:val=\"FF0000\"/></w:rPr><w:t>x</w:t></w:r>"
+    // (properties before, properties after the text is gone)
+    for x in [
+        ("", "<w:pPr><w:rPr><w:b/><w:color w:val=\"FF0000\"/></w:rPr></w:pPr>"),
+        ("<w:pPr><w:jc w:val=\"left\"/></w:pPr>", "<w:pPr><w:jc w:val=\"left\"/><w:rPr><w:b/><w:color w:val=\"FF0000\"/></w:rPr></w:pPr>"),
+        ("<w:pPr><w:rPr><w:b/><w:color w:val=\"FF0000\"/></w:rPr></w:pPr>", "<w:pPr><w:rPr><w:b/><w:color w:val=\"FF0000\"/></w:rPr></w:pPr>"),
+        ("<w:pPr><w:rPr>$marks<w:i/>$was</w:rPr>$change_of</w:pPr>", "<w:pPr><w:rPr>$marks<w:b/><w:color w:val=\"FF0000\"/>$was</w:rPr>$change_of</w:pPr>"),
+        ("<w:pPr><w:sectPr/>$change_of</w:pPr>", "<w:pPr><w:rPr><w:b/><w:color w:val=\"FF0000\"/></w:rPr><w:sectPr/>$change_of</w:pPr>"),
+    ] {
+        let d = doc_of("<w:p>${x.0}$run</w:p><w:p/>")?
+        let typed = typing_gets(d, 0)?
+        change(mut d, { mut m => try m.delete_text(0, 0, 1) })?
+        assert xml_of(d)?.contains("<w:body><w:p>${x.1}</w:p><w:p/>")
+        let again = Docx.open(d.save()?)?
+        assert typing_gets(again, 0)? == typed
+        // With text again, the mark is as it was.
+        change(mut d, { mut m => try m.insert_text(0, 0, "y") })?
+        assert xml_of(d)?.contains("<w:body><w:p>${x.0}<w:r>")
+    }
+    // Names from the run's own scope are declared in the mark.
+    let d = doc_of("<w:p xmlns:z=\"urn:z\"><w:r><w:rPr><w:b/><z:glow/></w:rPr><w:t>x</w:t></w:r></w:p><w:p/>")?
+    change(mut d, { mut m => try m.insert_text(1, 0, "k") })?
+    change(mut d, { mut m => try m.delete_text(0, 0, 1) })?
+    assert saves(d) && typing_gets(Docx.open(d.save()?)?, 0)?.1.contains("glow")
 }
