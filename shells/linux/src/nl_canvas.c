@@ -560,11 +560,7 @@ static void hit_test_px(NightWordCanvas *self, double px, double py,
 
 void night_word_canvas_get_active_format(NightWordCanvas *self, bool *out_b, bool *out_i, bool *out_u) {
   bool b = false, it = false, u = false;
-  if (!has_selection(self) && self->pending_fmt_mask != 0) {
-    b = (self->pending_fmt_val & NL_FORMAT_BOLD) != 0;
-    it = (self->pending_fmt_val & NL_FORMAT_ITALIC) != 0;
-    u = (self->pending_fmt_val & NL_FORMAT_UNDERLINE) != 0;
-  } else if (self->has_dl) {
+  if (self->has_dl) {
     uint64_t p0, b0, p1, b1;
     get_ordered_selection(self, &p0, &b0, &p1, &b1);
     bool found = false;
@@ -585,6 +581,11 @@ void night_word_canvas_get_active_format(NightWordCanvas *self, bool *out_b, boo
         }
       }
     }
+  }
+  if (!has_selection(self) && self->pending_fmt_mask != 0) {
+    if (self->pending_fmt_mask & NL_FORMAT_BOLD) b = (self->pending_fmt_val & NL_FORMAT_BOLD) != 0;
+    if (self->pending_fmt_mask & NL_FORMAT_ITALIC) it = (self->pending_fmt_val & NL_FORMAT_ITALIC) != 0;
+    if (self->pending_fmt_mask & NL_FORMAT_UNDERLINE) u = (self->pending_fmt_val & NL_FORMAT_UNDERLINE) != 0;
   }
   if (out_b) *out_b = b;
   if (out_i) *out_i = it;
@@ -849,6 +850,22 @@ static bool delete_selection_in_txn(NightWordCanvas *self, uint64_t txn,
   return true;
 }
 
+static void restore_caret_and_redraw(NightWordCanvas *self,
+                                     uint64_t cp, uint64_t cb,
+                                     uint64_t ap, uint64_t ab) {
+  self->caret_para = cp;
+  self->caret_byte = cb;
+  self->anchor_para = ap;
+  self->anchor_byte = ab;
+  self->has_goal_x = false;
+  update_im_cursor_location(self);
+  gtk_accessible_text_update_caret_position(GTK_ACCESSIBLE_TEXT(self));
+  gtk_accessible_text_update_selection_bound(GTK_ACCESSIBLE_TEXT(self));
+  g_signal_emit(self, signals[SIGNAL_CARET_MOVED], 0);
+  g_signal_emit(self, signals[SIGNAL_FORMAT_STATE_CHANGED], 0);
+  gtk_widget_queue_draw(GTK_WIDGET(self));
+}
+
 bool night_word_canvas_insert_text_at_caret(NightWordCanvas *self, const char *utf8, GError **error) {
   if (!self->bridge || self->doc == 0 || !utf8) return false;
   size_t len = strlen(utf8);
@@ -861,8 +878,7 @@ bool night_word_canvas_insert_text_at_caret(NightWordCanvas *self, const char *u
   uint64_t rem_s = 0, rem_e = 0;
   if (had_sel) {
     if (!delete_selection_in_txn(self, txn, &rem_s, &rem_e, error)) {
-      self->caret_para = saved_cp; self->caret_byte = saved_cb;
-      self->anchor_para = saved_ap; self->anchor_byte = saved_ab;
+      restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
@@ -871,28 +887,32 @@ bool night_word_canvas_insert_text_at_caret(NightWordCanvas *self, const char *u
   uint64_t ins_para = self->caret_para;
   uint64_t ins_byte = self->caret_byte;
   if (!nl_bridge_txn_insert_text(self->bridge, txn, ins_para, ins_byte, utf8, len, error)) {
-    self->caret_para = saved_cp; self->caret_byte = saved_cb;
-    self->anchor_para = saved_ap; self->anchor_byte = saved_ab;
+    restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
     nl_bridge_txn_abort(self->bridge, txn, NULL);
     return false;
   }
 
+  bool applied_pending = false;
   if (self->pending_fmt_mask != 0 && len > 0) {
     if (strchr(utf8, '\n') == NULL && strchr(utf8, '\r') == NULL) {
       if (!nl_bridge_txn_set_format(self->bridge, txn, ins_para, ins_byte, len,
                                     self->pending_fmt_mask, self->pending_fmt_val, error)) {
-        self->caret_para = saved_cp; self->caret_byte = saved_cb;
-        self->anchor_para = saved_ap; self->anchor_byte = saved_ab;
+        restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
         nl_bridge_txn_abort(self->bridge, txn, NULL);
         return false;
       }
+      applied_pending = true;
     }
   }
 
   if (!nl_bridge_txn_commit(self->bridge, txn, error)) {
-    self->caret_para = saved_cp; self->caret_byte = saved_cb;
-    self->anchor_para = saved_ap; self->anchor_byte = saved_ab;
+    /* On NL_E_UNSUPPORTED (or failure), commit already undid & closed the txn: do NOT abort. */
+    restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
     return false;
+  }
+  if (applied_pending) {
+    self->pending_fmt_mask = 0;
+    self->pending_fmt_val = 0;
   }
 
   if (had_sel && rem_e > rem_s) {
@@ -941,12 +961,15 @@ bool night_word_canvas_backspace(NightWordCanvas *self, GError **error) {
   if (!self->bridge || self->doc == 0) return false;
   if (!has_selection(self) && self->caret_para == 0 && self->caret_byte == 0) return true;
 
+  uint64_t saved_cp = self->caret_para, saved_cb = self->caret_byte;
+  uint64_t saved_ap = self->anchor_para, saved_ab = self->anchor_byte;
   uint64_t rem_s = 0, rem_e = 0;
   uint64_t txn = 0;
   if (!nl_bridge_txn_begin(self->bridge, self->doc, &txn, error)) return false;
 
   if (has_selection(self)) {
     if (!delete_selection_in_txn(self, txn, &rem_s, &rem_e, error)) {
+      restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
@@ -954,6 +977,7 @@ bool night_word_canvas_backspace(NightWordCanvas *self, GError **error) {
     uint64_t prev = 0;
     if (!nl_bridge_doc_boundary(self->bridge, self->doc, self->caret_para, self->caret_byte,
                                 NL_BOUNDARY_GRAPHEME, NL_DIR_PREV, &prev, error)) {
+      restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
@@ -962,6 +986,7 @@ bool night_word_canvas_backspace(NightWordCanvas *self, GError **error) {
     rem_e = para_byte_to_doc_char(self, self->caret_para, self->caret_byte);
     uint64_t dlen = self->caret_byte - prev;
     if (!nl_bridge_txn_delete_text(self->bridge, txn, self->caret_para, prev, dlen, error)) {
+      restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
@@ -973,6 +998,7 @@ bool night_word_canvas_backspace(NightWordCanvas *self, GError **error) {
     rem_s = para_byte_to_doc_char(self, prev_p, prev_len);
     rem_e = rem_s + 1;
     if (!nl_bridge_txn_delete_text(self->bridge, txn, prev_p, prev_len, 1, error)) {
+      restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
@@ -982,7 +1008,12 @@ bool night_word_canvas_backspace(NightWordCanvas *self, GError **error) {
     self->anchor_byte = prev_len;
   }
 
-  if (!nl_bridge_txn_commit(self->bridge, txn, error)) return false;
+  if (!nl_bridge_txn_commit(self->bridge, txn, error)) {
+    restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
+    return false;
+  }
+  self->pending_fmt_mask = 0;
+  self->pending_fmt_val = 0;
   self->has_goal_x = false;
   if (rem_e > rem_s) {
     gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
@@ -1003,11 +1034,14 @@ bool night_word_canvas_delete_forward(NightWordCanvas *self, GError **error) {
     return true;
   }
 
+  uint64_t saved_cp = self->caret_para, saved_cb = self->caret_byte;
+  uint64_t saved_ap = self->anchor_para, saved_ab = self->anchor_byte;
   uint64_t rem_s = 0, rem_e = 0;
   uint64_t txn = 0;
   if (!nl_bridge_txn_begin(self->bridge, self->doc, &txn, error)) return false;
   if (has_selection(self)) {
     if (!delete_selection_in_txn(self, txn, &rem_s, &rem_e, error)) {
+      restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
@@ -1015,6 +1049,7 @@ bool night_word_canvas_delete_forward(NightWordCanvas *self, GError **error) {
     uint64_t next = 0;
     if (!nl_bridge_doc_boundary(self->bridge, self->doc, self->caret_para, self->caret_byte,
                                 NL_BOUNDARY_GRAPHEME, NL_DIR_NEXT, &next, error)) {
+      restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
@@ -1023,6 +1058,7 @@ bool night_word_canvas_delete_forward(NightWordCanvas *self, GError **error) {
     rem_e = para_byte_to_doc_char(self, self->caret_para, next);
     uint64_t dlen = next - self->caret_byte;
     if (!nl_bridge_txn_delete_text(self->bridge, txn, self->caret_para, self->caret_byte, dlen, error)) {
+      restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
@@ -1030,12 +1066,18 @@ bool night_word_canvas_delete_forward(NightWordCanvas *self, GError **error) {
     rem_s = para_byte_to_doc_char(self, self->caret_para, self->caret_byte);
     rem_e = rem_s + 1;
     if (!nl_bridge_txn_delete_text(self->bridge, txn, self->caret_para, self->caret_byte, 1, error)) {
+      restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
       nl_bridge_txn_abort(self->bridge, txn, NULL);
       return false;
     }
   }
 
-  if (!nl_bridge_txn_commit(self->bridge, txn, error)) return false;
+  if (!nl_bridge_txn_commit(self->bridge, txn, error)) {
+    restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
+    return false;
+  }
+  self->pending_fmt_mask = 0;
+  self->pending_fmt_val = 0;
   self->has_goal_x = false;
   if (rem_e > rem_s) {
     gtk_accessible_text_update_contents(GTK_ACCESSIBLE_TEXT(self),
@@ -1067,6 +1109,8 @@ bool night_word_canvas_toggle_format(NightWordCanvas *self, uint32_t fmt_bit, GE
   uint64_t p0, b0, p1, b1;
   get_ordered_selection(self, &p0, &b0, &p1, &b1);
 
+  uint64_t saved_cp = self->caret_para, saved_cb = self->caret_byte;
+  uint64_t saved_ap = self->anchor_para, saved_ab = self->anchor_byte;
   uint64_t txn = 0;
   if (!nl_bridge_txn_begin(self->bridge, self->doc, &txn, error)) return false;
 
@@ -1075,12 +1119,16 @@ bool night_word_canvas_toggle_format(NightWordCanvas *self, uint32_t fmt_bit, GE
     uint64_t e = (p == p1) ? b1 : self->paras[p].byte_len;
     if (e > s) {
       if (!nl_bridge_txn_set_format(self->bridge, txn, p, s, e - s, fmt_bit, target_val, error)) {
+        restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
         nl_bridge_txn_abort(self->bridge, txn, NULL);
         return false;
       }
     }
   }
-  if (!nl_bridge_txn_commit(self->bridge, txn, error)) return false;
+  if (!nl_bridge_txn_commit(self->bridge, txn, error)) {
+    restore_caret_and_redraw(self, saved_cp, saved_cb, saved_ap, saved_ab);
+    return false;
+  }
   night_word_canvas_refresh(self);
   g_signal_emit(self, signals[SIGNAL_DOCUMENT_CHANGED], 0);
   return true;

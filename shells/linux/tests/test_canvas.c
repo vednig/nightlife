@@ -480,6 +480,48 @@ int main(int argc, char **argv) {
   nl_bridge_doc_close(&bridge, wdoc, NULL);
   g_object_unref(ww);
 
+  /* Pending caret format at collapsed caret (B/I/U before typing, verified against real core) */
+  uint64_t fdoc = 0;
+  NL_TEST_ASSERT(nl_bridge_doc_new(&bridge, &fdoc, &err));
+  GtkWidget *fw = night_word_canvas_new(&bridge);
+  g_object_ref_sink(fw);
+  NightWordCanvas *fcanvas = NIGHT_WORD_CANVAS(fw);
+  night_word_canvas_set_document(fcanvas, fdoc);
+
+  bool fb = true, fi = true, fu = true;
+  night_word_canvas_get_active_format(fcanvas, &fb, &fi, &fu);
+  NL_TEST_ASSERT(!fb && !fi && !fu);
+
+  NL_TEST_ASSERT(night_word_canvas_toggle_format(fcanvas, NL_FORMAT_BOLD, &err));
+  NL_TEST_ASSERT(night_word_canvas_toggle_format(fcanvas, NL_FORMAT_ITALIC, &err));
+  night_word_canvas_get_active_format(fcanvas, &fb, &fi, &fu);
+  NL_TEST_ASSERT(fb && fi && !fu);
+
+  /* Toggling at collapsed caret must leave document clean until text is typed */
+  bool fdirty = true;
+  NL_TEST_ASSERT(nl_bridge_doc_is_dirty(&bridge, fdoc, &fdirty, &err));
+  NL_TEST_ASSERT(!fdirty);
+
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(fcanvas, "PendingBI", &err));
+  const NlDisplayList *fdl = night_word_canvas_get_display_list(fcanvas);
+  NL_TEST_ASSERT(fdl && fdl->n_lines == 1 && fdl->lines[0].n_runs >= 1);
+  NL_TEST_ASSERT(fdl->lines[0].runs[0].bold && fdl->lines[0].runs[0].italic && !fdl->lines[0].runs[0].underline);
+
+  /* Toggle Bold OFF + Underline ON at end of bold-italic run; type next segment */
+  NL_TEST_ASSERT(night_word_canvas_toggle_format(fcanvas, NL_FORMAT_BOLD, &err));
+  NL_TEST_ASSERT(night_word_canvas_toggle_format(fcanvas, NL_FORMAT_UNDERLINE, &err));
+  night_word_canvas_get_active_format(fcanvas, &fb, &fi, &fu);
+  NL_TEST_ASSERT(!fb && fi && fu);
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(fcanvas, "IU", &err));
+  fdl = night_word_canvas_get_display_list(fcanvas);
+  NL_TEST_ASSERT(fdl && fdl->n_lines == 1 && fdl->lines[0].n_runs >= 2);
+  const NlLayoutRun *r1 = &fdl->lines[0].runs[1];
+  NL_TEST_ASSERT(strcmp(r1->text, "IU") == 0);
+  NL_TEST_ASSERT(!r1->bold && r1->italic && r1->underline);
+
+  nl_bridge_doc_close(&bridge, fdoc, NULL);
+  g_object_unref(fw);
+
   /* v1.1 mark_saved semantics: NL_E_INVALID_ARG before save; stays dirty after save_docx; clean after mark_saved */
   GError *ms_err = NULL;
   NL_TEST_ASSERT(!nl_bridge_doc_mark_saved(&bridge, bdoc, &ms_err));

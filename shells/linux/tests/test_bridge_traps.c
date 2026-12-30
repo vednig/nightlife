@@ -67,9 +67,18 @@ typedef struct {
   int insert_call_count;
   char last_insert_text[256];
 
+  int set_format_call_count;
+  uint32_t last_fmt_mask;
+  uint32_t last_fmt_val;
+  int begin_call_count;
+  int commit_call_count;
+
   char *paras[8];
   size_t n_paras;
   bool in_txn;
+
+  char *txn_saved_paras[8];
+  size_t txn_saved_n_paras;
 
   char *buf_data[64];
   size_t buf_len[64];
@@ -80,6 +89,7 @@ static BridgeStub g_stub;
 
 static void stub_reset(void) {
   for (size_t i = 0; i < G_N_ELEMENTS(g_stub.paras); i++) g_free(g_stub.paras[i]);
+  for (size_t i = 0; i < G_N_ELEMENTS(g_stub.txn_saved_paras); i++) g_free(g_stub.txn_saved_paras[i]);
   for (size_t i = 0; i < G_N_ELEMENTS(g_stub.buf_data); i++) g_free(g_stub.buf_data[i]);
   memset(&g_stub, 0, sizeof(g_stub));
   g_stub.next_buf = 1;
@@ -267,6 +277,12 @@ int32_t nl_doc_boundary(uint64_t ctx, uint64_t doc, uint64_t para, uint64_t byte
 int32_t nl_txn_begin(uint64_t ctx, uint64_t doc, uint64_t *out_txn) {
   (void)ctx; (void)doc;
   record_call(OP_TXN_BEGIN);
+  g_stub.begin_call_count++;
+  for (size_t i = 0; i < G_N_ELEMENTS(g_stub.txn_saved_paras); i++) {
+    g_free(g_stub.txn_saved_paras[i]);
+    g_stub.txn_saved_paras[i] = (i < g_stub.n_paras && g_stub.paras[i]) ? g_strdup(g_stub.paras[i]) : NULL;
+  }
+  g_stub.txn_saved_n_paras = g_stub.n_paras;
   g_stub.in_txn = true;
   *out_txn = 100;
   return NL_OK;
@@ -341,16 +357,37 @@ int32_t nl_txn_delete_text(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t b
 
 int32_t nl_txn_set_format(uint64_t ctx, uint64_t txn, uint64_t para, uint64_t byte_offset,
                           uint64_t byte_len, uint32_t mask, uint32_t values) {
-  (void)ctx; (void)txn; (void)para; (void)byte_offset; (void)byte_len; (void)mask; (void)values;
+  (void)ctx; (void)txn; (void)para; (void)byte_offset; (void)byte_len;
   record_call(OP_TXN_SET_FORMAT);
   int32_t st = NL_OK;
   if (maybe_trap(OP_TXN_SET_FORMAT, &st)) return st;
+  g_stub.set_format_call_count++;
+  g_stub.last_fmt_mask = mask;
+  g_stub.last_fmt_val = values;
   return NL_OK;
+}
+
+static void stub_rollback_txn(void) {
+  for (size_t i = 0; i < G_N_ELEMENTS(g_stub.paras); i++) {
+    g_free(g_stub.paras[i]);
+    g_stub.paras[i] = (i < g_stub.txn_saved_n_paras && g_stub.txn_saved_paras[i])
+                          ? g_strdup(g_stub.txn_saved_paras[i])
+                          : NULL;
+  }
+  g_stub.n_paras = g_stub.txn_saved_n_paras;
+  g_stub.in_txn = false;
 }
 
 int32_t nl_txn_commit(uint64_t ctx, uint64_t txn) {
   (void)ctx; (void)txn;
   record_call(OP_TXN_COMMIT);
+  g_stub.commit_call_count++;
+  int32_t st = NL_OK;
+  if (maybe_trap(OP_TXN_COMMIT, &st)) {
+    /* Spec 79b4ed0: commit failure (NL_E_UNSUPPORTED) already undoes & closes the transaction */
+    stub_rollback_txn();
+    return st;
+  }
   g_stub.in_txn = false;
   return NL_OK;
 }
@@ -359,7 +396,7 @@ int32_t nl_txn_abort(uint64_t ctx, uint64_t txn) {
   (void)ctx; (void)txn;
   record_call(OP_TXN_ABORT);
   g_stub.abort_count++;
-  g_stub.in_txn = false;
+  stub_rollback_txn();
   return NL_OK;
 }
 
@@ -645,6 +682,79 @@ static void test_v13_word_start_end_and_huge_edit_unsupported(void) {
   nl_bridge_shutdown(&b);
 }
 
+static void test_commit_unsupported_no_abort_and_pending_caret_fmt(void) {
+  stub_reset();
+  NlBridge b = {0};
+  GError *err = NULL;
+  STUB_ASSERT(nl_bridge_init(&b, &err));
+
+  uint64_t doc = 0;
+  STUB_ASSERT(nl_bridge_doc_new(&b, &doc, &err));
+  g_free(g_stub.paras[0]);
+  g_stub.paras[0] = g_strdup("Keep this");
+
+  GtkWidget *w = night_word_canvas_new(&b);
+  g_object_ref_sink(w);
+  NightWordCanvas *canvas = NIGHT_WORD_CANVAS(w);
+  night_word_canvas_set_document(canvas, doc);
+
+  snprintf(g_stub.last_error_msg, sizeof(g_stub.last_error_msg),
+           "This change can't be saved correctly, so it was not made. Nothing was changed.");
+
+  /* (1a) insert over selection: nl_txn_commit returns NL_E_UNSUPPORTED -> NO nl_txn_abort, selection/caret restored */
+  night_word_canvas_select_range(canvas, 0, 5, 0, 9);
+  g_stub.non_trap_err_op = OP_TXN_COMMIT;
+  g_stub.non_trap_err_code = NL_E_UNSUPPORTED;
+  STUB_ASSERT(!night_word_canvas_insert_text_at_caret(canvas, "Repl", &err));
+  STUB_ASSERT(err != NULL && err->code == NL_E_UNSUPPORTED);
+  STUB_ASSERT(strcmp(err->message, g_stub.last_error_msg) == 0);
+  STUB_ASSERT(g_stub.abort_count == 0);
+  STUB_ASSERT(!g_stub.in_txn && !b.trapped);
+  STUB_ASSERT(strcmp(g_stub.paras[0], "Keep this") == 0);
+  uint64_t cp = 0, cb = 0;
+  night_word_canvas_get_caret(canvas, &cp, &cb);
+  STUB_ASSERT(cp == 0 && cb == 9);
+  char *sel = night_word_canvas_get_selected_text(canvas);
+  STUB_ASSERT(sel && strcmp(sel, "this") == 0);
+  g_free(sel);
+  g_clear_error(&err);
+
+  /* (1b) backspace over selection: commit returns NL_E_UNSUPPORTED -> NO nl_txn_abort, selection restored */
+  g_stub.non_trap_err_op = OP_TXN_COMMIT;
+  g_stub.non_trap_err_code = NL_E_UNSUPPORTED;
+  STUB_ASSERT(!night_word_canvas_backspace(canvas, &err));
+  STUB_ASSERT(err != NULL && err->code == NL_E_UNSUPPORTED);
+  STUB_ASSERT(g_stub.abort_count == 0 && !g_stub.in_txn && !b.trapped);
+  STUB_ASSERT(strcmp(g_stub.paras[0], "Keep this") == 0);
+  sel = night_word_canvas_get_selected_text(canvas);
+  STUB_ASSERT(sel && strcmp(sel, "this") == 0);
+  g_free(sel);
+  g_clear_error(&err);
+
+  /* (2) Ctrl+B / Ctrl+I at collapsed caret: zero-length set_format NOT sent until next insert commits in same txn */
+  night_word_canvas_select_range(canvas, 0, 9, 0, 9);
+  int begins0 = g_stub.begin_call_count;
+  int fmts0 = g_stub.set_format_call_count;
+  STUB_ASSERT(night_word_canvas_toggle_format(canvas, NL_FORMAT_BOLD, &err));
+  STUB_ASSERT(night_word_canvas_toggle_format(canvas, NL_FORMAT_ITALIC, &err));
+  STUB_ASSERT(g_stub.begin_call_count == begins0);
+  STUB_ASSERT(g_stub.set_format_call_count == fmts0);
+
+  int commits0 = g_stub.commit_call_count;
+  STUB_ASSERT(night_word_canvas_insert_text_at_caret(canvas, "!", &err));
+  STUB_ASSERT(g_stub.begin_call_count == begins0 + 1);
+  STUB_ASSERT(g_stub.commit_call_count == commits0 + 1);
+  STUB_ASSERT(g_stub.set_format_call_count == fmts0 + 1);
+  STUB_ASSERT((g_stub.last_fmt_mask & (NL_FORMAT_BOLD | NL_FORMAT_ITALIC)) ==
+              (NL_FORMAT_BOLD | NL_FORMAT_ITALIC));
+  STUB_ASSERT((g_stub.last_fmt_val & (NL_FORMAT_BOLD | NL_FORMAT_ITALIC)) ==
+              (NL_FORMAT_BOLD | NL_FORMAT_ITALIC));
+  STUB_ASSERT(strcmp(g_stub.paras[0], "Keep this!") == 0);
+
+  g_object_unref(w);
+  nl_bridge_shutdown(&b);
+}
+
 int main(void) {
   gtk_init();
   adw_init();
@@ -656,6 +766,7 @@ int main(void) {
   test_internal_error_without_trap_keeps_doc_valid();
   test_pl013_single_call_cross_para_delete();
   test_v13_word_start_end_and_huge_edit_unsupported();
+  test_commit_unsupported_no_abort_and_pending_caret_fmt();
 
   printf("PASS: test_bridge_traps (PL-022 stub trap & cleanup checks, PL-013 single-call 3-para range delete)\n");
   return 0;
