@@ -76,6 +76,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
     /** Where a save writes. Tests replace it with one that fails. */
     var targetFor: (Uri) -> SaveTarget = io::target
+
+    /** Which of the app's windows is asking for the soft keyboard to be put away. */
+    enum class KeyboardRequest { PAGE, MODAL_WINDOW }
+
+    /**
+     * Every such request passes through here. Android hides the keyboard for some dialogs by itself, so
+     * tests replace this to see that the app asked too.
+     */
+    var putKeyboardAway: (from: KeyboardRequest, hide: () -> Unit) -> Unit = { _, hide -> hide() }
     private val saves = SaveJournal(File(application.filesDir, "save"), ::syncDirectory)
     private val journal = EditJournal(File(application.filesDir, "draft/journal"), ::syncDirectory)
     private var autosave: Autosave? = null

@@ -46,6 +46,7 @@ import org.nightlife.nightword.view.DocumentView
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * open → type → bold → save through the real activity. Only the system file picker is stubbed: the
@@ -248,6 +249,45 @@ class EditorUiTest {
     private fun awaitKeyboardGone() = await("the keyboard to be put away") {
         compose.waitForIdle()
         keyboardBounds() == null
+    }
+
+    /**
+     * The app's own requests to put the keyboard away, as they are made. Android hides it for some dialogs
+     * by itself, so a keyboard that is gone does not show that the app did anything.
+     */
+    private fun watchKeyboardRequests(): MutableList<EditorViewModel.KeyboardRequest> {
+        val seen = CopyOnWriteArrayList<EditorViewModel.KeyboardRequest>()
+        onActivity {
+            it.editor.putKeyboardAway = { from, hide ->
+                seen.add(from)
+                hide()
+            }
+        }
+        return seen
+    }
+
+    /** One request from the page's window and one from the dialog's or sheet's own. */
+    private fun assertAppPutTheKeyboardAway(seen: List<EditorViewModel.KeyboardRequest>) {
+        val wanted = EditorViewModel.KeyboardRequest.entries
+        // Where they never come, the assertion below says which are missing.
+        runCatching { compose.waitUntil(TIMEOUT) { seen.containsAll(wanted) } }
+        assertTrue("The app did not ask for the keyboard to be put away from all of $wanted, only $seen",
+            seen.containsAll(wanted))
+    }
+
+    /** [tags] are on the screen and no part of the keyboard is over them. */
+    private fun assertClearOfKeyboard(vararg tags: String) {
+        compose.waitForIdle()
+        val keyboard = keyboardBounds()
+        for (tag in tags) {
+            compose.onNodeWithTag(tag).assertIsDisplayed()
+            val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+            val at = node.positionOnScreen
+            val button = Rect(at.x.toInt(), at.y.toInt(), at.x.toInt() + node.size.width, at.y.toInt() + node.size.height)
+            assertTrue("<$tag> has no area", !button.isEmpty)
+            assertTrue("<$tag> at $button is under the keyboard at $keyboard",
+                keyboard == null || !Rect.intersects(button, keyboard))
+        }
     }
 
     /**
@@ -583,11 +623,12 @@ class EditorUiTest {
         ime { it.commitText("Changed ", 1) }
         failNextSave()
         showKeyboard()
+        val requests = watchKeyboardRequests()
         onActivity { it.editor.requestSave() }
         await("the save error") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Error } }
-        compose.waitForIdle()
-        compose.onNodeWithTag("ok").assertIsDisplayed()
+        assertAppPutTheKeyboardAway(requests)
         awaitKeyboardGone()
+        assertClearOfKeyboard("ok")
         screenshot("19-save-error-after-keyboard")
         tapOnScreen("ok")
         await("the dialog to close") { onActivity { it.editor.dialog == null } }
@@ -596,17 +637,22 @@ class EditorUiTest {
     @Test fun theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet() {
         ime { it.commitText("unsaved", 1) }
         showKeyboard()
+        val requests = watchKeyboardRequests()
         onActivity { it.editor.requestNew() }
         await("the unsaved-changes prompt") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Dirty } }
+        assertAppPutTheKeyboardAway(requests)
         awaitKeyboardGone()
+        assertClearOfKeyboard("dirty_save", "discard", "cancel")
         tapOnScreen("cancel")
         await("the dialog to close") { onActivity { it.editor.dialog == null } }
         compose.waitForIdle()
         await("window focus") { onActivity { it.hasWindowFocus() } }
         showKeyboard()
+        requests.clear()
         compose.onNodeWithTag("file").performClick()
+        assertAppPutTheKeyboardAway(requests)
         awaitKeyboardGone()
-        compose.onNodeWithTag("save_as").assertIsDisplayed()
+        assertClearOfKeyboard("new", "open", "sheet_save", "save_as")
     }
 
     @Test fun documentIsExposedAsAnEditableTextNode() {

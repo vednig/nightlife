@@ -171,13 +171,15 @@ fun AppScreen(vm: EditorViewModel, pageColors: PageColors, onClose: () -> Unit) 
     // The keyboard would stay up over a dialog and hide its buttons. Put away here, while the page
     // still has the window focus, and again from inside the dialog in case it has already taken it.
     val modal = sheetOpen || vm.dialog != null || vm.interrupted != null || vm.recovery != null
-    LaunchedEffect(modal) { if (modal) view.hideKeyboard() }
+    LaunchedEffect(modal) {
+        if (modal) vm.putKeyboardAway(EditorViewModel.KeyboardRequest.PAGE, view::hideKeyboard)
+    }
     Dialogs(vm)
     val interrupted = vm.interrupted
     if (interrupted != null) {
         InterruptedSavePrompt(vm, interrupted)
     } else {
-        vm.recovery?.let { RecoveryPrompt(it.name, vm::recover, vm::discardRecovery) }
+        vm.recovery?.let { RecoveryPrompt(vm, it.name, vm::recover, vm::discardRecovery) }
     }
 }
 
@@ -195,6 +197,7 @@ private fun InterruptedSavePrompt(vm: EditorViewModel, state: EditorViewModel.In
         EditorViewModel.Version.NEW -> R.string.interrupted_new_unwritable
     }
     ModalDialog(
+        vm = vm,
         title = R.string.interrupted_title,
         message = stringResource(message, name),
         onDismissRequest = {},
@@ -219,8 +222,9 @@ private fun InterruptedSavePrompt(vm: EditorViewModel, state: EditorViewModel.In
 
 /** Only an answer closes it: dismissing must not decide the fate of unsaved work. */
 @Composable
-private fun RecoveryPrompt(name: String?, onRecover: () -> Unit, onDiscard: () -> Unit) {
+private fun RecoveryPrompt(vm: EditorViewModel, name: String?, onRecover: () -> Unit, onDiscard: () -> Unit) {
     ModalDialog(
+        vm = vm,
         title = R.string.recover_title,
         message = stringResource(R.string.recover_message, name ?: stringResource(R.string.untitled)),
         onDismissRequest = {},
@@ -425,7 +429,7 @@ private fun FileSheet(vm: EditorViewModel, page: DocumentView, reflow: Boolean, 
     var info by rememberSaveable { mutableStateOf(!vm.bannerDismissed && vm.report.unsupported.isNotEmpty()) }
     LaunchedEffect(Unit) { vm.refreshReport() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
-        PutKeyboardAway()
+        PutKeyboardAway(vm)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             fun run(action: () -> Unit): () -> Unit = {
                 onDismiss()
@@ -528,12 +532,14 @@ private fun Dialogs(vm: EditorViewModel) {
     when (val dialog = vm.dialog) {
         null -> Unit
         is EditorViewModel.Dialog.Error -> ModalDialog(
+            vm = vm,
             title = R.string.error_title,
             message = dialog.message,
             onDismissRequest = { vm.dialog = null },
             confirmButton = { DialogButton(R.string.ok, "ok") { vm.dialog = null } },
         )
         is EditorViewModel.Dialog.Damaged -> ModalDialog(
+            vm = vm,
             title = R.string.error_title,
             message = stringResource(R.string.save_damaged),
             onDismissRequest = {},
@@ -547,6 +553,7 @@ private fun Dialogs(vm: EditorViewModel) {
             dismissButton = { DialogButton(R.string.ok, "ok") { vm.dialog = null } },
         )
         is EditorViewModel.Dialog.Dirty -> ModalDialog(
+            vm = vm,
             title = R.string.dirty_title,
             message = stringResource(R.string.dirty_message, vm.fileName ?: stringResource(R.string.untitled)),
             onDismissRequest = { vm.dialog = null },
@@ -567,6 +574,7 @@ private fun Dialogs(vm: EditorViewModel) {
             },
         )
         is EditorViewModel.Dialog.Loss -> ModalDialog(
+            vm = vm,
             title = R.string.loss_title,
             message = stringResource(R.string.loss_message),
             onDismissRequest = { vm.dialog = null },
@@ -592,6 +600,7 @@ private fun Dialogs(vm: EditorViewModel) {
 /** Every dialog of the app: it has nothing to type into, so the keyboard is put away. */
 @Composable
 private fun ModalDialog(
+    vm: EditorViewModel,
     title: Int,
     message: String,
     onDismissRequest: () -> Unit,
@@ -602,7 +611,7 @@ private fun ModalDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(stringResource(title)) },
         text = {
-            PutKeyboardAway()
+            PutKeyboardAway(vm)
             Text(message)
         },
         confirmButton = confirmButton,
@@ -612,11 +621,11 @@ private fun ModalDialog(
 
 /** Hides the keyboard once the window this is composed in has the focus. */
 @Composable
-private fun PutKeyboardAway() {
+private fun PutKeyboardAway(vm: EditorViewModel) {
     val keyboard = LocalSoftwareKeyboardController.current
     val window = LocalWindowInfo.current
     LaunchedEffect(window.isWindowFocused) {
-        if (window.isWindowFocused) keyboard?.hide()
+        if (window.isWindowFocused) vm.putKeyboardAway(EditorViewModel.KeyboardRequest.MODAL_WINDOW) { keyboard?.hide() }
     }
 }
 
