@@ -32,6 +32,7 @@ import java.text.Normalizer
 import org.nightlife.nightword.R
 import org.nightlife.nightword.bridge.NightlifeError
 import org.nightlife.nightword.editor.ClipboardRefused
+import org.nightlife.nightword.editor.logSummary
 import org.nightlife.nightword.editor.DisplayList
 import org.nightlife.nightword.editor.EditorSession
 import org.nightlife.nightword.editor.Pos
@@ -146,11 +147,11 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
         block()
         true
     } catch (e: NightlifeError) {
-        Log.w(TAG, "Engine call failed", e)
+        Log.w(TAG, "Engine call failed: ${logSummary(e)}")
         onError(e)
         false
     } catch (e: ClipboardRefused) {
-        Log.w(TAG, "Clipboard refused", e)
+        Log.w(TAG, "Clipboard refused: ${logSummary(e)}")
         onError(e)
         false
     }
@@ -455,6 +456,10 @@ class DocumentView(context: Context) : View(context), EditorSession.Listener {
     fun showKeyboard() {
         requestFocus()
         inputManager.showSoftInput(this, 0)
+    }
+
+    fun hideKeyboard() {
+        inputManager.hideSoftInputFromWindow(windowToken, 0)
     }
 
     // ---- touch and mouse ----

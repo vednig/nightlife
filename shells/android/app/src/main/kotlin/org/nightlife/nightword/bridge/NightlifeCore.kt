@@ -94,7 +94,9 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         return try {
             FidelityReport.parse(json)
         } catch (e: org.json.JSONException) {
-            throw NightlifeError.Internal("The fidelity report could not be read: ${e.message}")
+            val error = NightlifeError.Internal("The list of content this document cannot keep could not be read.")
+            error.initCause(e)
+            throw error
         }
     }
 
@@ -189,7 +191,9 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
 
     private fun requireOwner() {
         if (Thread.currentThread() !== owner) {
-            throw NightlifeError.WrongThread("Bridge called from a thread that does not own the context")
+            val error = NightlifeError.WrongThread(NOT_DONE)
+            error.initCause(IllegalStateException("Bridge called from a thread that does not own the context"))
+            throw error
         }
     }
 
@@ -239,7 +243,7 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
     }
 
     private fun statusText(status: Int): String =
-        native.statusText(status).decodeToString().ifEmpty { "Engine error $status" }
+        native.statusText(status).decodeToString().ifEmpty { NOT_DONE }
 
     private fun latchTrap(): NightlifeError.Trap? {
         val code = native.lastTrapCode()
@@ -283,6 +287,8 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
 
         const val CLIENT_MAJOR = 1
         const val STATUS_TRAP = 10
+        /** For a failure with no sentence of its own. */
+        const val NOT_DONE = "That did not work. Try again."
         /** NL_E_FORMAT, NL_E_UNSUPPORTED, NL_E_INTERNAL. */
         val USER_SENTENCE = setOf(4, 5, 11)
         const val CLIENT_MINOR = 3

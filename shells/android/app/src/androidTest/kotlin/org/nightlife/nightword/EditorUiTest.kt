@@ -1,10 +1,12 @@
 package org.nightlife.nightword
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -13,9 +15,11 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOn
@@ -221,6 +225,67 @@ class EditorUiTest {
             for (y in bounds.top.toInt() until bounds.bottom.toInt() step 2) colors += shot.getPixel(x, y)
         }
         assertTrue("<$tag> is painted over: ${colors.size} colour(s) in $bounds", colors.size > 1)
+    }
+
+    /** The soft keyboard's window on the screen, or null while there is none. */
+    private fun keyboardBounds(): Rect? = instrumentation.uiAutomation.windows
+        .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        ?.let { window -> Rect().also(window::getBoundsInScreen) }
+
+    private fun showKeyboard() {
+        val automation = instrumentation.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        await("the keyboard to open") {
+            onView { it.showKeyboard() }
+            SystemClock.sleep(200)
+            keyboardBounds() != null
+        }
+    }
+
+    private fun awaitKeyboardGone() = await("the keyboard to be put away") { keyboardBounds() == null }
+
+    /**
+     * A finger on the middle of [tag]. Compose's own click is handed to the dialog's window directly, so
+     * only a touch sent through the system shows that nothing, a keyboard included, is in the way.
+     */
+    private fun tapOnScreen(tag: String) {
+        compose.waitForIdle()
+        compose.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction()
+        val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        val x = node.positionOnScreen.x + node.size.width / 2f
+        val y = node.positionOnScreen.y + node.size.height / 2f
+        val start = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            assertTrue("The system refused the touch", instrumentation.uiAutomation.injectInputEvent(event, true))
+            event.recycle()
+        }
+    }
+
+    /**
+     * The next save's provider takes half of the new bytes and dies; putting the old ones back works.
+     * Returns how many times the file has been written since.
+     */
+    private fun failNextSave(): () -> Int {
+        var writes = 0
+        onActivity { activity ->
+            val real = activity.editor.targetFor
+            activity.editor.targetFor = { uri ->
+                val target = real(uri)
+                object : SaveTarget by target {
+                    override fun overwrite(content: InputStream) {
+                        if (writes++ > 0) return target.overwrite(content)
+                        val bytes = content.readBytes()
+                        target.overwrite(bytes.copyOf(bytes.size / 2).inputStream())
+                        throw IOException("provider stopped")
+                    }
+                }
+            }
+        }
+        return { writes }
     }
 
     @Test fun openTypeBoldSaveReopen() {
@@ -488,26 +553,16 @@ class EditorUiTest {
         val original = source.readBytes()
         open(source)
         ime { it.commitText("Changed ", 1) }
-        var writes = 0
-        onActivity { activity ->
-            val real = activity.editor.targetFor
-            activity.editor.targetFor = { uri ->
-                val target = real(uri)
-                object : SaveTarget by target {
-                    // The provider takes half of the new bytes and dies; putting the old ones back works.
-                    override fun overwrite(content: InputStream) {
-                        if (writes++ > 0) return target.overwrite(content)
-                        val bytes = content.readBytes()
-                        target.overwrite(bytes.copyOf(bytes.size / 2).inputStream())
-                        throw IOException("provider stopped")
-                    }
-                }
-            }
-        }
+        val writes = failNextSave()
         key(KeyEvent.KEYCODE_S, ctrl)
         await("the save error") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Error } }
         screenshot("17-save-failed")
-        assertEquals("Written, then put back", 2, writes)
+        assertEquals("Written, then put back", 2, writes())
+        assertEquals(
+            "The file was not saved and is as it was before. Your changes are still open and unsaved. " +
+                "Try again, or use Save As to choose another file.",
+            onActivity { (it.editor.dialog as EditorViewModel.Dialog.Error).message },
+        )
         assertTrue(original.contentEquals(source.readBytes()))
         assertTrue(onActivity { it.editor.dirty })
         compose.onNodeWithTag("ok").performClick()
@@ -516,6 +571,37 @@ class EditorUiTest {
         key(KeyEvent.KEYCODE_S, ctrl)
         compose.waitUntil(TIMEOUT) { onActivity { !it.editor.dirty } }
         assertTrue(Fixtures.documentXml(source.readBytes()).contains("Changed"))
+    }
+
+    @Test fun theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp() {
+        val source = file("keyboard-fails.docx", Fixtures.docx(Fixtures.paragraph("Original")))
+        open(source)
+        ime { it.commitText("Changed ", 1) }
+        failNextSave()
+        showKeyboard()
+        onActivity { it.editor.requestSave() }
+        await("the save error") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Error } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("ok").assertIsDisplayed()
+        awaitKeyboardGone()
+        screenshot("19-save-error-after-keyboard")
+        tapOnScreen("ok")
+        await("the dialog to close") { onActivity { it.editor.dialog == null } }
+    }
+
+    @Test fun theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet() {
+        ime { it.commitText("unsaved", 1) }
+        showKeyboard()
+        onActivity { it.editor.requestNew() }
+        await("the unsaved-changes prompt") { onActivity { it.editor.dialog is EditorViewModel.Dialog.Dirty } }
+        awaitKeyboardGone()
+        tapOnScreen("cancel")
+        await("the dialog to close") { onActivity { it.editor.dialog == null } }
+        await("window focus") { onActivity { it.hasWindowFocus() } }
+        showKeyboard()
+        compose.onNodeWithTag("file").performClick()
+        awaitKeyboardGone()
+        compose.onNodeWithTag("save_as").assertIsDisplayed()
     }
 
     @Test fun documentIsExposedAsAnEditableTextNode() {

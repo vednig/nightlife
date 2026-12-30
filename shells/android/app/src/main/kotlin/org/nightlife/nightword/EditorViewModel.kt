@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -25,10 +26,10 @@ import org.nightlife.nightword.commands.CommandRegistry
 import org.nightlife.nightword.editor.Autosave
 import org.nightlife.nightword.editor.ClipboardRefused
 import org.nightlife.nightword.editor.EditorSession
-import org.nightlife.nightword.editor.MAX_CLIP_CHARS
-import org.nightlife.nightword.editor.MAX_PASTE_BYTES
+import org.nightlife.nightword.editor.ErrorText
 import org.nightlife.nightword.editor.Paster
 import org.nightlife.nightword.editor.checkedSave
+import org.nightlife.nightword.editor.logSummary
 import org.nightlife.nightword.editor.rebuild
 import org.nightlife.nightword.files.DocumentIo
 import org.nightlife.nightword.files.EditJournal
@@ -70,6 +71,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private val paster = Paster(viewModelScope, Dispatchers.IO, { session }, { pasting = it }, ::showError)
 
     private val io = DocumentIo(application.contentResolver)
+    private val errors = ErrorText { id, args ->
+        if (args.isEmpty()) application.getString(id) else application.getString(id, *args)
+    }
     /** Where a save writes. Tests replace it with one that fails. */
     var targetFor: (Uri) -> SaveTarget = io::target
     private val saves = SaveJournal(File(application.filesDir, "save"), ::syncDirectory)
@@ -146,7 +150,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 journal,
                 dirty = { unwritten || session?.let { engine.isDirty(it.doc) } == true },
                 onFailure = {
-                    Log.w(TAG, "Unsaved changes not backed up", it)
+                    Log.w(TAG, "Unsaved changes not backed up: ${logSummary(it)}")
                     notice = R.string.draft_failed
                 },
             ).also { it.suspended = recovery != null }
@@ -226,7 +230,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     notice = if (version == Version.NEW) R.string.saved_notice else R.string.restored_notice
                     interrupted = saves.pending().firstOrNull()?.let { Interrupted(it) }
                 } catch (e: IOException) {
-                    Log.w(TAG, "Unfinished save not resolved", e)
+                    Log.w(TAG, "Unfinished save not resolved: ${logSummary(e)}")
                     // What this attempt copied is the damaged file. The first copy is the good one.
                     (e as? SaveFailed)?.pending?.let(saves::discard)
                     interrupted = Interrupted(save, unwritable = version)
@@ -268,7 +272,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     notice = R.string.saved_notice
                     interrupted = saves.pending().firstOrNull()?.let { Interrupted(it) }
                 } catch (e: IOException) {
-                    Log.w(TAG, "Copy not saved", e)
+                    Log.w(TAG, "Copy not saved: ${logSummary(e)}")
                     (e as? SaveFailed)?.pending?.let(saves::discard)
                     interrupted = Interrupted(save, unwritable = version)
                 }
@@ -331,18 +335,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun showError(e: Throwable) {
-        Log.w(TAG, "Operation failed", e)
-        dialog = Dialog.Error(if (e is ClipboardRefused) explain(e) else e.message ?: e.javaClass.simpleName)
-    }
-
-    private fun explain(refused: ClipboardRefused): String = when (refused.reason) {
-        ClipboardRefused.Reason.TOO_LARGE -> getApplication<Application>().getString(R.string.clipboard_too_large, MAX_CLIP_CHARS)
-        ClipboardRefused.Reason.NOT_COPIED -> string(R.string.clipboard_not_copied)
-        ClipboardRefused.Reason.NOT_PASTED -> string(R.string.clipboard_not_pasted)
-        ClipboardRefused.Reason.PASTE_TOO_LARGE ->
-            getApplication<Application>().getString(R.string.clipboard_paste_too_large, MAX_PASTE_BYTES shr 20)
-        ClipboardRefused.Reason.PASTE_TIMED_OUT -> string(R.string.clipboard_paste_timed_out)
-        ClipboardRefused.Reason.PASTE_OUTDATED -> string(R.string.clipboard_paste_outdated)
+        Log.w(TAG, "Operation failed: ${logSummary(e)}")
+        dialog = Dialog.Error(errors.of(e))
     }
 
     fun requestNew() = unlessDirty {
@@ -406,16 +400,22 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 keepAccess(uri)
                 // The bridge is single-threaded: parse on the main thread (ABI v1.0 has no async open).
                 install(engine, engine.openDocx(bytes), uri, name, base = bytes)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: DocumentIo.TooLarge) {
                 dialog = Dialog.Error(string(R.string.file_too_large))
             } catch (e: IOException) {
-                dialog = Dialog.Error(string(R.string.open_failed, e.message ?: ""))
-            } catch (e: SecurityException) {
-                dialog = Dialog.Error(string(R.string.open_failed, e.message ?: ""))
-            } catch (e: NightlifeError) {
-                dialog = Dialog.Error(string(R.string.open_failed, e.message ?: ""))
+                openFailed(e)
+            } catch (e: RuntimeException) {
+                // The engine's refusals, and whatever a provider throws across the process boundary.
+                openFailed(e)
             }
         }
+    }
+
+    private fun openFailed(e: Exception) {
+        Log.w(TAG, "Open failed: ${logSummary(e)}")
+        dialog = Dialog.Error(errors.openFailed(e))
     }
 
     /** Writes the current document to [uri] and adopts it as the document's file. */
@@ -463,9 +463,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     // Ask again if something changed meanwhile, rather than discard it.
                     unlessDirty(then)
                 } catch (e: SaveFailed) {
-                    Log.w(TAG, "Save failed", e)
+                    Log.w(TAG, "Save failed: ${logSummary(e)}")
                     val pending = e.pending
-                    dialog = if (pending == null) Dialog.Error(string(R.string.save_failed, e.message ?: ""))
+                    dialog = if (pending == null) Dialog.Error(errors.saveFailed(e))
                     else Dialog.Damaged(pending)
                 }
             }

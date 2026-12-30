@@ -113,6 +113,15 @@ notice says so). A snapshot has no history behind it: an undo that reaches past 
   are as they were; otherwise it is dropped with a message. A second paste replaces a waiting one, and New, Open or
   Close cancels it without one.
 
+## Messages and dialogs
+
+- **An error message is a whole sentence from the app or the engine.** What an exception says for itself (a provider's
+  words, a path, a URI) is never shown. A save or open failure names a reason only when the exception shows it: no
+  space, not allowed, file gone; otherwise it says to try again or choose another file.
+- The app's own log lines give the kind of failure, the system's error name and the stack, without those messages. The
+  engine's notes are kept, with paths and URIs taken out.
+- **A dialog, and the File sheet, put the on-screen keyboard away**, so that it cannot cover their buttons.
+
 ## Test double: test-only
 
 `testsupport/nightlife_FAKE_core.c` (with `nightlife_FAKE_advances.h` and `testsupport/contract/nightlife.h`)
@@ -121,7 +130,8 @@ a release build.
 
 ## Evidence
 
-No physical device. The device results below are emulator results from 2026-12-30: code `8445422`, real core `727bce5`
+No physical device. **The keyboard and error message changes above were made after the device runs below and have not
+run on a device.** The device results are emulator results from 2026-12-30: code `8445422`, real core `727bce5`
 (ABI 1.3, `libnightlife_core.so` SHA-256 `4be92ac06b40a8ba1b4da07fcccc29a53f2f26d76a28fe825b723ffd0bf8f3a2`), API 36.
 Logs are in `reports/g1/android/logs/`; `test-results.txt` there names every test and its result.
 
@@ -134,9 +144,10 @@ Logs are in `reports/g1/android/logs/`; `test-results.txt` there names every tes
 | `Pixel_Tablet` (2560x1600, over 600 dp) | only | 57 | 0 | 6 | `instr-tablet.log` |
 
 The first phone run started just after a boot on a loaded host. An Android "Process system isn't responding" dialog was
-found over the app (`phone-run1-system-anr.png`). The 13 failures are all in `EditorUiTest`: timeouts and input that
-did not arrive. The dialogs were dismissed and the whole suite run again with no code change. That the dialog caused
-each of the 13 was not checked one by one.
+found over the app just after the run (`phone-run1-system-anr.png`). The 13 failures are all in `EditorUiTest`, each at
+the first step that needed an injected key to arrive. The dialogs were dismissed and the whole suite run again with no
+code change. When the dialog appeared was not recorded, so none of the 13 is proven to be its doing:
+`logs/run1-classification.md`.
 
 The six skipped are `trapsAreReportedNotSwallowed` (the real core has no way to be made to trap) and the five
 `ProcessDeathTest` phases, which only run from the script below. In the UI tests only the system file picker is stubbed,
@@ -170,12 +181,13 @@ not reaching the last line after Ctrl+End) did not show in the clean runs. Its c
 
 | Core | Tests | Failures | Skipped by assumption |
 |---|---|---|---|
-| Real, built for macOS, with its DOCX corpus | 101 | 0 | trap |
-| Test double | 101 | 0 | loss by editing; an edit over the core's limits; corpus walk; undo back to clean; the empty line's format (two tests) |
+| Real, built for macOS, with its DOCX corpus | 108 | 0 | trap |
+| Test double | 108 | 0 | loss by editing; an edit over the core's limits; corpus walk; undo back to clean; the empty line's format (two tests) |
 
 | Tests | Show |
 |---|---|
 | `SaveJournalTest` | Failures at open for writing, part-way, by silent truncation, at flush and at read-back all put the old file back; a kill after truncation and at several offsets, and during the restore, leaves a journal from which it is restored byte for byte |
+| `ErrorTextTest` | The sentences shown for save, open and other failures, from the app's own strings: none carries a provider's words, a path or a URI; the log line names the failure and not the file |
 | `EditJournalTest` | The file format: an append is there when it returns; torn records; what a snapshot can express; syncing within the delay, grouped |
 | `CoreContractChecks`, recovery | Replaying the journal equals the live document after each scripted edit and each of 3,000 random ones (byte for byte, IME composition, undo and redo included); after compaction, also with random edits and snapshots along the way; after resuming a torn journal |
 | `CoreContractChecks`, commit and format | A refused commit (staged: the real core is not known to refuse one) is not aborted or journalled and keeps text and selection; a format chosen at a caret goes on the next text in one undo step; an empty line keeps its format through a save |
@@ -223,8 +235,8 @@ not reaching the last line after Ctrl+End) did not show in the clean runs. Its c
 
 ## Known defects and gaps
 
-- **On the tablet in landscape, the on-screen keyboard can cover a dialog's button**: in `tablet-17-save-failed.png` the
-  error's OK is behind the keyboard until the keyboard is closed. `c8be3fd` did the same.
+- `tablet-17-save-failed.png`, from `8445422`, shows the keyboard over the error's OK button and a provider's words in
+  the message. Both are changed in the code; the two UI tests for the keyboard have not run.
 - In Reflow view a wider gap can show between two lines (`13-long-document-end.png`, lines 287 and 288), probably the
   unfilled end of one of the core's pages.
 - Page view on a phone is either small (the whole width) or needs sideways panning.
