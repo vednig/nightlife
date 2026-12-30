@@ -192,6 +192,7 @@ target_compile_options(test_nightword_canvas PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(test_nightword_canvas PRIVATE nightword_shell_lib ${NL_CORE_TARGET})
 add_test(NAME nightword_canvas_headless COMMAND test_nightword_canvas)
 
+set(_nl_test_env "")
 set(_nl_refused_docx "")
 foreach(_rc IN ITEMS
   "${BRIDGE_INCLUDE_DIR}/../corpus/refused-commit.docx"
@@ -203,8 +204,26 @@ foreach(_rc IN ITEMS
   endif()
 endforeach()
 if(_nl_refused_docx)
+  list(APPEND _nl_test_env "NL_REFUSED_COMMIT_DOCX=${_nl_refused_docx}")
+endif()
+
+set(_nl_cc_docx "")
+foreach(_cc IN ITEMS
+  "${REPO_ROOT}/tests/corpus/docx/22-content-controls.docx"
+  "${BRIDGE_INCLUDE_DIR}/../corpus/22-content-controls.docx"
+  "${REPO_ROOT}/bridge/corpus/22-content-controls.docx")
+  if(EXISTS "${_cc}")
+    get_filename_component(_nl_cc_docx "${_cc}" ABSOLUTE)
+    break()
+  endif()
+endforeach()
+if(_nl_cc_docx)
+  list(APPEND _nl_test_env "NL_CONTENT_CONTROLS_DOCX=${_nl_cc_docx}")
+endif()
+
+if(_nl_test_env)
   set_tests_properties(nightword_canvas_headless PROPERTIES
-    ENVIRONMENT "NL_REFUSED_COMMIT_DOCX=${_nl_refused_docx}"
+    ENVIRONMENT "${_nl_test_env}"
   )
 endif()
 

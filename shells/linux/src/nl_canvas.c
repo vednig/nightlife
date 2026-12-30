@@ -1869,6 +1869,8 @@ static void night_word_canvas_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
         pango_attr_list_unref(attrs);
 
         pango_layout_set_text(blayout, blk->label, -1);
+        pango_layout_set_width(blayout, (int)(MAX(1.0f, bw - 16.0f) * PANGO_SCALE));
+        pango_layout_set_ellipsize(blayout, PANGO_ELLIPSIZE_END);
         int pw = 0, ph = 0;
         pango_layout_get_pixel_size(blayout, &pw, &ph);
         float ty = by + MAX(2.0f, (bh - (float)ph) * 0.5f);

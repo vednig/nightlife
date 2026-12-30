@@ -232,6 +232,20 @@ static void test_pl008_json_v11_blocks_and_banner(void) {
   NL_TEST_ASSERT(dl.n_blocks == 1);
   NL_TEST_ASSERT(strcmp(dl.blocks[0].kind, "table") == 0);
   NL_TEST_ASSERT(strcmp(dl.blocks[0].label, "Table (2x2) — not editable in G1") == 0);
+  const char *dl_para_json =
+      "{\"v\":1,\"page\":{\"w\":595000,\"h\":842000,\"margin\":90000},"
+      "\"pages\":1,\"total_h\":842000,\"rev\":8,"
+      "\"lines\":[{\"para\":0,\"y\":90000,\"baseline\":102500,\"h\":16500,\"soft_break_after\":false,"
+      "\"runs\":[{\"x\":90000,\"w\":40000,\"text\":\"Before\",\"byte_start\":0,\"font\":\"Carlito\",\"size\":11000,\"b\":0,\"i\":0,\"u\":0,\"advances\":[8000,5000,5000,5000,5000,5000]}]}],"
+      "\"blocks\":[{\"kind\":\"paragraph\",\"para_after\":0,\"y\":110000,\"h\":24000,\"label\":\"Paragraph — not editable in this version\"}],"
+      "\"caret_stops\":\"advances\"}";
+  NlDisplayList pdl = {0};
+  NL_TEST_ASSERT(nl_parse_display_list(dl_para_json, strlen(dl_para_json), &pdl, &jerr));
+  NL_TEST_ASSERT(pdl.n_blocks == 1);
+  NL_TEST_ASSERT(strcmp(pdl.blocks[0].kind, "paragraph") == 0);
+  NL_TEST_ASSERT(pdl.blocks[0].y == 110000 && pdl.blocks[0].h == 24000);
+  NL_TEST_ASSERT(strcmp(pdl.blocks[0].label, "Paragraph — not editable in this version") == 0);
+  nl_display_list_free(&pdl);
   nl_display_list_free(&dl);
 }
 
@@ -330,6 +344,141 @@ static void test_v14_refused_commit_real_core(NlBridge *bridge) {
   gtk_window_destroy(GTK_WINDOW(rc_win));
   pump_main_loop(10);
   g_object_unref(rc_app);
+}
+
+static void test_v15_content_controls_real_core(NlBridge *bridge) {
+  const char *cc_path = g_getenv("NL_CONTENT_CONTROLS_DOCX");
+  NL_TEST_ASSERT(cc_path && g_file_test(cc_path, G_FILE_TEST_EXISTS));
+
+  GError *err = NULL;
+  AdwApplication *cc_app = adw_application_new("io.nightlife.NightWord.ContentControlsTest",
+                                               G_APPLICATION_DEFAULT_FLAGS);
+  NL_TEST_ASSERT(g_application_register(G_APPLICATION(cc_app), NULL, &err));
+  GtkWidget *cc_win_w = night_word_window_new(cc_app, bridge);
+  NightWordWindow *cc_win = NIGHT_WORD_WINDOW(cc_win_w);
+  NightWordCanvas *cc_canvas = NIGHT_WORD_CANVAS(night_word_window_get_canvas(cc_win));
+  gtk_window_present(GTK_WINDOW(cc_win));
+  pump_main_loop(20);
+
+  NL_TEST_ASSERT(night_word_window_open_path(cc_win, cc_path, &err));
+  uint64_t cc_doc = night_word_window_get_doc(cc_win);
+  uint64_t pcount = 0;
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_count(bridge, cc_doc, &pcount, &err));
+  NL_TEST_ASSERT(pcount == 5);
+
+  char *p0_orig = NULL, *p2_orig = NULL, *p4_orig = NULL;
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, cc_doc, 0, &p0_orig, &err));
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, cc_doc, 2, &p2_orig, &err));
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, cc_doc, 4, &p4_orig, &err));
+  NL_TEST_ASSERT(strcmp(p0_orig, "Report: Old Title.") == 0);
+  NL_TEST_ASSERT(strcmp(p2_orig, "Approved wording and free text") == 0);
+  NL_TEST_ASSERT(strcmp(p4_orig, "The control stays, its text is free") == 0);
+
+  /* Fidelity report records read-only content controls under w:sdt-read-only preserved-verbatim */
+  NlFidelityReport fr = {0};
+  NL_TEST_ASSERT(nl_bridge_doc_fidelity_report(bridge, cc_doc, &fr, &err));
+  bool found_ro_sdt = false;
+  for (size_t i = 0; i < fr.n_unsupported; i++) {
+    if (strcmp(fr.unsupported[i].construct, "w:sdt-read-only") == 0 &&
+        strcmp(fr.unsupported[i].handling, "preserved-verbatim") == 0 &&
+        fr.unsupported[i].count >= 3) {
+      found_ro_sdt = true;
+    }
+  }
+  NL_TEST_ASSERT(found_ro_sdt);
+  nl_fidelity_report_free(&fr);
+
+  /* Direct C ABI check: edit inside bound content control returns NL_E_UNSUPPORTED and keeps txn open */
+  uint64_t ctxn = 0;
+  NL_TEST_ASSERT(nl_check(nl_txn_begin(bridge->ctx, cc_doc, &ctxn)) == NL_OK);
+  NL_TEST_ASSERT(nl_check(nl_txn_insert_text(bridge->ctx, ctxn, 0, 10, (const uint8_t *)"X", 1)) == NL_E_UNSUPPORTED);
+  NL_TEST_ASSERT(nl_check(nl_txn_abort(bridge->ctx, ctxn)) == NL_OK);
+
+  char *shown_msg = NULL;
+  gulong sig_id = g_signal_connect(cc_canvas, "bridge-error",
+                                   G_CALLBACK(on_test_bridge_error), &shown_msg);
+
+  /* 1. Bound content control (para 0, offset 10 inside "Old Title"): insert, backspace, format all refuse */
+  GError *edit_err = NULL;
+  night_word_canvas_select_range(cc_canvas, 0, 10, 0, 10);
+  NL_TEST_ASSERT(!night_word_canvas_insert_text_at_caret(cc_canvas, "X", &edit_err));
+  NL_TEST_ASSERT(edit_err != NULL && edit_err->code == NL_E_UNSUPPORTED);
+  NL_TEST_ASSERT(strstr(edit_err->message, "locked or linked to other data") != NULL);
+  NL_TEST_ASSERT(!bridge->trapped);
+  g_clear_error(&edit_err);
+  uint64_t cp = 99, cb = 99;
+  night_word_canvas_get_caret(cc_canvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 0 && cb == 10);
+
+  night_word_canvas_press_backspace(cc_canvas);
+  pump_main_loop(10);
+  NL_TEST_ASSERT(shown_msg != NULL);
+  NL_TEST_ASSERT(strstr(shown_msg, "locked or linked to other data") != NULL);
+  NL_TEST_ASSERT(!bridge->trapped);
+  night_word_canvas_get_caret(cc_canvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 0 && cb == 10);
+
+  night_word_canvas_select_range(cc_canvas, 0, 8, 0, 17);
+  NL_TEST_ASSERT(!night_word_canvas_toggle_format(cc_canvas, NL_FORMAT_BOLD, &edit_err));
+  NL_TEST_ASSERT(edit_err != NULL && edit_err->code == NL_E_UNSUPPORTED);
+  NL_TEST_ASSERT(strstr(edit_err->message, "locked or linked to other data") != NULL);
+  g_clear_error(&edit_err);
+  char *sel0 = night_word_canvas_get_selected_text(cc_canvas);
+  NL_TEST_ASSERT(sel0 != NULL && strcmp(sel0, "Old Title") == 0);
+  g_free(sel0);
+
+  /* 2. Locked content control (para 2, offset 5 inside "Approved wording"): backspace & delete refuse */
+  g_clear_pointer(&shown_msg, g_free);
+  night_word_canvas_select_range(cc_canvas, 2, 5, 2, 5);
+  night_word_canvas_press_backspace(cc_canvas);
+  pump_main_loop(10);
+  NL_TEST_ASSERT(shown_msg != NULL);
+  NL_TEST_ASSERT(strstr(shown_msg, "locked or linked to other data") != NULL);
+  night_word_canvas_get_caret(cc_canvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 2 && cb == 5);
+
+  NL_TEST_ASSERT(!night_word_canvas_delete_forward(cc_canvas, &edit_err));
+  NL_TEST_ASSERT(edit_err != NULL && edit_err->code == NL_E_UNSUPPORTED);
+  NL_TEST_ASSERT(strstr(edit_err->message, "locked or linked to other data") != NULL);
+  g_clear_error(&edit_err);
+  night_word_canvas_get_caret(cc_canvas, &cp, &cb);
+  NL_TEST_ASSERT(cp == 2 && cb == 5);
+
+  /* Nothing changed & document still clean */
+  char *p0_after = NULL, *p2_after = NULL;
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, cc_doc, 0, &p0_after, &err));
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, cc_doc, 2, &p2_after, &err));
+  NL_TEST_ASSERT(strcmp(p0_after, p0_orig) == 0 && strcmp(p2_after, p2_orig) == 0);
+  g_free(p0_after);
+  g_free(p2_after);
+  bool dirty = true;
+  NL_TEST_ASSERT(nl_bridge_doc_is_dirty(bridge, cc_doc, &dirty, &err));
+  NL_TEST_ASSERT(!dirty && !night_word_window_is_dirty(cc_win));
+
+  /* 3. Editable free text after sdtContentLocked (para 2 end) & sdtLocked (para 4) succeeds */
+  night_word_canvas_select_range(cc_canvas, 2, strlen(p2_orig), 2, strlen(p2_orig));
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(cc_canvas, " [ok]", &err));
+  night_word_canvas_select_range(cc_canvas, 4, strlen(p4_orig), 4, strlen(p4_orig));
+  NL_TEST_ASSERT(night_word_canvas_insert_text_at_caret(cc_canvas, "!", &err));
+  char *p2_ed = NULL, *p4_ed = NULL;
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, cc_doc, 2, &p2_ed, &err));
+  NL_TEST_ASSERT(nl_bridge_doc_paragraph_text(bridge, cc_doc, 4, &p4_ed, &err));
+  NL_TEST_ASSERT(strcmp(p2_ed, "Approved wording and free text [ok]") == 0);
+  NL_TEST_ASSERT(strcmp(p4_ed, "The control stays, its text is free!") == 0);
+  g_free(p2_ed);
+  g_free(p4_ed);
+
+  fprintf(stderr, "  real-core 22-content-controls.docx: msg='%s', dirty_before_edit=0, free_text_edit=ok\n",
+          shown_msg);
+
+  g_free(p0_orig);
+  g_free(p2_orig);
+  g_free(p4_orig);
+  g_free(shown_msg);
+  g_signal_handler_disconnect(cc_canvas, sig_id);
+  gtk_window_destroy(GTK_WINDOW(cc_win));
+  pump_main_loop(10);
+  g_object_unref(cc_app);
 }
 #endif
 
@@ -706,6 +855,7 @@ int main(int argc, char **argv) {
 
 #ifndef NIGHTLIFE_FAKE_CORE
   test_v14_refused_commit_real_core(&bridge);
+  test_v15_content_controls_real_core(&bridge);
 #endif
 
   nl_bridge_doc_close(&bridge, reopened, NULL);

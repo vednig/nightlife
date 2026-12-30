@@ -15,7 +15,7 @@ extern "C" {
  */
 
 #define NL_ABI_MAJOR 1u
-#define NL_ABI_MINOR 4u
+#define NL_ABI_MINOR 5u
 #define NL_ABI_VERSION ((NL_ABI_MAJOR << 16) | NL_ABI_MINOR)
 
 enum {
