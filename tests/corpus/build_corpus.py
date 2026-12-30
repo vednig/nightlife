@@ -48,8 +48,9 @@ def field_char(kind):
     return f'<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>'
 
 
-def package(main_xml, parts=None, rels=(), overrides=(), defaults=(), main_type=WML + "document.main+xml", stored=()):
-    """`parts`: path -> bytes/str; `rels`: (id, type, target, external) of the main part."""
+def package(main_xml, parts=None, rels=(), overrides=(), defaults=(), main_type=WML + "document.main+xml", stored=(),
+            package_rels=()):
+    """`parts`: path -> bytes/str; `rels`: (id, type, target, external) of the main part; `package_rels`: (id, type, target)."""
     types = [f'<Types xmlns="{CT}">',
              '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
              '<Default Extension="xml" ContentType="application/xml"/>']
@@ -59,7 +60,8 @@ def package(main_xml, parts=None, rels=(), overrides=(), defaults=(), main_type=
     types.append("</Types>")
     files = [("[Content_Types].xml", DECL + "".join(types)),
              ("_rels/.rels", f'{DECL}<Relationships xmlns="{REL}"><Relationship Id="rId1" Type="{R}/officeDocument" '
-                             'Target="word/document.xml"/></Relationships>'),
+                             'Target="word/document.xml"/>' + "".join(f'<Relationship Id="{i}" Type="{t}" Target="{g}"/>' for i, t, g in package_rels)
+              + "</Relationships>"),
              ("word/document.xml", main_xml)]
     if rels:
         items = "".join(f'<Relationship Id="{i}" Type="{t}" Target="{g}"' + (' TargetMode="External"' if x else "") + "/>"
@@ -268,6 +270,77 @@ def build():
     mark = '<w:pPr><w:rPr xmlns:v="urn:v"><w:del w:id="1" w:author="A" v:a="1"/></w:rPr></w:pPr>'
     add("19-mark-names.docx", package(document(para(run("abc", "<w:b/>"), ppr=mark) + para(run("next")) + SECT)),
         "A paragraph mark that declares a name for its revision mark (SEC-31)", ["abc", "next"], constructs=["w:del"])
+
+    # FF-013: xml:space is inherited. The nearest element that says something counts.
+    def say(text, props=""):
+        return f'<w:r>{props}<w:t>{text}</w:t></w:r>'
+
+    amount = say("Total: ") + say("100", "<w:rPr><w:b/></w:rPr>") + say(" EUR")
+    add("20-space-document.docx", package(document(
+        f"<w:p>{amount}</w:p>" + f'<w:p><w:del w:id="1" {REV}><w:r><w:delText> gone </w:delText></w:r></w:del>{say(" stays ")}</w:p>'
+        + f'<w:p xml:space="default">{amount}</w:p>' + SECT, ' xml:space="preserve"')),
+        'xml:space="preserve" on the document element, and one paragraph that takes it back',
+        ["Total: 100 EUR", " stays ", "Total:100EUR"], constructs=["w:del"])
+    keep = ' xml:space="preserve"'
+    runs = amount.replace("<w:r>", f"<w:r{keep}>")
+    add("21-space-inherited.docx", package(document(
+        f"<w:p{keep}>{amount}</w:p><w:p>{runs}</w:p>"
+        f'<w:p><w:hyperlink w:anchor="top"{keep}>{amount}</w:hyperlink>{say(" outside ")}</w:p>'
+        f'<w:p{keep}>{say("a ")}<w:r xml:space="default"><w:t> b </w:t></w:r><w:r><w:t xml:space="default"> c </w:t></w:r></w:p>'
+        f"<w:p>{amount}</w:p>" + SECT).replace("<w:body>", '<w:body xml:space="default">')),
+        "xml:space on paragraphs, runs and a hyperlink, and taken back on a run and a text",
+        ["Total: 100 EUR", "Total: 100 EUR", "Total: 100 EURoutside", "a bc", "Total:100EUR"], constructs=["w:hyperlink"])
+
+    # FF-014: content controls whose text belongs to something else, or is only a prompt.
+    def control(number, props, content):
+        return f'<w:sdt><w:sdtPr>{props}<w:id w:val="{number}"/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>'
+
+    dc, cp = "http://purl.org/dc/elements/1.1/", "http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
+    title = (f"<w:dataBinding w:prefixMappings=\"xmlns:ns0='{dc}' xmlns:ns1='{cp}'\" w:xpath=\"/ns1:coreProperties[1]/ns0:title[1]\" "
+             'w:storeItemID="{6C3C8BC8-F283-45AE-878A-BAB7291924A1}"/><w:text/>')
+    store = "{0A1B2C3D-1111-4222-8333-444455556666}"
+    bound = f'<w:dataBinding w:prefixMappings="xmlns:o=\'urn:orders\'" w:xpath="/o:order[1]/o:customer[1]" w:storeItemID="{store}"/><w:text/>'
+    add("22-content-controls.docx", package(document(
+        para(run("Report: "), control(31, title, run("Old Title")), run("."))
+        + para(run("Customer "), control(32, bound, run("Example Ltd")), run(" pays."))
+        + para(control(33, '<w:lock w:val="sdtContentLocked"/>', run("Approved wording")), run(" and free text"))
+        + para(run("Name: "), control(34, "<w:showingPlcHdr/><w:temporary/>", run("Click here to enter a name", "<w:i/>")))
+        + para(control(35, '<w:lock w:val="sdtLocked"/>', run("The control stays, its text is free"))) + SECT),
+        {"docProps/core.xml": f'{DECL}<cp:coreProperties xmlns:cp="{cp}" xmlns:dc="{dc}"><dc:title>Old Title</dc:title></cp:coreProperties>',
+         "customXml/item1.xml": '<order xmlns="urn:orders"><customer>Example Ltd</customer></order>',
+         "customXml/itemProps1.xml": f'{DECL}<ds:datastoreItem ds:itemID="{store}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"/>',
+         "customXml/_rels/item1.xml.rels": f'{DECL}<Relationships xmlns="{REL}"><Relationship Id="rId1" Type="{R}/customXmlProps" Target="itemProps1.xml"/></Relationships>'},
+        [("rId1", R + "/customXml", "../customXml/item1.xml", False)],
+        [("docProps/core.xml", "application/vnd.openxmlformats-package.core-properties+xml"),
+         ("customXml/itemProps1.xml", "application/vnd.openxmlformats-officedocument.customXmlProperties+xml")],
+        package_rels=[("rId2", "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "docProps/core.xml")]),
+        "Content controls: bound to the title, bound to custom XML, locked, showing a prompt, and one whose text is free",
+        ["Report: Old Title.", "Customer Example Ltd pays.", "Approved wording and free text", "Name: Click here to enter a name",
+         "The control stays, its text is free"], constructs=["w:sdt", "w:sdt-read-only"])
+
+    # FF-015: nothing but ASCII may be written to this part.
+    add("23-ascii.docx", package(document(para(run("caf&#233; &#x6F22;")) + para(run("plain", "<w:b/>")) + SECT)
+        .replace('encoding="UTF-8"', 'encoding="US-ASCII"')),
+        "A main part that is declared as US-ASCII, with character references", ["caf\u00e9 \u6f22", "plain"])
+
+    # FF-016: names that only a run declares, one of them with another meaning at the root.
+    w14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+    add("24-run-names.docx", package(document(
+        "".join(para(f'<w:r xmlns:{p}="{uri}"><w:rPr>{props}</w:rPr><w:t>{text}</w:t></w:r>') for p, uri, props, text in [
+            ("z", "urn:run", "<z:kept/>", "redefined"), ("y", "urn:y", '<w:i/><y:kept y:a="1"/>', "foreign"),
+            ("a", W, '<a:i/><a:sz a:val="30"/>', "second prefix"), ("w14", w14, '<w14:glow w14:rad="1"/>', "glow")])
+        + '<w:p><w:r xmlns:z="urn:run" z:id="7"><w:t>attribute</w:t><z:after/></w:r><z:mark/></w:p>' + SECT, ' xmlns:z="urn:root"')),
+        "Namespaces declared on runs and used in their properties, attributes and content",
+        ["redefined", "foreign", "second prefix", "glow", "attribute"], constructs=["z:kept", "y:kept", "z:mark"])
+
+    # FF-017, FF-018: who deleted, added or moved a line break, and what the format was before.
+    ends = [f'<w:pPr><w:rPr><w:{kind} w:id="{i}" {REV}/>{more}</w:rPr>{was}</w:pPr>' for i, (kind, more, was) in enumerate([
+        ("ins", "<w:i/>", ""), ("del", "", f'<w:pPrChange w:id="51" {REV}><w:pPr/></w:pPrChange>'),
+        ("moveTo", f'<w:b/><w:rPrChange w:id="52" {REV}><w:rPr/></w:rPrChange>', "")], 41)]
+    add("25-tracked-ends.docx", package(document(
+        para(run("a")) + "".join(para(run(text), ppr=end) for text, end in zip(["added line", "deleted break", "moved here"], ends)) + para(run("c")) + SECT)),
+        "Tracked changes of paragraph ends and of formats", ["a", "added line", "deleted break", "moved here", "c"],
+        constructs=["w:ins", "w:del", "w:moveTo", "w:pPrChange", "w:rPrChange"])
 
     good = files["01-plain-text.docx"][0]
     at = good.index(b"word/document.xml") + len("word/document.xml") + 12

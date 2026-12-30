@@ -1,0 +1,13 @@
+{
+ "paragraphs": [
+  "Report: Old Title.",
+  "Customer Example Ltd pays.",
+  "Approved wording and free text",
+  "Name: Click here to enter a name",
+  "The control stays, its text is free"
+ ],
+ "constructs": [
+  "w:sdt",
+  "w:sdt-read-only"
+ ]
+}

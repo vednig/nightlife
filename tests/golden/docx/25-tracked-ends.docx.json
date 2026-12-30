@@ -1,0 +1,16 @@
+{
+ "paragraphs": [
+  "a",
+  "added line",
+  "deleted break",
+  "moved here",
+  "c"
+ ],
+ "constructs": [
+  "w:ins",
+  "w:del",
+  "w:moveTo",
+  "w:pPrChange",
+  "w:rPrChange"
+ ]
+}

@@ -5,12 +5,14 @@ usage: python3 -I roundtrip.py ROUNDTRIP_BINARY CORPUS_DIR SCRATCH_DIR
 Saved unedited: same parts in the same order, all bytes equal, and the main part equal as canonical XML.
 Edited (text inserted in the first paragraph): every other part is still byte-identical, and the text of
 the main part differs by exactly the inserted text, with every other element still there.
+Edits in content controls that are locked or bound to data are refused, and the tool goes on without them.
 All paragraphs split, joined or formatted: the main part is well-formed with its namespaces, no text or
 foreign markup is lost, ids of insertions and content controls are unique, and it opens again as is."""
 import collections, io, pathlib, subprocess, sys, zipfile
 import xml.etree.ElementTree as ET
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 MARK = "Inserted é "
 
 
@@ -26,8 +28,16 @@ def canonical(data):
 
 def shape(data):
     root = ET.fromstring(data)
-    text = "".join(e.text or "" for e in root.iter() if e.tag in (W + "t", W + "delText", W + "instrText"))
-    return text, collections.Counter(e.tag for e in root.iter())
+    return "".join(texts(root, False)), collections.Counter(e.tag for e in root.iter())
+
+
+def texts(e, keep):
+    """What each text says: white space at its ends counts only if the nearest xml:space says "preserve"."""
+    keep = e.get(SPACE, "preserve" if keep else "") == "preserve"
+    if e.tag in (W + "t", W + "delText", W + "instrText"):
+        yield (e.text or "") if keep else (e.text or "").strip(" \t\r\n")
+    for c in e:
+        yield from texts(c, keep)
 
 
 def foreign(data, paragraphs=True):
@@ -68,8 +78,8 @@ def restructured(tool, source, to, mode, old_text, old_foreign):
 
 def main():
     tool, corpus, scratch = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
-    files = [f for f in sorted(corpus.iterdir()) if f.name[0] in "01"]
-    assert len(files) >= 8
+    files = [f for f in sorted(corpus.iterdir()) if f.name[0] in "012"]
+    assert len(files) >= 25
     total = 0
     for f in files:
         before = parts(f)

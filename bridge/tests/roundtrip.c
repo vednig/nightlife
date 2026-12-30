@@ -6,6 +6,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Content that is locked or linked to other data cannot be edited: that says so and changes nothing. */
+static int refused(uint64_t ctx, int32_t st) {
+    char why[256] = {0};
+    uint64_t buf = 0, len = 0;
+    if (st != NL_E_UNSUPPORTED || nl_check(nl_ctx_last_error(ctx, &buf)) || nl_check(nl_buf_len(ctx, buf, &len)) || len >= sizeof why) return 0;
+    if (nl_check(nl_buf_copy(ctx, buf, (uint8_t *)why, sizeof why)) || nl_check(nl_buf_free(ctx, buf))) return 0;
+    return strstr(why, "locked or linked to other data") != NULL;
+}
+#define EDIT(call) do { int32_t st_ = nl_check(call); if (st_ && !refused(ctx, st_)) { fprintf(stderr, "%s = %d\n", #call, st_); return 1; } } while (0)
 #define DO(call) do { int32_t st_ = nl_check(call); if (st_) { fprintf(stderr, "%s = %d\n", #call, st_); return 1; } } while (0)
 
 int main(int argc, char **argv) {
@@ -31,11 +40,11 @@ int main(int argc, char **argv) {
         DO(nl_buf_len(ctx, buf, &len));
         uint64_t half = 0, next = 0;
         while (half < len / 2) { DO(nl_doc_boundary(ctx, doc, p, half, NL_BOUNDARY_GRAPHEME, NL_DIR_NEXT, &next)); half = next; }
-        if (!strcmp(mode, "split")) DO(nl_txn_insert_text(ctx, txn, p, half, (const uint8_t *)"\n", 1));
-        if (!strcmp(mode, "join") && p + 1 < count) DO(nl_txn_delete_text(ctx, txn, p, len, 1));
+        if (!strcmp(mode, "split")) EDIT(nl_txn_insert_text(ctx, txn, p, half, (const uint8_t *)"\n", 1));
+        if (!strcmp(mode, "join") && p + 1 < count) EDIT(nl_txn_delete_text(ctx, txn, p, len, 1));
         if (!strcmp(mode, "format")) {
-            DO(nl_txn_set_format(ctx, txn, p, 0, half, 7, 7));
-            DO(nl_txn_set_format(ctx, txn, p, half, len - half, 7, 0));
+            EDIT(nl_txn_set_format(ctx, txn, p, 0, half, 7, 7));
+            EDIT(nl_txn_set_format(ctx, txn, p, half, len - half, 7, 0));
         }
     }
     if (*mode) DO(nl_txn_commit(ctx, txn));

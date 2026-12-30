@@ -856,6 +856,138 @@ static void other_thread(void *entered) {
     if (entered) blood_thread_leave();
 }
 
+/* Open a corpus file. */
+static uint64_t open_file(uint64_t ctx, const char *corpus, const char *name) {
+    size_t len = 0;
+    uint64_t doc = 0;
+    uint8_t *d = read_file(corpus, name, &len);
+    EXPECT(nl_doc_open_docx(ctx, d, len, &doc), NL_OK);
+    free(d);
+    return doc;
+}
+
+/* Save `doc` and open the result. */
+static uint64_t saved_again(uint64_t ctx, uint64_t doc) {
+    uint64_t buf = 0, again = 0;
+    size_t len = 0;
+    EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+    char *s = text_of(ctx, buf, &len);
+    EXPECT(nl_doc_open_docx(ctx, (const uint8_t *)s, len, &again), NL_OK);
+    free(s);
+    return again;
+}
+
+static int report_has(uint64_t ctx, uint64_t doc, const char *part) {
+    uint64_t buf = 0;
+    EXPECT(nl_doc_fidelity_report(ctx, doc, &buf), NL_OK);
+    char *s = text_of(ctx, buf, NULL);
+    int has = strstr(s, part) != NULL;
+    free(s);
+    return has;
+}
+
+/* FF-013: white space counts wherever xml:space says so, on the text or on anything around it. */
+static void test_inherited_space(uint64_t ctx, const char *corpus) {
+    const struct { const char *file; uint64_t para; } cases[] = {
+        {"20-space-document.docx", 0}, {"21-space-inherited.docx", 0}, {"21-space-inherited.docx", 1}};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        uint64_t doc = open_file(ctx, corpus, cases[i].file), p = cases[i].para, txn = 0;
+        TRUE(para_is(ctx, doc, p, "Total: 100 EUR"));
+        EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+        EXPECT(nl_txn_set_format(ctx, txn, p, 0, 5, NL_FORMAT_ITALIC, NL_FORMAT_ITALIC), NL_OK);
+        EXPECT(nl_txn_insert_text(ctx, txn, p, 7, B("\n"), 1), NL_OK);
+        EXPECT(nl_txn_insert_text(ctx, txn, p + 1, 3, B("\n"), 1), NL_OK);
+        EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+        uint64_t again = saved_again(ctx, doc);
+        TRUE(para_is(ctx, again, p, "Total: ") && para_is(ctx, again, p + 1, "100") && para_is(ctx, again, p + 2, " EUR"));
+        EXPECT(nl_txn_begin(ctx, again, &txn), NL_OK);
+        EXPECT(nl_txn_delete_text(ctx, txn, p + 1, 3, 1), NL_OK);
+        EXPECT(nl_txn_delete_text(ctx, txn, p, 7, 1), NL_OK);
+        EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+        uint64_t last = saved_again(ctx, again);
+        TRUE(para_is(ctx, last, p, "Total: 100 EUR"));
+        EXPECT(nl_doc_close(ctx, doc), NL_OK);
+        EXPECT(nl_doc_close(ctx, again), NL_OK);
+        EXPECT(nl_doc_close(ctx, last), NL_OK);
+    }
+}
+
+/* FF-014: what is in a bound or locked content control stays, and the core says so; a prompt becomes content. */
+static void test_content_controls(uint64_t ctx, const char *corpus) {
+    uint64_t doc = open_file(ctx, corpus, "22-content-controls.docx"), txn = 0;
+    uint32_t dirty = 1;
+    const struct { uint64_t para, at, len; } inside[] = {{0, 8, 9}, {1, 9, 11}, {2, 0, 16}};
+    TRUE(report_has(ctx, doc, "{\"construct\":\"w:sdt-read-only\",\"count\":3,\"handling\":\"preserved-verbatim\",\"location\":\"word/document.xml\"}"));
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    for (int i = 0; i < 3; i++) {
+        uint64_t p = inside[i].para, at = inside[i].at, len = inside[i].len;
+        EXPECT(nl_txn_insert_text(ctx, txn, p, at + 2, B("x"), 1), NL_E_UNSUPPORTED);
+        TRUE(last_error_has(ctx, "This part of the document is locked or linked to other data, so it can't be changed here. Nothing was changed."));
+        EXPECT(nl_txn_insert_text(ctx, txn, p, at + 2, B("a\nb\n"), 4), NL_E_UNSUPPORTED);
+        EXPECT(nl_txn_delete_text(ctx, txn, p, at, len), NL_E_UNSUPPORTED);
+        EXPECT(nl_txn_set_format(ctx, txn, p, at, len, NL_FORMAT_BOLD, NL_FORMAT_BOLD), NL_E_UNSUPPORTED);
+        TRUE(last_error_has(ctx, "Nothing was changed."));
+    }
+    /* The transaction is still open, and has nothing in it. */
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_is_dirty(ctx, doc, &dirty), NL_OK);
+    TRUE(dirty == 0);
+    /* Beside them, and in the prompt. */
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 8, B("on "), 3), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 2, 16, B(","), 1), NL_OK);
+    EXPECT(nl_txn_delete_text(ctx, txn, 3, 7, 25), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 3, 7, B("arol"), 4), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 4, 4, B("new "), 4), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    uint64_t again = saved_again(ctx, doc);
+    TRUE(para_is(ctx, again, 0, "Report: on Old Title.") && para_is(ctx, again, 1, "Customer Example Ltd pays.") && para_is(ctx, again, 3, "Name: Carol"));
+    TRUE(para_is(ctx, again, 2, "Approved wording, and free text") && para_is(ctx, again, 4, "The new control stays, its text is free"));
+    TRUE(report_has(ctx, again, "\"w:sdt-read-only\",\"count\":3"));
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    EXPECT(nl_doc_close(ctx, again), NL_OK);
+}
+
+/* FF-015, FF-016, FF-018: Enter, delete and typing where they were refused or wrote something wrong, and what a join reports. */
+static void test_odd_markup(uint64_t ctx, const char *corpus) {
+    uint64_t txn = 0, doc = open_file(ctx, corpus, "23-ascii.docx");
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 5, B("\xc3\xa9"), 2), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    uint64_t again = saved_again(ctx, doc);
+    TRUE(para_is(ctx, again, 0, "caf\xc3\xa9\xc3\xa9 \xe6\xbc\xa2"));
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    EXPECT(nl_doc_close(ctx, again), NL_OK);
+
+    doc = open_file(ctx, corpus, "24-run-names.docx");
+    for (uint64_t p = 5; p-- > 0;) {
+        uint64_t len = length_of(ctx, doc, p);
+        EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+        EXPECT(nl_txn_insert_text(ctx, txn, p, len, B("\n"), 1), NL_OK);
+        EXPECT(nl_txn_insert_text(ctx, txn, p, 0, B("\n"), 1), NL_OK);
+        EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+        EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+        EXPECT(nl_txn_delete_text(ctx, txn, p + 1, 0, len), NL_OK);
+        EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    }
+    again = saved_again(ctx, doc);
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+    EXPECT(nl_doc_close(ctx, again), NL_OK);
+
+    doc = open_file(ctx, corpus, "25-tracked-ends.docx");
+    TRUE(report_has(ctx, doc, "\"content_loss\":false"));
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 2, 7, B("\n"), 1), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    TRUE(report_has(ctx, doc, "\"construct\":\"w:del\",\"count\":1,") && report_has(ctx, doc, "\"content_loss\":false"));
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_delete_text(ctx, txn, 1, 10, 1), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    TRUE(report_has(ctx, doc, "{\"construct\":\"w:pPrChange\",\"count\":1,\"handling\":\"dropped-on-edit\",\"location\":\"word/document.xml\"}"));
+    TRUE(report_has(ctx, doc, "\"construct\":\"w:del\",\"count\":1,") && report_has(ctx, doc, "\"content_loss\":true"));
+    EXPECT(nl_doc_close(ctx, doc), NL_OK);
+}
+
 /* LR-010, CM-07: layout, report and saved bytes of every corpus file after an edit, as one number that must
  * be the same on every platform; run_tests.sh and android.sh compare it. */
 static void print_digest(uint64_t ctx, const char *corpus) {
@@ -1061,6 +1193,9 @@ int main(int argc, char **argv) {
     test_refused_commit(ctx, corpus);
     test_endless_line(ctx);
     test_long_paragraphs(ctx);
+    test_inherited_space(ctx, corpus);
+    test_content_controls(ctx, corpus);
+    test_odd_markup(ctx, corpus);
     print_digest(ctx, corpus);
     test_threads(ctx);
     test_contention(ctx);

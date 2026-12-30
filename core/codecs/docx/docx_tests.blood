@@ -2,11 +2,12 @@
 namespace nightlife.docx
 
 const CORPUS: str = "../tests/corpus/docx"
-const GOOD: [str; 19] = [
+const GOOD: [str; 25] = [
     "01-plain-text.docx", "02-formatted-runs.docx", "03-table.docx", "04-footnotes.docx", "05-hyperlink-field.docx",
     "06-tracked-changes.docx", "07-image.docx", "08-unicode.docx", "09-empty.docx", "10-macros.docm", "11-structure.docx",
     "12-default-namespace.docx", "13-namespaces.docx", "14-default-no-prefix.docx", "15-container-ids.docx", "16-page-breaks.docx",
     "17-complex-script.docx", "18-scopes.docx", "19-mark-names.docx",
+    "20-space-document.docx", "21-space-inherited.docx", "22-content-controls.docx", "23-ascii.docx", "24-run-names.docx", "25-tracked-ends.docx",
 ]
 
 @derive(std.Json)
@@ -554,7 +555,7 @@ const PIECES: [str; 7] = ["a", "é ", "漢字", "🙂", "\t", "x\ny", " & <b> "]
 
 test "random edits of corpus files always save, reopen and keep their text and parts" (seed: u64) {
     provide { std.sys.Host } {
-        let name = GOOD[(seed * 5 + 2) % 19]
+        let name = GOOD[(seed * 7 + 2) % 25]
         let bytes = load(name)?
         verify.property(seed: seed + 77, trials: 25) { mut tape =>
             try {
@@ -565,12 +566,14 @@ test "random edits of corpus files always save, reopen and keep their text and p
                     let a = text.floor_char_boundary(tape.pick(text.len() + 1))
                     let b = text.floor_char_boundary(a + tape.pick(text.len() - a + 1))
                     d.doc.begin()?
-                    match tape.pick(4) {
-                        0 => d.doc.insert_text(p, a, PIECES[tape.pick(7)])?,
-                        1 => d.doc.delete_text(p, a, b - a)?,
-                        2 => d.doc.set_format(p, a, b - a, tape.pick(8).to_u32(), tape.pick(8).to_u32())?,
-                        _ => if p + 1 < d.doc.paragraph_count() { d.doc.delete_text(p, text.len(), 1)? },
+                    let done = match tape.pick(4) {
+                        0 => try d.doc.insert_text(p, a, PIECES[tape.pick(7)]),
+                        1 => try d.doc.delete_text(p, a, b - a),
+                        2 => try d.doc.set_format(p, a, b - a, tape.pick(8).to_u32(), tape.pick(8).to_u32()),
+                        _ => if p + 1 < d.doc.paragraph_count() { try d.doc.delete_text(p, text.len(), 1) } else { Result<(), nightlife.model.EditError>.Ok(()) },
                     }
+                    // Only what a content control does not allow is refused here.
+                    if done.is_err() && !(done is .Err(.Locked) && name.starts_with("22")) { return false }
                     d.doc.commit()?
                 }
                 let saved = d.save()?
@@ -619,7 +622,7 @@ priv fn stays_in_budget(bytes: [u8], mut tape: std.Tape) -> bool fails { DocxErr
 
 test "SEC-18: what an edit is accepted into saves and opens within the same budget" (seed: u64) {
     provide { std.sys.Host } {
-        let bytes = load(GOOD[(seed * 7 + 3) % 18])?
+        let bytes = load(GOOD[(seed * 7 + 3) % 25])?
         verify.property(seed: seed + 131, trials: 25) { mut tape => stays_in_budget(bytes, mut tape) ?? false }
     }
 }

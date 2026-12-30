@@ -136,6 +136,48 @@ files:
     open_status: NL_OK
     constructs: ["w:del"]
     golden: ../golden/docx/19-mark-names.docx.json
+  - path: docx/20-space-document.docx
+    description: "xml:space=\"preserve\" on the document element, and one paragraph that takes it back"
+    sha256: b678d8a118d437e5f8cdcdba9ee142fd2418c0bad48171a0cafdc43f3e0be243
+    bytes: 1131
+    open_status: NL_OK
+    constructs: ["w:del"]
+    golden: ../golden/docx/20-space-document.docx.json
+  - path: docx/21-space-inherited.docx
+    description: "xml:space on paragraphs, runs and a hyperlink, and taken back on a run and a text"
+    sha256: f7a5a1c4473cc861318ff2471b67f2cbbe50d9c9af12b570e1f7c0aba6ce5545
+    bytes: 1135
+    open_status: NL_OK
+    constructs: ["w:hyperlink"]
+    golden: ../golden/docx/21-space-inherited.docx.json
+  - path: docx/22-content-controls.docx
+    description: "Content controls: bound to the title, bound to custom XML, locked, showing a prompt, and one whose text is free"
+    sha256: 9809f6d8aed6e59f8c1bc459dda3a1fae314653326da051522b9dcb23433d12d
+    bytes: 2926
+    open_status: NL_OK
+    constructs: ["w:sdt", "w:sdt-read-only"]
+    golden: ../golden/docx/22-content-controls.docx.json
+  - path: docx/23-ascii.docx
+    description: "A main part that is declared as US-ASCII, with character references"
+    sha256: f104c3dff62d5fa613127dfa01a9523ec1601c90fd38a580530aab79f9749092
+    bytes: 1064
+    open_status: NL_OK
+    constructs: []
+    golden: ../golden/docx/23-ascii.docx.json
+  - path: docx/24-run-names.docx
+    description: "Namespaces declared on runs and used in their properties, attributes and content"
+    sha256: f5d316dc642dd6b5b9eaa6565e8f27f0af0101018de524d4012d85f2347ef06d
+    bytes: 1181
+    open_status: NL_OK
+    constructs: ["z:kept", "y:kept", "z:mark"]
+    golden: ../golden/docx/24-run-names.docx.json
+  - path: docx/25-tracked-ends.docx
+    description: "Tracked changes of paragraph ends and of formats"
+    sha256: 1b94e1949b95c41c479225c5d5c41e04c9b5294667d935fb85e2dc7245ddec34
+    bytes: 1181
+    open_status: NL_OK
+    constructs: ["w:ins", "w:del", "w:moveTo", "w:pPrChange", "w:rPrChange"]
+    golden: ../golden/docx/25-tracked-ends.docx.json
   - path: docx/90-corrupt.docx
     description: "01 with one byte of document.xml's compressed data flipped"
     sha256: 0c537d8911579f961768a6efb155ca7d895ab6976e2ed8e8e25b5f4a3064fc2f

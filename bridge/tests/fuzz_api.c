@@ -169,6 +169,19 @@ static const char *const SNIPPETS[] = {"a", "word ", "\xc3\xa9", "\xf0\x9f\x8c\x
                                        "\r\n", "  ", "\xe2\x80\x8f\xd7\xa9", "e\xcc\x81", "\x0b", "]]>", "longer text to wrap "};
 static const char *const BAD_TEXT[] = {"\xff", "\xc3", "\xed\xa0\x80", "\xc0\x80", "\xf5\x80\x80\x80", "\x01", "a\x1f"};
 
+/* An edit is only refused where a content control does not allow it, and the message says so. */
+static void edited(uint64_t c, int32_t st) {
+    char why[256] = {0};
+    uint64_t buf = 0, len = 0;
+    if (st != 5) return;
+    CALL(S(0), nl_ctx_last_error(c, &buf));
+    CALL(S(0), nl_buf_len(c, buf, &len));
+    MUST(len < sizeof why, "a long message");
+    CALL(S(0), nl_buf_copy(c, buf, (uint8_t *)why, sizeof why));
+    CALL(S(0), nl_buf_free(c, buf));
+    MUST(strstr(why, "locked or linked to other data") != NULL, "an edit is refused for another reason");
+}
+
 static void edit(uint64_t c, uint64_t txn, uint64_t doc) {
     uint64_t n = 0, buf = 0, len = 0;
     CALL(S(0), nl_doc_paragraph_count(c, doc, &n));
@@ -194,14 +207,14 @@ static void edit(uint64_t c, uint64_t txn, uint64_t doc) {
         size_t k = strlen(s);
         uint8_t *copy = malloc(k); /* exact size: an over-read is visible to ASan */
         memcpy(copy, s, k);
-        CALL(S(0) | S(7), nl_txn_insert_text(c, txn, p, off, copy, k));
+        edited(c, CALL(S(0) | S(5) | S(7), nl_txn_insert_text(c, txn, p, off, copy, k)));
         free(copy);
         break;
     }
-    case 4: case 5: CALL(S(0) | S(7), nl_txn_delete_text(c, txn, p, off, cnt)); break;
+    case 4: case 5: edited(c, CALL(S(0) | S(5) | S(7), nl_txn_delete_text(c, txn, p, off, cnt))); break;
     default: {
         uint32_t mask = (uint32_t)below(9);
-        CALL(S(0) | S(7) | (mask > 7 ? S(2) : 0), nl_txn_set_format(c, txn, p, off, cnt, mask, (uint32_t)below(8)));
+        edited(c, CALL(S(0) | S(5) | S(7) | (mask > 7 ? S(2) : 0), nl_txn_set_format(c, txn, p, off, cnt, mask, (uint32_t)below(8))));
     }
     }
 }
