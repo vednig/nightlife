@@ -226,18 +226,12 @@ bool nl_bridge_init(NlBridge *b, GError **error) {
   }
   uint32_t major = ver >> 16;
   uint32_t minor = ver & 0xFFFFu;
-  if (major != NL_ABI_MAJOR || minor < 2u) {
-    g_debug("Incompatible bridge ABI version %u.%u (client requires %u.2+)",
-            major, minor, NL_ABI_MAJOR);
-    g_set_error(error, NL_BRIDGE_ERROR, NL_E_VERSION, "%s", nl_status_text(NL_E_VERSION));
-    return false;
-  }
   b->abi_major = major;
   b->abi_minor = minor;
 
-  uint32_t req_minor = MIN((uint32_t)NL_ABI_MINOR, minor);
+  /* Ask core for compiled header's NL_ABI_MINOR so an older core refuses with NL_E_VERSION. */
   uint64_t ctx = 0;
-  if (nl_bridge_check(b, nl_ctx_new(NL_ABI_MAJOR, req_minor, &ctx), "nl_ctx_new", error) != NL_OK) {
+  if (nl_bridge_check(b, nl_ctx_new(NL_ABI_MAJOR, NL_ABI_MINOR, &ctx), "nl_ctx_new", error) != NL_OK) {
     return false;
   }
   b->ctx = ctx;

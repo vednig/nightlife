@@ -23,30 +23,52 @@ find_package(ZLIB REQUIRED)
 find_program(GLIB_COMPILE_RESOURCES NAMES glib-compile-resources REQUIRED)
 
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-if(NOT NIGHTLIFE_BRIDGE_OUT AND EXISTS "${REPO_ROOT}/bridge/out")
+if(NIGHTLIFE_BRIDGE_OUT)
+  get_filename_component(NIGHTLIFE_BRIDGE_OUT "${NIGHTLIFE_BRIDGE_OUT}" ABSOLUTE)
+elseif(EXISTS "${REPO_ROOT}/bridge/out")
   set(NIGHTLIFE_BRIDGE_OUT "${REPO_ROOT}/bridge/out")
 endif()
 
-# Locate authoritative bridge/include/nightlife.h (explicit include, ${NIGHTLIFE_BRIDGE_OUT}/../include, or in-repo)
+# Locate authoritative bridge/include/nightlife.h (always bridge/include, never bridge/out/include)
 set(BRIDGE_INCLUDE_DIR "")
-if(NIGHTLIFE_BRIDGE_INCLUDE AND EXISTS "${NIGHTLIFE_BRIDGE_INCLUDE}/nightlife.h")
-  set(BRIDGE_INCLUDE_DIR "${NIGHTLIFE_BRIDGE_INCLUDE}")
-elseif(NIGHTLIFE_BRIDGE_OUT AND EXISTS "${NIGHTLIFE_BRIDGE_OUT}/../include/nightlife.h")
-  get_filename_component(BRIDGE_INCLUDE_DIR "${NIGHTLIFE_BRIDGE_OUT}/../include" ABSOLUTE)
-elseif(EXISTS "${REPO_ROOT}/bridge/include/nightlife.h")
-  set(BRIDGE_INCLUDE_DIR "${REPO_ROOT}/bridge/include")
+set(_inc_candidates)
+if(NIGHTLIFE_BRIDGE_INCLUDE)
+  list(APPEND _inc_candidates "${NIGHTLIFE_BRIDGE_INCLUDE}")
 endif()
+if(NIGHTLIFE_BRIDGE_OUT)
+  list(APPEND _inc_candidates
+    "${NIGHTLIFE_BRIDGE_OUT}/../include"
+    "${NIGHTLIFE_BRIDGE_OUT}/include"
+  )
+endif()
+if(NIGHTLIFE_CORE_LIB)
+  get_filename_component(_core_dir "${NIGHTLIFE_CORE_LIB}" DIRECTORY)
+  list(APPEND _inc_candidates
+    "${_core_dir}/../../include"
+    "${_core_dir}/../include"
+  )
+endif()
+list(APPEND _inc_candidates "${REPO_ROOT}/bridge/include")
+
+foreach(_inc IN LISTS _inc_candidates)
+  if(EXISTS "${_inc}/nightlife.h")
+    get_filename_component(BRIDGE_INCLUDE_DIR "${_inc}" ABSOLUTE)
+    break()
+  endif()
+endforeach()
 
 # Locate real Blood static library if not explicitly provided
 if(NOT NIGHTLIFE_CORE_LIB AND NIGHTLIFE_BRIDGE_OUT)
   if(APPLE)
     set(_candidates
       "${NIGHTLIFE_BRIDGE_OUT}/macos-arm64/libnightlife_core.a"
+      "${NIGHTLIFE_BRIDGE_OUT}/out/macos-arm64/libnightlife_core.a"
       "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_core.a"
     )
   else()
     set(_candidates
       "${NIGHTLIFE_BRIDGE_OUT}/linux-x64/libnightlife_core.a"
+      "${NIGHTLIFE_BRIDGE_OUT}/out/linux-x64/libnightlife_core.a"
       "${NIGHTLIFE_BRIDGE_OUT}/libnightlife_core.a"
     )
   endif()
@@ -169,6 +191,22 @@ add_executable(test_nightword_canvas tests/test_canvas.c)
 target_compile_options(test_nightword_canvas PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(test_nightword_canvas PRIVATE nightword_shell_lib ${NL_CORE_TARGET})
 add_test(NAME nightword_canvas_headless COMMAND test_nightword_canvas)
+
+set(_nl_refused_docx "")
+foreach(_rc IN ITEMS
+  "${BRIDGE_INCLUDE_DIR}/../corpus/refused-commit.docx"
+  "${REPO_ROOT}/bridge/corpus/refused-commit.docx"
+  "${REPO_ROOT}/tests/corpus/refused-commit.docx")
+  if(EXISTS "${_rc}")
+    get_filename_component(_nl_refused_docx "${_rc}" ABSOLUTE)
+    break()
+  endif()
+endforeach()
+if(_nl_refused_docx)
+  set_tests_properties(nightword_canvas_headless PROPERTIES
+    ENVIRONMENT "NL_REFUSED_COMMIT_DOCX=${_nl_refused_docx}"
+  )
+endif()
 
 add_executable(test_bridge_traps tests/test_bridge_traps.c)
 target_compile_options(test_bridge_traps PRIVATE -Wall -Wextra -Wpedantic)
