@@ -51,8 +51,8 @@ class Autosave(
     }
 
     /** Takes a new snapshot once replaying the edits would be long. */
-    fun compactIfLong() {
-        if (doc != NONE && !suspended && journal.records >= COMPACT_RECORDS) write { snapshot() }
+    fun compactIfLong(records: Int = COMPACT_RECORDS) {
+        if (doc != NONE && !suspended && journal.records >= records) write { snapshot() }
     }
 
     /** The document as it stands is what its file holds. */

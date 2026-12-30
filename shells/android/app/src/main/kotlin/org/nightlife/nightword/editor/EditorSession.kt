@@ -195,7 +195,10 @@ class EditorSession(private val core: NightlifeCore, val doc: Long) {
 
     fun select(anchor: Pos, caret: Pos = anchor) {
         finishComposing()
-        moveTo(index.clamp(anchor), index.clamp(caret))
+        val newAnchor = index.clamp(anchor)
+        val newCaret = index.clamp(caret)
+        // Input methods set the selection to where it already is. That must not drop a pending format.
+        moveTo(newAnchor, newCaret, keepPending = newAnchor == this.anchor && newCaret == this.caret)
         changed(false)
     }
 

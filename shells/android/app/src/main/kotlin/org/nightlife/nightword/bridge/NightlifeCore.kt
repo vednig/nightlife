@@ -104,18 +104,27 @@ class NightlifeCore(private val native: NlNative) : AutoCloseable {
         return out[0] != 0
     }
 
-    /** Runs [block] inside one transaction (one undo step). Any failure aborts it. */
+    /**
+     * Runs [block] inside one transaction (one undo step). Any failure leaves the document as it was.
+     * A commit the core refuses ([NightlifeError.Unsupported]) has been undone and closed by the core
+     * itself; every other failure is aborted here. Either way [onEdit] is not told of it.
+     */
     fun <T> transaction(doc: Long, block: Transaction.() -> T): T {
         val txn = handle { native.txnBegin(ctx, doc, it) }
         val transaction = Transaction(txn)
-        var committed = false
+        var open = true
         val result = try {
             val result = transaction.block()
-            call { native.txnCommit(ctx, txn) }
-            committed = true
+            try {
+                call { native.txnCommit(ctx, txn) }
+            } catch (e: NightlifeError.Unsupported) {
+                open = false
+                throw e
+            }
+            open = false
             result
         } finally {
-            if (!committed) runCatching { call { native.txnAbort(ctx, txn) } }
+            if (open) runCatching { call { native.txnAbort(ctx, txn) } }
         }
         // Empty ones too: whether the core makes an undo step of one is its business, and a replay must match.
         onEdit?.invoke(doc, Edit.Transaction(transaction.ops))

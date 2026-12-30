@@ -10,6 +10,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.nightlife.nightword.bridge.Boundary
+import org.nightlife.nightword.bridge.Edit
 import org.nightlife.nightword.bridge.JniNative
 import org.nightlife.nightword.bridge.NightlifeCore
 import org.nightlife.nightword.bridge.NightlifeError
@@ -769,6 +770,161 @@ abstract class CoreContractChecks {
         assertEquals("bridge", session.index.paragraphs[0])
     }
 
+    // ---- a commit the core refuses ----
+
+    /**
+     * The real core is not known to refuse any commit, so the refusal is staged: the transaction is
+     * undone and closed behind the wrapper's back and the commit answers NL_E_UNSUPPORTED.
+     */
+    @Test fun aRefusedCommitIsNotAbortedNorJournalledAndKeepsTheSelection() {
+        var refuse = false
+        var aborts = 0
+        val spy = object : NlNative by JniNative {
+            override fun txnCommit(ctx: Long, txn: Long): Int {
+                if (!refuse) return JniNative.txnCommit(ctx, txn)
+                assertEquals(0, JniNative.txnAbort(ctx, txn))
+                return 5
+            }
+
+            override fun txnAbort(ctx: Long, txn: Long): Int {
+                aborts++
+                return JniNative.txnAbort(ctx, txn)
+            }
+        }
+        NightlifeCore(spy).use { spied ->
+            val start = Fixtures.docx(Fixtures.paragraph("keep"))
+            val doc = spied.openDocx(start)
+            val file = File.createTempFile("journal", null).also { it.delete() }
+            val autosave = Autosave(spied, EditJournal(file), dirty = { spied.isDirty(doc) }, onFailure = { throw it })
+            val session = EditorSession(spied, doc)
+            autosave.follow(doc, null, start, dirty = false)
+            fun assertRefused(edit: () -> Unit) {
+                val text = session.index.text
+                val selection = session.anchor to session.caret
+                val format = session.format
+                val saved = Fixtures.documentXml(spied.saveDocx(doc))
+                val journalled = EditJournal(file).read()!!.edits.size
+                refuse = true
+                assertTrue(assertThrows(NightlifeError.Unsupported::class.java) { edit() }.message!!.isNotEmpty())
+                refuse = false
+                assertEquals("The core closed it already", 0, aborts)
+                assertEquals(text, session.index.text)
+                assertEquals(selection, session.anchor to session.caret)
+                assertEquals(format, session.format)
+                assertEquals(saved, Fixtures.documentXml(spied.saveDocx(doc)))
+                val left = EditJournal(file).read()!!
+                // A composition's undo and redo may be recorded; the refused transaction never is.
+                assertEquals(journalled, left.edits.count { it !== Edit.Undo && it !== Edit.Redo })
+                val (again, complete) = spied.rebuild(left)
+                assertTrue(complete)
+                assertEquals(session.index.paragraphs, spied.paragraphs(again))
+                spied.closeDocument(again)
+            }
+
+            session.select(Pos(0, 4))
+            assertRefused { session.insert("!") }
+            assertRefused { session.backspace() }
+            session.toggle(2)
+            assertRefused { session.insert("\nmore") }
+            session.select(Pos(0, 0), Pos(0, 4))
+            assertRefused { session.toggle(1) }
+            assertRefused { session.insert("gone") }
+            assertRefused { session.deleteAround(0, 0); session.insert("") }
+
+            session.select(Pos(0, 4))
+            session.setComposing(" mo")
+            val composing = session.composingRange
+            assertRefused { session.setComposing(" more") }
+            assertEquals("keep mo", session.index.text)
+            assertEquals(composing, session.composingRange)
+
+            // The next edit is accepted and recorded as usual.
+            session.finishComposing()
+            session.insert("!")
+            val (again, complete) = spied.rebuild(EditJournal(file).read()!!)
+            assertTrue(complete)
+            assertEquals(listOf("keep mo!"), spied.paragraphs(again))
+        }
+    }
+
+    // ---- a format chosen at a caret ----
+
+    /** The text and bold, italic and underline of every character, as the display list has them. */
+    private fun EditorSession.formats(): List<Pair<Char, Int>> =
+        geometry.list.lines.flatMap { line -> line.runs.flatMap { run -> run.text.map { it to run.format } } }
+
+    @Test fun aFormatChosenAtACaretGoesOnTheNextTextInOneStep() {
+        for (start in listOf(core.newDocument(), core.openDocx(Fixtures.docx("<w:p/>")))) {
+            val session = EditorSession(core, start)
+            session.toggle(1)
+            session.toggle(2)
+            session.toggle(4)
+            assertEquals(7, session.format)
+            assertTrue("Choosing a format changes nothing", !core.isDirty(start))
+            // Where the caret already is, as input methods do, and after the toolbar finishes composing.
+            session.select(Pos.START)
+            session.selectFlat(0, 0)
+            session.finishComposing()
+            session.insert("\n")
+            session.insert("ab")
+            assertEquals(listOf('a' to 7, 'b' to 7), session.formats())
+            session.toggle(1)
+            session.insert("c")
+            assertEquals(6, session.formats().last().second)
+            assertTrue(session.undo())
+            assertEquals("The format and the text were one step", listOf('a' to 7, 'b' to 7), session.formats())
+        }
+    }
+
+    @Test fun aFormatChosenAtACaretIsDroppedWhenTheCaretMoves() {
+        val session = EditorSession(core, core.openDocx(sample))
+        session.select(Pos(0, 5))
+        session.toggle(1)
+        session.select(Pos(0, 0))
+        session.select(Pos(0, 5))
+        assertEquals(0, session.format)
+        session.insert("x")
+        assertTrue(session.formats().all { it.second == 0 })
+    }
+
+    @Test fun aComposedWordTakesTheFormatChosenBeforeIt() {
+        val session = EditorSession(core, core.newDocument())
+        session.toggle(1)
+        session.setComposing("h")
+        session.setComposing("he")
+        session.commit("hey")
+        session.insert(" you")
+        assertEquals("hey you".map { it to 1 }, session.formats())
+    }
+
+    /** FF-012: the core keeps an empty line's format, on screen and through a save. */
+    @Test fun anEmptyLineKeepsItsFormatThroughASaveAndASnapshot() {
+        assumeTrue("The test double does not keep an empty line's format", !fakeCore)
+        val j = Journalled(sample)
+        val s = j.session
+        s.select(s.index.end)
+        s.toggle(1)
+        s.insert("bold")
+        s.insert("\n")
+        val empty = s.index.end
+        assertEquals("The line behind bold text", 1, s.format)
+        val reopened = EditorSession(core, core.openDocx(core.saveDocx(j.doc)))
+        reopened.select(empty)
+        assertEquals(1, reopened.format)
+
+        j.autosave.compactIfLong(1)
+        assertTrue(EditJournal(j.file).read()!!.edits.isEmpty())
+        s.insert("typed")
+        j.checkRecovery("typing on an empty line after a snapshot", exact = false)
+
+        s.insert("\n")
+        s.toggle(1)
+        assertEquals("Switched off at the caret", 0, s.format)
+        s.insert("plain")
+        assertEquals(0, s.formats().last().second)
+        j.checkRecovery("switching it off", exact = false)
+    }
+
     // ---- recovery: the journal's base plus its edits is the live document ----
 
     /** A document with autosave on, and what a new process would make of the journal left behind. */
@@ -855,7 +1011,15 @@ abstract class CoreContractChecks {
         }
     }
 
-    @Test fun recoveryMatchesThroughThreeThousandRandomEdits() {
+    @Test fun recoveryMatchesThroughThreeThousandRandomEdits() = randomEdits(compactEvery = 0)
+
+    /** The same with snapshots along the way, which the core must reopen with nothing lost. */
+    @Test fun recoveryMatchesThroughRandomEditsWithSnapshots() {
+        assumeTrue("The test double does not keep an empty line's format", !fakeCore)
+        randomEdits(compactEvery = 37)
+    }
+
+    private fun randomEdits(compactEvery: Int) {
         for (seed in 1L..10L) {
             val j = Journalled(sample)
             val s = j.session
@@ -879,7 +1043,8 @@ abstract class CoreContractChecks {
                     s.select(Pos.START, s.index.toPos(200))
                     s.insert("")
                 }
-                j.checkRecovery("seed $seed step $step (action $what)")
+                if (compactEvery > 0 && step % compactEvery == compactEvery - 1) j.autosave.compactIfLong(1)
+                j.checkRecovery("seed $seed step $step (action $what)", exact = compactEvery == 0)
             }
         }
     }
