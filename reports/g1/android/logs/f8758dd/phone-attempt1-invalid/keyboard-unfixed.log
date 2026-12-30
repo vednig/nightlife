@@ -1,0 +1,80 @@
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.EditorUiTest:
+INSTRUMENTATION_STATUS: test=theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:148)
+	at org.nightlife.nightword.EditorUiTest.theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(EditorUiTest.kt:656)
+
+INSTRUMENTATION_STATUS: stream=
+Error in theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:148)
+	at org.nightlife.nightword.EditorUiTest.theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(EditorUiTest.kt:656)
+
+INSTRUMENTATION_STATUS: test=theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Timed out waiting for the keyboard to open; text=<redacted>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:108)
+	at org.nightlife.nightword.EditorUiTest.showKeyboard(EditorUiTest.kt:244)
+	at org.nightlife.nightword.EditorUiTest.theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(EditorUiTest.kt:673)
+
+INSTRUMENTATION_STATUS: stream=
+Error in theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest):
+java.lang.AssertionError: Timed out waiting for the keyboard to open; text=<redacted>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:108)
+	at org.nightlife.nightword.EditorUiTest.showKeyboard(EditorUiTest.kt:244)
+	at org.nightlife.nightword.EditorUiTest.theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(EditorUiTest.kt:673)
+
+INSTRUMENTATION_STATUS: test=theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_RESULT: stream=
+
+Time: 48.006
+There were 2 failures:
+1) theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:148)
+	at org.nightlife.nightword.EditorUiTest.theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(EditorUiTest.kt:656)
+2) theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest)
+java.lang.AssertionError: Timed out waiting for the keyboard to open; text=<redacted>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:108)
+	at org.nightlife.nightword.EditorUiTest.showKeyboard(EditorUiTest.kt:244)
+	at org.nightlife.nightword.EditorUiTest.theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(EditorUiTest.kt:673)
+
+FAILURES!!!
+Tests run: 2,  Failures: 2
+
+
+INSTRUMENTATION_CODE: -1

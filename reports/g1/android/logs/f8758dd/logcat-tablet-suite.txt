@@ -1,0 +1,959 @@
+12-30 17:32:10.116   664  3615 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:32:10.133   664   718 I ActivityManager: Start proc 4565:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:32:11.007  4565  4579 I TestRunner: run started: 67 tests
+12-30 17:32:11.008  4565  4579 I TestRunner: started: androidTextAdvancesMatchTheDisplayList(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.109  4565  4579 I TestRunner: finished: androidTextAdvancesMatchTheDisplayList(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.112  4565  4579 I TestRunner: started: aPasteOverTheLimitOrCutShortChangesNothing(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.301  4565  4579 I TestRunner: finished: aPasteOverTheLimitOrCutShortChangesNothing(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.303  4565  4579 I TestRunner: started: theCommitTheRealCoreRefusesChangesNothingAndIsNotJournalled(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.507  4565  4579 I TestRunner: finished: theCommitTheRealCoreRefusesChangesNothingAndIsNotJournalled(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.508  4565  4579 I TestRunner: started: clipTextBehindAStreamIsReadUpToTheLimitAndNoFurther(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.614  4565  4579 I TestRunner: finished: clipTextBehindAStreamIsReadUpToTheLimitAndNoFurther(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.617  4565  4579 I TestRunner: started: trapsAreReportedNotSwallowed(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.620  4565  4579 E TestRunner: assumption failed: trapsAreReportedNotSwallowed(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.622  4565  4579 E TestRunner: ----- begin exception -----
+12-30 17:32:11.622  4565  4579 E TestRunner: org.junit.AssumptionViolatedException: Only the test double can be made to trap
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.Assume.assumeTrue(Assume.java:68)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.nightlife.nightword.CoreContractChecks.trapsAreReportedNotSwallowed(CoreContractChecks.kt:99)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at java.lang.reflect.Method.invoke(Native Method)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at androidx.test.internal.runner.junit4.statement.RunBefores.evaluate(RunBefores.java:80)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at androidx.test.internal.runner.junit4.statement.RunAfters.evaluate(RunAfters.java:61)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:128)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:27)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:467)
+12-30 17:32:11.622  4565  4579 E TestRunner: 	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2597)
+12-30 17:32:11.622  4565  4579 E TestRunner: ----- end exception -----
+12-30 17:32:11.623  4565  4579 I TestRunner: finished: trapsAreReportedNotSwallowed(org.nightlife.nightword.BridgeTest)
+12-30 17:32:11.627  4565  4579 I TestRunner: started: recoveryMatchesThroughThreeThousandRandomEdits(org.nightlife.nightword.BridgeTest)
+12-30 17:32:16.097   664   778 D ActivityManager: freezing 4404 org.nightlife.nightword.test
+12-30 17:32:18.605  4565  4579 I TestRunner: finished: recoveryMatchesThroughThreeThousandRandomEdits(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.607  4565  4579 I TestRunner: started: movingByWordCrossesParagraphsAndDeletesWholeWords(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.612  4565  4579 I TestRunner: finished: movingByWordCrossesParagraphsAndDeletesWholeWords(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.620  4565  4579 I TestRunner: started: compositionIsOneUndoStepAndKeepsTheDocumentLaidOut(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.624  4565  4579 I TestRunner: finished: compositionIsOneUndoStepAndKeepsTheDocumentLaidOut(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.626  4565  4579 I TestRunner: started: wordStartsAndEndsSkipSpacesAndPunctuation(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.630  4565  4579 I TestRunner: finished: wordStartsAndEndsSkipSpacesAndPunctuation(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.643  4565  4579 I TestRunner: started: aLossCausedByEditingShowsInTheReport(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.646  4565  4579 I TestRunner: finished: aLossCausedByEditingShowsInTheReport(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.647  4565  4579 I TestRunner: started: aPasteArrivingAfterAnotherDocumentOpenedGoesNowhere(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.650  4565  4579 I TestRunner: finished: aPasteArrivingAfterAnotherDocumentOpenedGoesNowhere(org.nightlife.nightword.BridgeTest)
+12-30 17:32:18.654  4565  4579 I TestRunner: started: recoveryMatchesThroughRandomEditsWithSnapshots(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.432  4565  4579 I TestRunner: finished: recoveryMatchesThroughRandomEditsWithSnapshots(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.434  4565  4579 I TestRunner: started: aFormatChosenAtACaretIsDroppedWhenTheCaretMoves(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.436  4565  4579 I TestRunner: finished: aFormatChosenAtACaretIsDroppedWhenTheCaretMoves(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.438  4565  4579 I TestRunner: started: aPasteArrivingAfterAChangeIsDroppedWithAReason(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.446  4565  4579 I TestRunner: finished: aPasteArrivingAfterAChangeIsDroppedWithAReason(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.448  4565  4579 I TestRunner: started: anEditAfterSavingStaysDirtyWhenTheSaveIsMarked(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.449  4565  4579 I TestRunner: finished: anEditAfterSavingStaysDirtyWhenTheSaveIsMarked(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.451  4565  4579 I TestRunner: started: aRefusedEditChangesNothingAndTheDocumentStaysUsable(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.454  4565  4579 I TestRunner: finished: aRefusedEditChangesNothingAndTheDocumentStaysUsable(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.456  4565  4579 I TestRunner: started: anEmptyLineKeepsItsFormatThroughASaveAndASnapshot(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.463  4565  4579 I TestRunner: finished: anEmptyLineKeepsItsFormatThroughASaveAndASnapshot(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.464  4565  4579 I TestRunner: started: everyCommittedEditIsInTheJournalWhenItReturns(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.500  4565  4579 I TestRunner: finished: everyCommittedEditIsInTheJournalWhenItReturns(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.501  4565  4579 I TestRunner: started: aCutThatCannotReachTheClipboardDeletesNothing(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.503  4565  4579 I TestRunner: finished: aCutThatCannotReachTheClipboardDeletesNothing(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.504  4565  4579 I TestRunner: started: aToggleOverManyPagesLooksAtAllOfThem(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.595  4565  4579 I TestRunner: finished: aToggleOverManyPagesLooksAtAllOfThem(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.597  4565  4579 I TestRunner: started: aDocumentUndoneBackToItsFileIsNotOfferedForRecovery(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.601  4565  4579 I TestRunner: finished: aDocumentUndoneBackToItsFileIsNotOfferedForRecovery(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.602  4565  4579 I TestRunner: started: boundariesMoveByCharacterAndWordInsideAParagraph(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.607  4565  4579 I TestRunner: finished: boundariesMoveByCharacterAndWordInsideAParagraph(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.608  4565  4579 I TestRunner: started: theCaretIsHeldAtBothEndsForAnyViewportHeight(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.712  4565  4579 I TestRunner: finished: theCaretIsHeldAtBothEndsForAnyViewportHeight(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.714  4565  4579 I TestRunner: started: theReflowColumnFitsTheWindowWhateverTheDocumentsMargins(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.732  4565  4579 I TestRunner: finished: theReflowColumnFitsTheWindowWhateverTheDocumentsMargins(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.734  4565  4579 I TestRunner: started: aComposedWordTakesTheFormatChosenBeforeIt(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.736  4565  4579 I TestRunner: finished: aComposedWordTakesTheFormatChosenBeforeIt(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.738  4565  4579 I TestRunner: started: aRefusedCommitIsNotAbortedNorJournalledAndKeepsTheSelection(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.747  4565  4579 I TestRunner: finished: aRefusedCommitIsNotAbortedNorJournalledAndKeepsTheSelection(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.748  4565  4579 I TestRunner: started: rangeLayoutFetchesTheViewportAndFollowsTheCaret(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.848  4565  4579 I TestRunner: finished: rangeLayoutFetchesTheViewportAndFollowsTheCaret(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.851  4565  4579 I TestRunner: started: anUnreadableFileIsExplainedInASentenceForTheUser(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.852  4565  4579 I TestRunner: finished: anUnreadableFileIsExplainedInASentenceForTheUser(org.nightlife.nightword.BridgeTest)
+12-30 17:32:22.855  4565  4579 I TestRunner: started: aCompactedJournalStillRecoversTheDocument(org.nightlife.nightword.BridgeTest)
+12-30 17:32:24.483  4565  4579 I TestRunner: finished: aCompactedJournalStillRecoversTheDocument(org.nightlife.nightword.BridgeTest)
+12-30 17:32:24.485  4565  4579 I TestRunner: started: aWaitingPasteCanBeCancelledAndSaysNothing(org.nightlife.nightword.BridgeTest)
+12-30 17:32:24.990  4565  4579 I TestRunner: finished: aWaitingPasteCanBeCancelledAndSaysNothing(org.nightlife.nightword.BridgeTest)
+12-30 17:32:24.992  4565  4579 I TestRunner: started: aStalledPasteIsAbandonedAtTheTimeLimitWithoutBlockingTheCaller(org.nightlife.nightword.BridgeTest)
+12-30 17:32:25.807  4565  4579 I TestRunner: finished: aStalledPasteIsAbandonedAtTheTimeLimitWithoutBlockingTheCaller(org.nightlife.nightword.BridgeTest)
+12-30 17:32:25.809  4565  4579 I TestRunner: started: selectionEditsAcrossParagraphs(org.nightlife.nightword.BridgeTest)
+12-30 17:32:25.814  4565  4579 I TestRunner: finished: selectionEditsAcrossParagraphs(org.nightlife.nightword.BridgeTest)
+12-30 17:32:25.816  4565  4579 I TestRunner: started: aRangeAcrossParagraphsIsDeletedWithOneCall(org.nightlife.nightword.BridgeTest)
+12-30 17:32:25.820  4565  4579 I TestRunner: finished: aRangeAcrossParagraphsIsDeletedWithOneCall(org.nightlife.nightword.BridgeTest)
+12-30 17:32:25.823  4565  4579 I TestRunner: started: errorsArriveWithTheirStatusAndMessage(org.nightlife.nightword.BridgeTest)
+12-30 17:32:25.826  4565  4579 I TestRunner: finished: errorsArriveWithTheirStatusAndMessage(org.nightlife.nightword.BridgeTest)
+12-30 17:32:25.828  4565  4579 I TestRunner: started: anEditTooBigForTheCoreIsRefusedInASentenceAndChangesNothing(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.011  4565  4579 I TestRunner: finished: anEditTooBigForTheCoreIsRefusedInASentenceAndChangesNothing(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.013  4565  4579 I TestRunner: started: aJournalResumedAfterAKillGoesOnRecoveringTheDocument(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.021  4565  4579 I TestRunner: finished: aJournalResumedAfterAKillGoesOnRecoveringTheDocument(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.027  4565  4579 I TestRunner: started: theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.062  4565  4579 I TestRunner: finished: theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.064  4565  4579 I TestRunner: started: anotherPasteTakesThePlaceOfAWaitingOne(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.170  4565  4579 I TestRunner: finished: anotherPasteTakesThePlaceOfAWaitingOne(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.171  4565  4579 I TestRunner: started: aSelectionTooLongForTheClipboardIsNeitherCutNorCopied(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.311  4565  4579 I TestRunner: finished: aSelectionTooLongForTheClipboardIsNeitherCutNorCopied(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.313  4565  4579 I TestRunner: started: aFormatChosenAtACaretGoesOnTheNextTextInOneStep(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.317  4565  4579 I TestRunner: finished: aFormatChosenAtACaretGoesOnTheNextTextInOneStep(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.318  4565  4579 I TestRunner: started: aPasteThatCannotReadTheClipboardChangesNothing(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.320  4565  4579 I TestRunner: finished: aPasteThatCannotReadTheClipboardChangesNothing(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.322  4565  4579 I TestRunner: started: everyG1ShortcutComesFromTheCore(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.324  4565  4579 I TestRunner: finished: everyG1ShortcutComesFromTheCore(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.325  4565  4579 I TestRunner: started: openEditSaveReopen(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.327  4565  4579 I TestRunner: finished: openEditSaveReopen(org.nightlife.nightword.BridgeTest)
+12-30 17:32:26.329  4565  4579 I TestRunner: started: aLongDocumentFollowsTheCaretFromEndToEnd(org.nightlife.nightword.EditorUiTest)
+12-30 17:32:26.383   664  2670 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:32:28.289   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s911ms
+12-30 17:32:28.400  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:32:28.401  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:32:29.328  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:32:31.219   664  2705 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:32:31.403   664   711 D ActivityManager: sync unfroze 4404 org.nightlife.nightword.test for 1
+12-30 17:32:31.876  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:32:32.091   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +879ms
+12-30 17:32:33.108  4565  4579 I TestRunner: finished: aLongDocumentFollowsTheCaretFromEndToEnd(org.nightlife.nightword.EditorUiTest)
+12-30 17:32:33.112  4565  4579 I TestRunner: started: reflowAndPageViewsAreOneTapApart(org.nightlife.nightword.EditorUiTest)
+12-30 17:32:33.147   664  1891 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:32:33.197   664  1891 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t17 f}}
+12-30 17:32:34.607   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s470ms
+12-30 17:32:34.929  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:32:34.930  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:32:36.308  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:32:38.891   664  4235 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:32:39.864  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:32:40.152  4565  4579 I TestRunner: finished: reflowAndPageViewsAreOneTapApart(org.nightlife.nightword.EditorUiTest)
+12-30 17:32:40.246  4565  4579 I TestRunner: started: editThatCostsContentWarnsBeforeSaving(org.nightlife.nightword.EditorUiTest)
+12-30 17:32:40.524   664  3615 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t19 f}}
+12-30 17:32:40.541   664  1890 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:32:42.454   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s926ms
+12-30 17:32:42.593  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:32:42.594  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:32:43.604  4565  4565 I ImeTracker: system_server:<id>: onShown
+12-30 17:32:44.922  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:32:44.922  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:32:44.922  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:32:45.809  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:32:46.408  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:32:46.408  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:32:46.409  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:32:46.409  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:32:46.410  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:32:46.410  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:32:46.412  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:32:46.412  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:32:47.116  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:32:48.040  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:32:48.040  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:32:48.481  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:32:48.481  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:32:48.482  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:32:48.930  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:32:49.039  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:32:49.039  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:32:49.040  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:32:49.040  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:32:49.040  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:32:49.040  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:32:49.043  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:32:49.043  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:32:49.246  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:32:49.931   664  4235 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:32:51.907  4565  4579 I TestRunner: finished: editThatCostsContentWarnsBeforeSaving(org.nightlife.nightword.EditorUiTest)
+12-30 17:32:51.924  4565  4579 I TestRunner: started: documentIsExposedAsAnEditableTextNode(org.nightlife.nightword.EditorUiTest)
+12-30 17:32:51.959   664  2705 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:32:51.960   664   682 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t21 f}}
+12-30 17:32:53.604   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s659ms
+12-30 17:32:53.763  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:32:53.763  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:32:54.935  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:32:55.528   664   682 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:32:56.154  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:32:56.353   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +829ms
+12-30 17:32:56.776  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:32:57.272  4565  4579 I TestRunner: finished: documentIsExposedAsAnEditableTextNode(org.nightlife.nightword.EditorUiTest)
+12-30 17:32:57.274  4565  4579 I TestRunner: started: aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved(org.nightlife.nightword.EditorUiTest)
+12-30 17:32:57.306   664  1891 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:32:57.323   664  2705 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t23 f}}
+12-30 17:32:59.032   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s453ms
+12-30 17:32:59.290  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:32:59.290  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:33:00.888  4565  4565 I ImeTracker: system_server:<id>: onShown
+12-30 17:33:01.822  4565  4565 W NightWord: Save failed: org.nightlife.nightword.files.SaveFailed
+12-30 17:33:01.822  4565  4565 W NightWord:     at org.nightlife.nightword.files.SaveJournal.save(SaveJournal.kt:74)
+12-30 17:33:01.822  4565  4565 W NightWord:     at org.nightlife.nightword.EditorViewModel$write$1$1$name$1.invokeSuspend(EditorViewModel.kt:454)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:113)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:589)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:823)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:720)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:707)
+12-30 17:33:01.822  4565  4565 W NightWord: caused by java.io.IOException
+12-30 17:33:01.822  4565  4565 W NightWord:     at org.nightlife.nightword.EditorUiTest$failNextSave$1$1$1.overwrite(EditorUiTest.kt:330)
+12-30 17:33:01.822  4565  4565 W NightWord:     at org.nightlife.nightword.files.SaveJournal.save(SaveJournal.kt:61)
+12-30 17:33:01.822  4565  4565 W NightWord:     at org.nightlife.nightword.EditorViewModel$write$1$1$name$1.invokeSuspend(EditorViewModel.kt:454)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:113)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:589)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:823)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:720)
+12-30 17:33:01.822  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:707)
+12-30 17:33:01.893  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:33:01.894  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:01.894  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:33:02.392  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:02.868  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:33:02.868  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:02.868  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:02.868  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:02.868  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:33:02.868  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:02.988  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:02.988  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:05.055  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:33:05.055  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:33:05.200   664  3612 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:33:06.087  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:33:06.298  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:08.909  4565  4579 I TestRunner: finished: aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:08.954  4565  4579 I TestRunner: started: saveAsWritesANewFile(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:09.012   664   682 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:33:10.164   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s184ms
+12-30 17:33:10.346  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:33:10.346  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:33:11.826  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:33:12.397   664  4452 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:33:13.311  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:15.347  4565  4579 I TestRunner: finished: saveAsWritesANewFile(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:15.350  4565  4579 I TestRunner: started: pinchingZoomsAndSoDoTheZoomCommands(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:15.368   664  4452 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:33:16.489   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s122ms
+12-30 17:33:16.600  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:33:16.600  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:33:17.540  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:33:18.527  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:33:18.527  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:18.528  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:33:19.693  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:20.118  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:20.119  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:20.127  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:20.132  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:20.133  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:33:20.133  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:21.178  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:33:21.178  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:33:22.374  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:22.374  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:22.509  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:22.509  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:33:22.509  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:22.940   664   753 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:33:23.016  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:33:23.016  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:33:24.593  4565  4579 I TestRunner: finished: pinchingZoomsAndSoDoTheZoomCommands(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:24.600  4565  4579 I TestRunner: started: imeContractOperations(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:24.638   664   682 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t29 f}}
+12-30 17:33:24.658   664   682 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:33:26.412   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s765ms
+12-30 17:33:26.558  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:33:26.558  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:33:27.797  4565  4565 I ImeTracker: system_server:<id>: onShown
+12-30 17:33:28.137   664  4235 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:33:29.039  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:29.707  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:30.032  4565  4579 I TestRunner: finished: imeContractOperations(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:30.046  4565  4579 I TestRunner: started: theCaretStaysInViewAlongALineWiderThanTheWindow(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:30.141   664  4235 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t31 f}}
+12-30 17:33:30.156   664  3615 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:33:31.661   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s489ms
+12-30 17:33:31.879  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:33:31.880  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:33:32.806  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:33:34.012   664  1442 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:33:34.275  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:34.812   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +723ms
+12-30 17:33:35.522  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:35.708  4565  4579 I TestRunner: finished: theCaretStaysInViewAlongALineWiderThanTheWindow(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:35.711  4565  4579 I TestRunner: started: unsupportedContentShowsTheBannerAndReport(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:35.741   664  3615 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:33:35.747   664   682 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t33 f}}
+12-30 17:33:37.216   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s491ms
+12-30 17:33:37.586  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:33:37.586  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:33:38.519  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:33:41.315  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:33:41.315  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:41.316  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:33:42.011  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:42.326  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:33:42.326  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:42.326  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:42.326  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:42.439  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:33:42.439  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:42.544  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:42.544  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:44.507   664  1891 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:33:45.662  4565  4579 I TestRunner: finished: unsupportedContentShowsTheBannerAndReport(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:45.787  4565  4579 I TestRunner: started: openTypeBoldSaveReopen(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:45.824   664   753 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:33:45.825   664   682 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t35 f}}
+12-30 17:33:47.579   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s756ms
+12-30 17:33:47.879  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:33:47.879  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:33:49.111  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:33:53.624   664   753 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:33:53.829  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:55.031  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:55.394  4565  4579 I TestRunner: finished: openTypeBoldSaveReopen(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:55.395  4565  4579 I TestRunner: started: failedOpenKeepsTheCurrentDocument(org.nightlife.nightword.EditorUiTest)
+12-30 17:33:55.423   664  1442 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t37 f}}
+12-30 17:33:55.450   664  4452 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:33:57.169   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s745ms
+12-30 17:33:57.361  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:33:57.361  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:33:58.384  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:33:58.765  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:33:58.765  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:58.765  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:33:59.306  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:33:59.984  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:33:59.994  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:59.994  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:33:59.994  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:33:59.995  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:33:59.997  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:00.298  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:00.298  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:00.676  4565  4565 W NightWord: Open failed: org.nightlife.nightword.bridge.NightlifeError$Format: This file is damaged or is not a DOCX document, so it cannot be opened.
+12-30 17:34:00.676  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeError$Companion.of(NightlifeError.kt:22)
+12-30 17:34:00.676  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.failure(NightlifeCore.kt:240)
+12-30 17:34:00.676  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.check(NightlifeCore.kt:229)
+12-30 17:34:00.676  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.access$check(NightlifeCore.kt:47)
+12-30 17:34:00.676  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.openDocx(NightlifeCore.kt:328)
+12-30 17:34:00.676  4565  4565 W NightWord:     at org.nightlife.nightword.EditorViewModel$open$1.invokeSuspend(EditorViewModel.kt:411)
+12-30 17:34:00.676  4565  4565 W NightWord:     at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:00.676  4565  4565 W NightWord:     at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:00.676  4565  4565 W NightWord:     at android.os.Handler.handleCallback(Handler.java:995)
+12-30 17:34:00.676  4565  4565 W NightWord:     at android.os.Handler.dispatchMessage(Handler.java:103)
+12-30 17:34:00.676  4565  4565 W NightWord:     at android.os.Looper.loopOnce(Looper.java:248)
+12-30 17:34:00.676  4565  4565 W NightWord:     at android.os.Looper.loop(Looper.java:338)
+12-30 17:34:00.737  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:00.737  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:34:01.072  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:01.072  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:01.998  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:01.998  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:34:01.999  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:02.063   664  4452 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:34:02.553   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +495ms
+12-30 17:34:03.924  4565  4579 I TestRunner: finished: failedOpenKeepsTheCurrentDocument(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:03.926  4565  4579 I TestRunner: started: dirtyDocumentPromptsBeforeBeingReplaced(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:03.971   664  1441 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:34:05.295   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s319ms
+12-30 17:34:05.497  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:05.497  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:34:06.819  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:34:07.201  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:07.212  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:07.212  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:34:07.460  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:08.501  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:08.502  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:08.524  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:08.607  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:08.609  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:08.609  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:08.609  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:08.610  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:34:08.610  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:09.828  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:09.828  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:09.828  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:09.985  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:09.985  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:09.986  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:10.003  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:10.003  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:10.003  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:10.008  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:34:10.008  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:10.690   664  4535 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:34:11.142   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +458ms
+12-30 17:34:12.071  4565  4579 I TestRunner: finished: dirtyDocumentPromptsBeforeBeingReplaced(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:12.073  4565  4579 I TestRunner: started: hardwareKeyboardTypesWithoutTouchingThePageFirst(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:12.094   664  4535 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t41 f}}
+12-30 17:34:12.125   664  4535 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:34:13.753   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s652ms
+12-30 17:34:13.918  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:13.920  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:34:14.972  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:34:15.473   664  1441 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:34:15.821  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:16.502  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:16.882  4565  4579 I TestRunner: finished: hardwareKeyboardTypesWithoutTouchingThePageFirst(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:16.893  4565  4579 I TestRunner: started: theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:16.901   664  4535 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t43 f}}
+12-30 17:34:16.943   664  1891 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:34:18.576   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s661ms
+12-30 17:34:18.811  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:18.811  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:34:20.225  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:34:20.753  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:34:20.753  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:20.753  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+12-30 17:34:20.978  4565  4565 W NightWord: Save failed: org.nightlife.nightword.files.SaveFailed
+12-30 17:34:20.978  4565  4565 W NightWord:     at org.nightlife.nightword.files.SaveJournal.save(SaveJournal.kt:74)
+12-30 17:34:20.978  4565  4565 W NightWord:     at org.nightlife.nightword.EditorViewModel$write$1$1$name$1.invokeSuspend(EditorViewModel.kt:454)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:113)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:589)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:823)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:720)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:707)
+12-30 17:34:20.978  4565  4565 W NightWord: caused by java.io.IOException
+12-30 17:34:20.978  4565  4565 W NightWord:     at org.nightlife.nightword.EditorUiTest$failNextSave$1$1$1.overwrite(EditorUiTest.kt:330)
+12-30 17:34:20.978  4565  4565 W NightWord:     at org.nightlife.nightword.files.SaveJournal.save(SaveJournal.kt:61)
+12-30 17:34:20.978  4565  4565 W NightWord:     at org.nightlife.nightword.EditorViewModel$write$1$1$name$1.invokeSuspend(EditorViewModel.kt:454)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:113)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:589)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:823)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:720)
+12-30 17:34:20.978  4565  4565 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:707)
+12-30 17:34:21.023  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:21.023  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:21.023  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:34:21.665  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:22.563  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:22.563  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:22.568  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:22.568  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:22.569  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:34:22.569  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:24.083   664  1441 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:34:25.970  4565  4579 I TestRunner: finished: theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:25.978  4565  4579 I TestRunner: started: keyboardShortcutsUndoRedoAndClipboard(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:26.035   664  1442 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:34:27.582   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s542ms
+12-30 17:34:27.714  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:27.715  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:34:29.070  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:34:30.175   664  3612 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:34:31.146  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:32.903  4565  4579 I TestRunner: finished: keyboardShortcutsUndoRedoAndClipboard(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:32.905  4565  4579 I TestRunner: started: theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:32.928   664  1441 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:34:34.521   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s596ms
+12-30 17:34:34.907  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:34.908  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:34:35.563  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:34:35.563  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:35.563  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-30 17:34:36.169  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:34:36.644  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:34:36.647  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:36.647  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+12-30 17:34:36.883  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:36.893  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:36.893  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:34:37.784  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:38.558  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:38.558  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:38.558  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:38.558  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:38.559  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:34:38.559  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:38.953  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:38.953  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:39.942  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:34:39.942  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:39.942  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:34:40.742  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:34:40.900  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:34:40.901  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:40.901  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+12-30 17:34:41.152  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:41.153  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:41.153  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:34:41.741  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:41.948  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:41.949  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:41.954  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:41.954  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:41.954  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:41.954  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:41.954  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:34:41.954  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:42.391  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:42.699   664   778 D ActivityManager: freezing 4404 org.nightlife.nightword.test
+12-30 17:34:42.826   664   753 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:34:42.910   664   711 D ActivityManager: sync unfroze 4404 org.nightlife.nightword.test for 1
+12-30 17:34:44.424  4565  4579 I TestRunner: finished: theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:44.425  4565  4579 I TestRunner: started: unsavedEditsSurviveRecreation(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:44.457   664  2705 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:34:44.458   664  3612 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t49 f}}
+12-30 17:34:46.284   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s827ms
+12-30 17:34:46.461  4565  4565 D InsetsController: show(ime(), fromIme=false)
+12-30 17:34:46.461  4565  4565 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:34:47.466  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:34:48.085  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_CLOSE_CURRENT_SESSION fromUser false
+12-30 17:34:48.085  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:48.085  4565  4565 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:34:48.567  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:48.634   664  3612 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:34:49.234  4565  4565 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:34:49.590  4565  4579 I TestRunner: finished: unsavedEditsSurviveRecreation(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:49.599  4565  4579 I TestRunner: started: aCommitTheCoreRefusesIsSaidOnScreenAndNotJournalled(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:49.622   664  1892 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:34:49.625   664  2705 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t51 f}}
+12-30 17:34:51.067   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s444ms
+12-30 17:34:51.985  4565  4565 W NightWord: Engine call failed: org.nightlife.nightword.bridge.NightlifeError$Unsupported: This change can't be saved correctly, so it was not made. Nothing was changed.
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeError$Companion.of(NightlifeError.kt:23)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.failure(NightlifeCore.kt:240)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.check(NightlifeCore.kt:229)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.access$check(NightlifeCore.kt:47)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.transaction(NightlifeCore.kt:489)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.editor.EditorSession.delete(EditorSession.kt:457)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.editor.EditorSession.backspace(EditorSession.kt:287)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.view.DocumentView.onKeyDown$lambda$8(DocumentView.kt:634)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.view.DocumentView$$ExternalSyntheticLambda10.invoke(D8$$SyntheticClass:0)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.view.DocumentView.guard(DocumentView.kt:147)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.view.DocumentView.onKeyDown(DocumentView.kt:640)
+12-30 17:34:51.985  4565  4565 W NightWord:     at android.view.KeyEvent.dispatch(KeyEvent.java:3463)
+12-30 17:34:51.985  4565  4565 W NightWord: Operation failed: org.nightlife.nightword.bridge.NightlifeError$Unsupported: This change can't be saved correctly, so it was not made. Nothing was changed.
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeError$Companion.of(NightlifeError.kt:23)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.failure(NightlifeCore.kt:240)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.check(NightlifeCore.kt:229)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.access$check(NightlifeCore.kt:47)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.bridge.NightlifeCore.transaction(NightlifeCore.kt:489)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.editor.EditorSession.delete(EditorSession.kt:457)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.editor.EditorSession.backspace(EditorSession.kt:287)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.view.DocumentView.onKeyDown$lambda$8(DocumentView.kt:634)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.view.DocumentView$$ExternalSyntheticLambda10.invoke(D8$$SyntheticClass:0)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.view.DocumentView.guard(DocumentView.kt:147)
+12-30 17:34:51.985  4565  4565 W NightWord:     at org.nightlife.nightword.view.DocumentView.onKeyDown(DocumentView.kt:640)
+12-30 17:34:51.985  4565  4565 W NightWord:     at android.view.KeyEvent.dispatch(KeyEvent.java:3463)
+12-30 17:34:52.024  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:52.025  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:52.025  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:52.186  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:52.186  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:52.211  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:34:52.211  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:52.211  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:52.211  4565  4565 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:34:52.211  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:34:52.211  4565  4565 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:34:53.312   664  1625 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:34:54.825  4565  4579 I TestRunner: finished: aCommitTheCoreRefusesIsSaidOnScreenAndNotJournalled(org.nightlife.nightword.EditorUiTest)
+12-30 17:34:54.828  4565  4579 I TestRunner: started: relaunchAndKeepTheNewVersion(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.834  4565  4579 E TestRunner: assumption failed: relaunchAndKeepTheNewVersion(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.835  4565  4579 E TestRunner: ----- begin exception -----
+12-30 17:34:54.835  4565  4579 E TestRunner: org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.Assume.assumeThat(Assume.java:106)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.Assume.assumeTrue(Assume.java:50)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.nightlife.nightword.ProcessDeathTest.relaunchAndKeepTheNewVersion(ProcessDeathTest.kt:160)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at java.lang.reflect.Method.invoke(Native Method)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$testWithDisposal$1.evaluate(AndroidComposeTestRule.android.kt:430)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invokeSuspend(AndroidComposeTestRule.android.kt:454)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:8)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:4)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invokeSuspend(ComposeUiTest.android.kt:774)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:8)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:2)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.EspressoLink.withStrategy(EspressoLink.android.kt:69)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invokeSuspend(ComposeUiTest.android.kt:770)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:8)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:4)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$1.invokeSuspend(TestBuilders.kt:318)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestDispatcher.processEvent$kotlinx_coroutines_test(TestDispatcher.kt:24)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestCoroutineScheduler.tryRunNextTaskUnless$kotlinx_coroutines_test(TestCoroutineScheduler.kt:99)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$workRunner$1.invokeSuspend(TestBuilders.kt:327)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:263)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:95)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:69)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:47)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersJvmKt.createTestResult(TestBuildersJvm.kt:10)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:310)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:168)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment.runTest(ComposeUiTest.android.kt:751)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1.evaluate(AndroidComposeTestRule.android.kt:453)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:128)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:27)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:467)
+12-30 17:34:54.835  4565  4579 E TestRunner: 	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2597)
+12-30 17:34:54.835  4565  4579 E TestRunner: ----- end exception -----
+12-30 17:34:54.836  4565  4579 I TestRunner: finished: relaunchAndKeepTheNewVersion(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.836  4565  4579 I TestRunner: started: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.839  4565  4579 E TestRunner: assumption failed: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.841  4565  4579 E TestRunner: ----- begin exception -----
+12-30 17:34:54.841  4565  4579 E TestRunner: org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.Assume.assumeThat(Assume.java:106)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.Assume.assumeTrue(Assume.java:50)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.nightlife.nightword.ProcessDeathTest.relaunchAndRecover(ProcessDeathTest.kt:95)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at java.lang.reflect.Method.invoke(Native Method)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$testWithDisposal$1.evaluate(AndroidComposeTestRule.android.kt:430)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invokeSuspend(AndroidComposeTestRule.android.kt:454)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:8)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:4)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invokeSuspend(ComposeUiTest.android.kt:774)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:8)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:2)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.EspressoLink.withStrategy(EspressoLink.android.kt:69)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invokeSuspend(ComposeUiTest.android.kt:770)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:8)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:4)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$1.invokeSuspend(TestBuilders.kt:318)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestDispatcher.processEvent$kotlinx_coroutines_test(TestDispatcher.kt:24)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestCoroutineScheduler.tryRunNextTaskUnless$kotlinx_coroutines_test(TestCoroutineScheduler.kt:99)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$workRunner$1.invokeSuspend(TestBuilders.kt:327)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:263)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:95)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:69)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:47)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersJvmKt.createTestResult(TestBuildersJvm.kt:10)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:310)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:168)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment.runTest(ComposeUiTest.android.kt:751)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1.evaluate(AndroidComposeTestRule.android.kt:453)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:128)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:27)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:467)
+12-30 17:34:54.841  4565  4579 E TestRunner: 	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2597)
+12-30 17:34:54.841  4565  4579 E TestRunner: ----- end exception -----
+12-30 17:34:54.843  4565  4579 I TestRunner: finished: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.844  4565  4579 I TestRunner: started: relaunchAndRestore(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.862  4565  4579 E TestRunner: assumption failed: relaunchAndRestore(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.862  4565  4579 E TestRunner: ----- begin exception -----
+12-30 17:34:54.862  4565  4579 E TestRunner: org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.Assume.assumeThat(Assume.java:106)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.Assume.assumeTrue(Assume.java:50)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.nightlife.nightword.ProcessDeathTest.relaunchAndRestore(ProcessDeathTest.kt:143)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at java.lang.reflect.Method.invoke(Native Method)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$testWithDisposal$1.evaluate(AndroidComposeTestRule.android.kt:430)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invokeSuspend(AndroidComposeTestRule.android.kt:454)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:8)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:4)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invokeSuspend(ComposeUiTest.android.kt:774)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:8)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:2)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.EspressoLink.withStrategy(EspressoLink.android.kt:69)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invokeSuspend(ComposeUiTest.android.kt:770)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:8)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:4)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$1.invokeSuspend(TestBuilders.kt:318)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestDispatcher.processEvent$kotlinx_coroutines_test(TestDispatcher.kt:24)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestCoroutineScheduler.tryRunNextTaskUnless$kotlinx_coroutines_test(TestCoroutineScheduler.kt:99)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$workRunner$1.invokeSuspend(TestBuilders.kt:327)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:263)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:95)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:69)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:47)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersJvmKt.createTestResult(TestBuildersJvm.kt:10)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:310)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:168)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment.runTest(ComposeUiTest.android.kt:751)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1.evaluate(AndroidComposeTestRule.android.kt:453)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:128)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:27)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:467)
+12-30 17:34:54.862  4565  4579 E TestRunner: 	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2597)
+12-30 17:34:54.862  4565  4579 E TestRunner: ----- end exception -----
+12-30 17:34:54.863  4565  4579 I TestRunner: finished: relaunchAndRestore(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.864  4565  4579 I TestRunner: started: typeAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.869  4565  4579 E TestRunner: assumption failed: typeAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.869  4565  4579 E TestRunner: ----- begin exception -----
+12-30 17:34:54.869  4565  4579 E TestRunner: org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.Assume.assumeThat(Assume.java:106)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.Assume.assumeTrue(Assume.java:50)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.nightlife.nightword.ProcessDeathTest.typeAndBeKilled(ProcessDeathTest.kt:82)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at java.lang.reflect.Method.invoke(Native Method)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$testWithDisposal$1.evaluate(AndroidComposeTestRule.android.kt:430)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invokeSuspend(AndroidComposeTestRule.android.kt:454)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:8)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:4)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invokeSuspend(ComposeUiTest.android.kt:774)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:8)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:2)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.EspressoLink.withStrategy(EspressoLink.android.kt:69)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invokeSuspend(ComposeUiTest.android.kt:770)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:8)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:4)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$1.invokeSuspend(TestBuilders.kt:318)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestDispatcher.processEvent$kotlinx_coroutines_test(TestDispatcher.kt:24)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestCoroutineScheduler.tryRunNextTaskUnless$kotlinx_coroutines_test(TestCoroutineScheduler.kt:99)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$workRunner$1.invokeSuspend(TestBuilders.kt:327)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:263)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:95)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:69)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:47)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersJvmKt.createTestResult(TestBuildersJvm.kt:10)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:310)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:168)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment.runTest(ComposeUiTest.android.kt:751)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1.evaluate(AndroidComposeTestRule.android.kt:453)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:128)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:27)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:467)
+12-30 17:34:54.869  4565  4579 E TestRunner: 	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2597)
+12-30 17:34:54.869  4565  4579 E TestRunner: ----- end exception -----
+12-30 17:34:54.870  4565  4579 I TestRunner: finished: typeAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.871  4565  4579 I TestRunner: started: saveAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.875  4565  4579 E TestRunner: assumption failed: saveAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.875  4565  4579 E TestRunner: ----- begin exception -----
+12-30 17:34:54.875  4565  4579 E TestRunner: org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.Assume.assumeThat(Assume.java:106)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.Assume.assumeTrue(Assume.java:50)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.nightlife.nightword.ProcessDeathTest.saveAndBeKilled(ProcessDeathTest.kt:113)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at java.lang.reflect.Method.invoke(Native Method)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$testWithDisposal$1.evaluate(AndroidComposeTestRule.android.kt:430)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invokeSuspend(AndroidComposeTestRule.android.kt:454)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:8)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:4)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invokeSuspend(ComposeUiTest.android.kt:774)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:8)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:2)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.EspressoLink.withStrategy(EspressoLink.android.kt:69)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invokeSuspend(ComposeUiTest.android.kt:770)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:8)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:4)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$1.invokeSuspend(TestBuilders.kt:318)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestDispatcher.processEvent$kotlinx_coroutines_test(TestDispatcher.kt:24)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestCoroutineScheduler.tryRunNextTaskUnless$kotlinx_coroutines_test(TestCoroutineScheduler.kt:99)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$workRunner$1.invokeSuspend(TestBuilders.kt:327)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:263)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:95)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:69)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:47)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersJvmKt.createTestResult(TestBuildersJvm.kt:10)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:310)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:168)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment.runTest(ComposeUiTest.android.kt:751)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1.evaluate(AndroidComposeTestRule.android.kt:453)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:128)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:27)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:467)
+12-30 17:34:54.875  4565  4579 E TestRunner: 	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2597)
+12-30 17:34:54.875  4565  4579 E TestRunner: ----- end exception -----
+12-30 17:34:54.876  4565  4579 I TestRunner: finished: saveAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:34:54.878  4565  4579 I TestRunner: run finished: 67 tests, 0 failed, 0 ignored
+12-30 17:34:54.893   664  1892 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:34:54.967   664  1892 I ActivityManager: Killing 4565:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:34:55.047   664  2705 V ActivityManager: Got obituary of 4565:org.nightlife.nightword

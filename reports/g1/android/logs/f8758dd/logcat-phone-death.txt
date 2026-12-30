@@ -1,0 +1,348 @@
+12-30 17:23:32.047   601  1841 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:23:32.077   601   644 I ActivityManager: Start proc 4832:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:23:32.451  4832  4845 I TestRunner: run started: 1 tests
+12-30 17:23:32.452  4832  4845 I TestRunner: started: typeAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:23:32.529   601  1841 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:23:33.630   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s129ms
+12-30 17:23:33.738  4832  4832 D InsetsController: show(ime(), fromIme=false)
+12-30 17:23:33.739  4832  4832 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:23:34.526   601  1841 I ActivityManager: Process org.nightlife.nightword (pid 4832) has died: fg  TOP 
+12-30 17:23:34.531   601  1841 W ActivityTaskManager: Force removing ActivityRecord{<id> u0 org.nightlife.nightword/.MainActivity t63}: app died, no saved state
+12-30 17:23:34.535   601  1841 W ActivityManager: Crash of app org.nightlife.nightword running instrumentation ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner}
+12-30 17:23:34.537   601  1841 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:23:35.364   601  1841 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:23:35.374   601   644 I ActivityManager: Start proc 4875:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:23:35.704  4875  4888 I TestRunner: run started: 1 tests
+12-30 17:23:35.704  4875  4888 I TestRunner: started: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:23:35.790   601  1841 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:23:36.759  4875  4875 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:23:36.760  4875  4875 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:23:37.404   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s577ms
+12-30 17:23:37.553   601   700 D ActivityManager: freezing 4366 org.nightlife.nightword.test
+12-30 17:23:37.680  4875  4875 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:23:37.680  4875  4875 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:23:37.797  4875  4875 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:23:37.817  4875  4875 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:23:37.818  4875  4875 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:23:39.211  4875  4875 D InsetsController: show(ime(), fromIme=false)
+12-30 17:23:39.212  4875  4875 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:23:39.259   601  1843 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:23:39.291   601  1783 D ActivityManager: sync unfroze 4366 org.nightlife.nightword.test for 6
+12-30 17:23:39.690   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +443ms
+12-30 17:23:40.011  4875  4875 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:23:40.436  4875  4875 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:23:41.140  4875  4888 I TestRunner: finished: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:23:41.146  4875  4888 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+12-30 17:23:41.161   601  1841 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:23:41.236   601  1841 I ActivityManager: Killing 4875:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:23:41.748   601  1846 V ActivityManager: Got obituary of 4875:org.nightlife.nightword
+12-30 17:23:42.131   601   871 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:23:42.150   601   644 I ActivityManager: Start proc 4927:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:23:43.242  4927  4940 I TestRunner: run started: 1 tests
+12-30 17:23:43.242  4927  4940 I TestRunner: started: typeAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:23:43.298   601   871 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:23:44.428   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s140ms
+12-30 17:23:44.583  4927  4927 D InsetsController: show(ime(), fromIme=false)
+12-30 17:23:44.585  4927  4927 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:23:45.430   601   871 I ActivityManager: Process org.nightlife.nightword (pid 4927) has died: fg  TOP 
+12-30 17:23:45.431   601   871 W ActivityTaskManager: Force removing ActivityRecord{<id> u0 org.nightlife.nightword/.MainActivity t66}: app died, no saved state
+12-30 17:23:45.446   601   871 W ActivityManager: Crash of app org.nightlife.nightword running instrumentation ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner}
+12-30 17:23:45.449   601   871 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:23:46.347   601   871 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:23:46.365   601   644 I ActivityManager: Start proc 4970:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:23:47.591  4970  4984 I TestRunner: run started: 1 tests
+12-30 17:23:47.591  4970  4984 I TestRunner: started: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:23:47.659   601   871 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:23:48.488  4970  4970 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:23:48.489  4970  4970 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:23:49.508   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s857ms
+12-30 17:23:49.824  4970  4970 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:23:49.825  4970  4970 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:23:49.985  4970  4970 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:23:49.988  4970  4970 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:23:50.002  4970  4970 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:23:51.314  4970  4970 D InsetsController: show(ime(), fromIme=false)
+12-30 17:23:51.314  4970  4970 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:23:51.442   601   871 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:23:51.935   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +518ms
+12-30 17:23:52.033  4970  4970 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:23:52.707  4970  4970 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:23:54.042  4970  4984 I TestRunner: finished: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:23:54.056  4970  4984 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+12-30 17:23:54.169   601   871 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:23:54.170   601   871 I ActivityManager: Killing 4970:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:23:54.402   601   898 V ActivityManager: Got obituary of 4970:org.nightlife.nightword
+12-30 17:23:54.804   601  1783 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:23:54.818   601   644 I ActivityManager: Start proc 5022:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:23:55.202  5022  5035 I TestRunner: run started: 1 tests
+12-30 17:23:55.203  5022  5035 I TestRunner: started: typeAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:23:55.262   601  1783 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:23:56.316   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s63ms
+12-30 17:23:56.394  5022  5022 D InsetsController: show(ime(), fromIme=false)
+12-30 17:23:56.398  5022  5022 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:23:57.386   601  1840 I ActivityManager: Process org.nightlife.nightword (pid 5022) has died: fg  TOP 
+12-30 17:23:57.392   601  1840 W ActivityTaskManager: Force removing ActivityRecord{<id> u0 org.nightlife.nightword/.MainActivity t69}: app died, no saved state
+12-30 17:23:57.423   601  1840 W ActivityManager: Crash of app org.nightlife.nightword running instrumentation ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner}
+12-30 17:23:57.423   601  1840 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:23:58.582   601  1840 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:23:58.662   601   644 I ActivityManager: Start proc 5066:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:23:59.012  5066  5079 I TestRunner: run started: 1 tests
+12-30 17:23:59.013  5066  5079 I TestRunner: started: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:23:59.079   601   871 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:23:59.993  5066  5066 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:23:59.994  5066  5066 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:24:00.833   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s749ms
+12-30 17:24:01.105  5066  5066 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:01.108  5066  5066 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:01.269  5066  5066 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:01.304  5066  5066 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:24:01.305  5066  5066 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:02.670  5066  5066 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:02.670  5066  5066 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:02.737   601   709 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:24:03.083   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +394ms
+12-30 17:24:03.518  5066  5066 I ImeTracker: system_server:<id>: onShown
+12-30 17:24:04.766  5066  5079 I TestRunner: finished: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:04.869  5066  5079 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+12-30 17:24:05.119   601  1846 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:24:05.122   601  1846 I ActivityManager: Killing 5066:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:24:05.402   601  1831 V ActivityManager: Got obituary of 5066:org.nightlife.nightword
+12-30 17:24:05.698   601   709 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:24:05.720   601   644 I ActivityManager: Start proc 5119:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:24:06.113  5119  5132 I TestRunner: run started: 1 tests
+12-30 17:24:06.114  5119  5132 I TestRunner: started: typeAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:06.184   601   709 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:24:07.214   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s47ms
+12-30 17:24:07.500  5119  5119 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:07.501  5119  5119 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:08.351  5119  5119 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:24:09.152   601  1840 I ActivityManager: Process org.nightlife.nightword (pid 5119) has died: fg  TOP 
+12-30 17:24:09.154   601  1840 W ActivityTaskManager: Force removing ActivityRecord{<id> u0 org.nightlife.nightword/.MainActivity t72}: app died, no saved state
+12-30 17:24:09.162   601  1840 W ActivityManager: Crash of app org.nightlife.nightword running instrumentation ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner}
+12-30 17:24:09.162   601  1840 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:24:09.220   601  4787 I ActivityManager: Failure reporting to instrumentation watcher: comp=ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner} results=Bundle[{shortMsg=Process crashed.}]
+12-30 17:24:09.833   601   709 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:24:09.848   601   644 I ActivityManager: Start proc 5164:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:24:10.201  5164  5177 I TestRunner: run started: 1 tests
+12-30 17:24:10.202  5164  5177 I TestRunner: started: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:10.266   601   709 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:24:11.083  5164  5164 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:24:11.084  5164  5164 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:24:11.650   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s399ms
+12-30 17:24:11.753  5164  5164 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:11.753  5164  5164 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:12.372  5164  5164 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:12.374  5164  5164 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:24:12.374  5164  5164 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:13.619  5164  5164 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:13.620  5164  5164 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:13.660   601   624 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:24:14.317  5164  5164 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:24:15.427  5164  5177 I TestRunner: finished: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:15.434  5164  5177 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+12-30 17:24:15.452   601   709 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:24:15.458   601   709 I ActivityManager: Killing 5164:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:24:15.822   601  1831 V ActivityManager: Got obituary of 5164:org.nightlife.nightword
+12-30 17:24:16.099   601   871 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:24:16.113   601   644 I ActivityManager: Start proc 5216:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:24:16.589  5216  5229 I TestRunner: run started: 1 tests
+12-30 17:24:16.590  5216  5229 I TestRunner: started: typeAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:16.653   601  1853 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:24:17.712   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s71ms
+12-30 17:24:17.792  5216  5216 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:17.792  5216  5216 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:18.844  5216  5216 I ImeTracker: system_server:<id>: onShown
+12-30 17:24:20.551   601   898 I ActivityManager: Process org.nightlife.nightword (pid 5216) has died: fg  TOP 
+12-30 17:24:20.552   601   898 W ActivityTaskManager: Force removing ActivityRecord{<id> u0 org.nightlife.nightword/.MainActivity t75}: app died, no saved state
+12-30 17:24:20.567   601   898 W ActivityManager: Crash of app org.nightlife.nightword running instrumentation ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner}
+12-30 17:24:20.570   601   898 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:24:20.587   601  4787 I ActivityManager: Failure reporting to instrumentation watcher: comp=ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner} results=Bundle[{shortMsg=Process crashed.}]
+12-30 17:24:21.031   601   898 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:24:21.050   601   644 I ActivityManager: Start proc 5260:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:24:21.828  5260  5273 I TestRunner: run started: 1 tests
+12-30 17:24:21.838  5260  5273 I TestRunner: started: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:21.948   601  1841 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:24:23.135  5260  5260 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:24:23.136  5260  5260 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:24:23.710   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s787ms
+12-30 17:24:24.235  5260  5260 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:24.236  5260  5260 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:24.419  5260  5260 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:24.420  5260  5260 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:24:24.421  5260  5260 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:25.106   601   700 D ActivityManager: freezing 4366 org.nightlife.nightword.test
+12-30 17:24:25.554  5260  5260 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:25.554  5260  5260 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:25.583   601   898 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:24:25.651   601   637 D ActivityManager: sync unfroze 4366 org.nightlife.nightword.test for 1
+12-30 17:24:26.317  5260  5260 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:24:27.375  5260  5273 I TestRunner: finished: relaunchAndRecover(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:27.380  5260  5273 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+12-30 17:24:27.535   601   871 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:24:27.602   601   871 I ActivityManager: Killing 5260:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:24:28.113   601  1034 V ActivityManager: Got obituary of 5260:org.nightlife.nightword
+12-30 17:24:28.524   601  1853 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:24:28.542   601   644 I ActivityManager: Start proc 5311:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:24:28.930  5311  5323 I TestRunner: run started: 1 tests
+12-30 17:24:28.931  5311  5323 I TestRunner: started: saveAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:28.989   601  1853 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:24:30.040   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s57ms
+12-30 17:24:30.098  5311  5311 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:30.115  5311  5311 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:31.187  5311  5311 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:24:31.568   601  1783 I ActivityManager: Process org.nightlife.nightword (pid 5311) has died: fg  TOP 
+12-30 17:24:31.587   601  1783 W ActivityTaskManager: Force removing ActivityRecord{<id> u0 org.nightlife.nightword/.MainActivity t78}: app died, no saved state
+12-30 17:24:31.613   601  1783 W ActivityManager: Crash of app org.nightlife.nightword running instrumentation ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner}
+12-30 17:24:31.617   601  1783 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:24:31.633   601  4787 I ActivityManager: Failure reporting to instrumentation watcher: comp=ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner} results=Bundle[{shortMsg=Process crashed.}]
+12-30 17:24:32.681   601  1840 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:24:32.692   601   644 I ActivityManager: Start proc 5369:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:24:33.037  5369  5382 I TestRunner: run started: 1 tests
+12-30 17:24:33.037  5369  5382 I TestRunner: started: relaunchAndRestore(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:33.095   601  1840 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:24:33.798  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:24:33.799  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:24:34.478   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s373ms
+12-30 17:24:35.014  5369  5369 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:35.015  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:35.097  5369  5369 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:35.122  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:24:35.123  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:36.697  5369  5369 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:36.698  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:36.698  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:24:36.698  5369  5369 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:36.699  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:36.699  5369  5369 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:36.699  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:24:36.700  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:36.930  5369  5369 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:36.930  5369  5369 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:36.976   601  1854 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:24:37.269   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +294ms
+12-30 17:24:37.792  5369  5369 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:24:38.542  5369  5382 I TestRunner: finished: relaunchAndRestore(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:38.548  5369  5382 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+12-30 17:24:38.573   601  1853 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:24:38.575   601  1853 I ActivityManager: Killing 5369:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:24:38.735   601   877 V ActivityManager: Got obituary of 5369:org.nightlife.nightword
+12-30 17:24:39.434   601  1853 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:24:39.451   601   644 I ActivityManager: Start proc 5425:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:24:39.837  5425  5437 I TestRunner: run started: 1 tests
+12-30 17:24:39.838  5425  5437 I TestRunner: started: saveAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:39.900   601  1854 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:24:40.893   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +999ms
+12-30 17:24:40.981  5425  5425 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:40.986  5425  5425 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:41.945  5425  5425 I ImeTracker: system_server:<id>: onShown
+12-30 17:24:42.498   601  1851 I ActivityManager: Process org.nightlife.nightword (pid 5425) has died: fg  TOP 
+12-30 17:24:42.503   601  1851 W ActivityTaskManager: Force removing ActivityRecord{<id> u0 org.nightlife.nightword/.MainActivity t81}: app died, no saved state
+12-30 17:24:42.536   601  1851 W ActivityManager: Crash of app org.nightlife.nightword running instrumentation ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner}
+12-30 17:24:42.545   601  1851 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:24:43.280   601   624 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:24:43.289   601   644 I ActivityManager: Start proc 5471:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:24:43.632  5471  5484 I TestRunner: run started: 1 tests
+12-30 17:24:43.633  5471  5484 I TestRunner: started: relaunchAndRestore(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:43.694   601   624 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:24:44.460  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:24:44.461  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:24:44.924   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s239ms
+12-30 17:24:45.327  5471  5471 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:45.327  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:45.669  5471  5471 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:45.675  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:24:45.675  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:47.101  5471  5471 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:47.101  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:47.181  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:24:47.181  5471  5471 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:47.181  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:47.181  5471  5471 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:47.188  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:24:47.188  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:47.537  5471  5471 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:47.537  5471  5471 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:47.672   601  1033 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:24:48.158   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +566ms
+12-30 17:24:48.597  5471  5471 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:24:49.176  5471  5484 I TestRunner: finished: relaunchAndRestore(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:49.185  5471  5484 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+12-30 17:24:49.392   601  1841 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:24:49.409   601  1841 I ActivityManager: Killing 5471:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:24:49.591   601  1853 V ActivityManager: Got obituary of 5471:org.nightlife.nightword
+12-30 17:24:50.832   601  1854 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:24:50.855   601   644 I ActivityManager: Start proc 5530:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:24:51.510  5530  5542 I TestRunner: run started: 1 tests
+12-30 17:24:51.510  5530  5542 I TestRunner: started: saveAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:51.569   601  1854 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:24:52.575   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s12ms
+12-30 17:24:52.666  5530  5530 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:52.678  5530  5530 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:53.476   601  1841 I ActivityManager: Process org.nightlife.nightword (pid 5530) has died: fg  TOP 
+12-30 17:24:53.479   601  1841 W ActivityTaskManager: Force removing ActivityRecord{<id> u0 org.nightlife.nightword/.MainActivity t84}: app died, no saved state
+12-30 17:24:53.481   601  1841 W ActivityManager: Crash of app org.nightlife.nightword running instrumentation ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner}
+12-30 17:24:53.482   601  1841 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:24:53.503   601  4787 I ActivityManager: Failure reporting to instrumentation watcher: comp=ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner} results=Bundle[{shortMsg=Process crashed.}]
+12-30 17:24:54.256   601  1846 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:24:54.264   601   644 I ActivityManager: Start proc 5576:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:24:54.599  5576  5588 I TestRunner: run started: 1 tests
+12-30 17:24:54.599  5576  5588 I TestRunner: started: relaunchAndRestore(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:24:54.652   601  1846 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:24:55.509  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:24:55.509  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:24:56.200   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s549ms
+12-30 17:24:56.571  5576  5576 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:56.572  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:56.689  5576  5576 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:56.697  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:24:56.697  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:58.233  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:24:58.233  5576  5576 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:58.233  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:58.233  5576  5576 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:58.237  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:24:58.237  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:58.247  5576  5576 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:24:58.247  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:24:58.415  5576  5576 D InsetsController: show(ime(), fromIme=false)
+12-30 17:24:58.415  5576  5576 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:24:58.454   601  1846 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:24:59.072  5576  5576 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:25:00.047  5576  5588 I TestRunner: finished: relaunchAndRestore(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:25:00.163  5576  5588 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+12-30 17:25:00.270   601  1846 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:25:00.275   601  1846 I ActivityManager: Killing 5576:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:25:00.746   601  1848 V ActivityManager: Got obituary of 5576:org.nightlife.nightword
+12-30 17:25:01.249   601  1841 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:25:01.270   601   644 I ActivityManager: Start proc 5635:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:25:02.327  5635  5650 I TestRunner: run started: 1 tests
+12-30 17:25:02.328  5635  5650 I TestRunner: started: saveAndBeKilled(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:25:02.394   601  1840 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:25:03.627   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s240ms
+12-30 17:25:03.674  5635  5635 D InsetsController: show(ime(), fromIme=false)
+12-30 17:25:03.675  5635  5635 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:25:04.376  5635  5635 I ImeTracker: system_server:<id>: onShown
+12-30 17:25:04.898   601  1850 I ActivityManager: Process org.nightlife.nightword (pid 5635) has died: fg  TOP 
+12-30 17:25:04.901   601  1850 W ActivityTaskManager: Force removing ActivityRecord{<id> u0 org.nightlife.nightword/.MainActivity t87}: app died, no saved state
+12-30 17:25:04.997   601  1850 W ActivityManager: Crash of app org.nightlife.nightword running instrumentation ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner}
+12-30 17:25:05.017   601  1850 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:25:05.036   601  4787 I ActivityManager: Failure reporting to instrumentation watcher: comp=ComponentInfo{org.nightlife.nightword.test/androidx.test.runner.AndroidJUnitRunner} results=Bundle[{shortMsg=Process crashed.}]
+12-30 17:25:05.934   601  1846 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:25:05.953   601   644 I ActivityManager: Start proc 5700:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:25:06.567  5700  5713 I TestRunner: run started: 1 tests
+12-30 17:25:06.567  5700  5713 I TestRunner: started: relaunchAndKeepTheNewVersion(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:25:06.625   601  1854 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:25:07.344  5700  5700 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:25:07.345  5700  5700 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:25:07.989   601   634 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s374ms
+12-30 17:25:08.069  5700  5700 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:25:08.069  5700  5700 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:25:08.432  5700  5700 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:25:08.437  5700  5700 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:25:08.437  5700  5700 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:25:08.842   601  1851 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:25:10.615  5700  5713 I TestRunner: finished: relaunchAndKeepTheNewVersion(org.nightlife.nightword.ProcessDeathTest)
+12-30 17:25:10.635  5700  5713 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+12-30 17:25:10.638   601  1846 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:25:10.641   601  1846 I ActivityManager: Killing 5700:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:25:10.696   601   877 V ActivityManager: Got obituary of 5700:org.nightlife.nightword

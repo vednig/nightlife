@@ -1,0 +1,307 @@
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=typeAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 5.442
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+PASSED edit, killed after 0 ms
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=typeAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 6.465
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+PASSED edit, killed after 20 ms
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=typeAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 5.856
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+PASSED edit, killed after 100 ms
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=typeAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 5.233
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+PASSED edit, killed after 500 ms
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=typeAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 5.552
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+PASSED edit, killed after 1500 ms
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=saveAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndRestore
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=relaunchAndRestore
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 5.511
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+PASSED save killed with 0% written, restore
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=saveAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndRestore
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=relaunchAndRestore
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 5.553
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+PASSED save killed with 50% written, restore
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=saveAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndRestore
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=relaunchAndRestore
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 5.564
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+PASSED save killed with 100% written, restore
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=saveAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+INSTRUMENTATION_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndKeepTheNewVersion
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=1
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=relaunchAndKeepTheNewVersion
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 4.068
+
+OK (1 test)
+
+
+INSTRUMENTATION_CODE: -1
+PASSED save killed with 0% written, keep new
+PASSED: all process-death cases

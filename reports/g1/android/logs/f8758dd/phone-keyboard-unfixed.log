@@ -1,0 +1,77 @@
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.EditorUiTest:
+INSTRUMENTATION_STATUS: test=theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: The app did not ask for the keyboard to be put away from all of [PAGE, MODAL_WINDOW], only []
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.assertAppPutTheKeyboardAway(EditorUiTest.kt:277)
+	at org.nightlife.nightword.EditorUiTest.theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(EditorUiTest.kt:663)
+
+INSTRUMENTATION_STATUS: stream=
+Error in theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest):
+java.lang.AssertionError: The app did not ask for the keyboard to be put away from all of [PAGE, MODAL_WINDOW], only []
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.assertAppPutTheKeyboardAway(EditorUiTest.kt:277)
+	at org.nightlife.nightword.EditorUiTest.theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(EditorUiTest.kt:663)
+
+INSTRUMENTATION_STATUS: test=theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: The app did not ask for the keyboard to be put away from all of [PAGE, MODAL_WINDOW], only []
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.assertAppPutTheKeyboardAway(EditorUiTest.kt:277)
+	at org.nightlife.nightword.EditorUiTest.theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(EditorUiTest.kt:677)
+
+INSTRUMENTATION_STATUS: stream=
+Error in theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest):
+java.lang.AssertionError: The app did not ask for the keyboard to be put away from all of [PAGE, MODAL_WINDOW], only []
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.assertAppPutTheKeyboardAway(EditorUiTest.kt:277)
+	at org.nightlife.nightword.EditorUiTest.theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(EditorUiTest.kt:677)
+
+INSTRUMENTATION_STATUS: test=theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_RESULT: stream=
+
+Time: 51.276
+There were 2 failures:
+1) theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest)
+java.lang.AssertionError: The app did not ask for the keyboard to be put away from all of [PAGE, MODAL_WINDOW], only []
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.assertAppPutTheKeyboardAway(EditorUiTest.kt:277)
+	at org.nightlife.nightword.EditorUiTest.theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(EditorUiTest.kt:663)
+2) theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest)
+java.lang.AssertionError: The app did not ask for the keyboard to be put away from all of [PAGE, MODAL_WINDOW], only []
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.assertAppPutTheKeyboardAway(EditorUiTest.kt:277)
+	at org.nightlife.nightword.EditorUiTest.theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(EditorUiTest.kt:677)
+
+FAILURES!!!
+Tests run: 2,  Failures: 2
+
+
+INSTRUMENTATION_CODE: -1

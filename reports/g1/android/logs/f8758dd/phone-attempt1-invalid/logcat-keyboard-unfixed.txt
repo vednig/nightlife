@@ -1,0 +1,329 @@
+12-30 17:09:30.324   613  2301 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:09:30.493   613   659 I ActivityManager: Start proc 3906:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:09:31.050  3906  3919 I TestRunner: run started: 2 tests
+12-30 17:09:31.051  3906  3919 I TestRunner: started: theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest)
+12-30 17:09:31.123   613   927 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:09:32.491   613   649 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s381ms
+12-30 17:09:53.238   613   644 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:09:53.270   613   659 I ActivityManager: Start proc 3936:org.nightlife.nightword.test/u0a213 for next-top-activity {org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity}
+12-30 17:09:54.458  3906  3919 E TestRunner: failed: theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest)
+12-30 17:09:54.463  3906  3919 E TestRunner: ----- begin exception -----
+12-30 17:09:54.463  3906  3919 E TestRunner: androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:148)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at org.nightlife.nightword.EditorUiTest.theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(EditorUiTest.kt:656)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at java.lang.reflect.Method.invoke(Native Method)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.test.internal.runner.junit4.statement.RunBefores.evaluate(RunBefores.java:80)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.test.internal.runner.junit4.statement.RunAfters.evaluate(RunAfters.java:61)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$testWithDisposal$1.evaluate(AndroidComposeTestRule.android.kt:430)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invokeSuspend(AndroidComposeTestRule.android.kt:454)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:8)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:4)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invokeSuspend(ComposeUiTest.android.kt:774)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:8)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:2)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.EspressoLink.withStrategy(EspressoLink.android.kt:69)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invokeSuspend(ComposeUiTest.android.kt:770)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:8)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:4)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$1.invokeSuspend(TestBuilders.kt:318)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestDispatcher.processEvent$kotlinx_coroutines_test(TestDispatcher.kt:24)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestCoroutineScheduler.tryRunNextTaskUnless$kotlinx_coroutines_test(TestCoroutineScheduler.kt:99)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$workRunner$1.invokeSuspend(TestBuilders.kt:327)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:263)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:95)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:69)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:47)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersJvmKt.createTestResult(TestBuildersJvm.kt:10)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:310)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:168)
+12-30 17:09:54.463  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment.runTest(ComposeUiTest.android.kt:751)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1.evaluate(AndroidComposeTestRule.android.kt:453)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:128)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:27)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:467)
+12-30 17:09:54.464  3906  3919 E TestRunner: 	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2597)
+12-30 17:09:54.464  3906  3919 E TestRunner: ----- end exception -----
+12-30 17:09:54.472  3906  3919 I TestRunner: finished: theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest)
+12-30 17:09:54.481  3906  3919 I TestRunner: started: theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest)
+12-30 17:09:54.571   613  1756 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:09:54.573   613   901 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t7 f}}
+12-30 17:09:56.473   613   649 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s882ms
+12-30 17:09:57.429  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:09:57.441  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:09:57.696  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:09:57.696  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:09:57.952  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:09:57.952  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:09:58.206  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:09:58.206  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:09:58.467  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:09:58.468  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:09:58.721  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:09:58.722  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:09:58.984  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:09:58.984  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:09:59.239  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:09:59.239  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:09:59.493  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:09:59.493  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:09:59.769  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:09:59.770  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:00.037  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:00.037  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:00.290  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:00.292  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:00.544  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:00.544  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:00.798  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:00.799  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:01.066  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:01.068  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:01.324  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:01.324  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:01.601  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:01.601  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:01.856  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:01.858  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:02.112  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:02.113  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:02.369  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:02.370  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:02.626  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:02.627  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:02.882  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:02.884  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:03.138  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:03.139  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:03.393  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:03.393  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:03.647  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:03.648  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:03.901  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:03.902  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:04.156  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:04.157  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:04.412  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:04.413  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:04.669  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:04.670  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:04.926  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:04.927  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:05.182  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:05.182  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:05.310   613   715 D ActivityManager: freezing 3936 org.nightlife.nightword.test
+12-30 17:10:05.435  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:05.436  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:05.690  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:05.690  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:05.944  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:05.944  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:06.199  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:06.200  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:06.468  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:06.468  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:06.722  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:06.723  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:06.981  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:06.981  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:07.235  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:07.235  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:07.499  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:07.499  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:07.753  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:07.754  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:08.017  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:08.018  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:08.271  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:08.272  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:08.532  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:08.533  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:08.787  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:08.788  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:09.046  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:09.047  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:09.321  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:09.321  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:09.577  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:09.577  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:09.830  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:09.831  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:10.086  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:10.087  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:10.342  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:10.343  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:10.597  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:10.598  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:10.853  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:10.854  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:11.108  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:11.109  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:11.362  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:11.363  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:11.618  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:11.619  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:11.872  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:11.873  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:12.128  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:12.129  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:12.385  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:12.386  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:12.641  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:12.641  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:12.895  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:12.896  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:13.150  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:13.150  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:13.403  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:13.403  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:13.656  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:13.656  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:13.907  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:13.907  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:14.159  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:14.159  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:14.431  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:14.431  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:14.683  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:14.684  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:14.938  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:14.938  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:15.192  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:15.193  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:15.452  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:15.453  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:15.706  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:15.707  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:15.964  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:15.964  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:16.218  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:16.219  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:16.481  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:16.482  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:16.737  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:16.738  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:16.995  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:16.996  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:17.255  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:10:17.256  3906  3906 I ImeTracker: org.nightlife.nightword:<id>: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-30 17:10:17.500   613  1569 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:10:17.507   613   652 D ActivityManager: sync unfroze 3936 org.nightlife.nightword.test for 1
+12-30 17:10:17.818   613   649 I ActivityTaskManager: Displayed org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +353ms
+12-30 17:10:19.028  3906  3919 E TestRunner: failed: theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest)
+12-30 17:10:19.041  3906  3919 E TestRunner: ----- begin exception -----
+12-30 17:10:19.041  3906  3919 E TestRunner: java.lang.AssertionError: Timed out waiting for the keyboard to open; text=<redacted>
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.Assert.fail(Assert.java:89)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.Assert.assertTrue(Assert.java:42)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:108)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.nightlife.nightword.EditorUiTest.showKeyboard(EditorUiTest.kt:244)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.nightlife.nightword.EditorUiTest.theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(EditorUiTest.kt:673)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at java.lang.reflect.Method.invoke(Native Method)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.test.internal.runner.junit4.statement.RunBefores.evaluate(RunBefores.java:80)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.test.internal.runner.junit4.statement.RunAfters.evaluate(RunAfters.java:61)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$testWithDisposal$1.evaluate(AndroidComposeTestRule.android.kt:430)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invokeSuspend(AndroidComposeTestRule.android.kt:454)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:8)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1$evaluate$1.invoke(Unknown Source:4)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invokeSuspend(ComposeUiTest.android.kt:774)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:8)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1$1$1$1.invoke(Unknown Source:2)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.EspressoLink.withStrategy(EspressoLink.android.kt:69)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invokeSuspend(ComposeUiTest.android.kt:770)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:8)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$runTest$1.invoke(Unknown Source:4)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$1.invokeSuspend(TestBuilders.kt:318)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestDispatcher.processEvent$kotlinx_coroutines_test(TestDispatcher.kt:24)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestCoroutineScheduler.tryRunNextTaskUnless$kotlinx_coroutines_test(TestCoroutineScheduler.kt:99)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$workRunner$1.invokeSuspend(TestBuilders.kt:327)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:263)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:95)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:69)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source:1)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:47)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source:1)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersJvmKt.createTestResult(TestBuildersJvm.kt:10)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:310)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:168)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source:1)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment.runTest(ComposeUiTest.android.kt:751)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.compose.ui.test.junit4.AndroidComposeTestRule$apply$1.evaluate(AndroidComposeTestRule.android.kt:453)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:128)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:27)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:467)
+12-30 17:10:19.041  3906  3919 E TestRunner: 	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2597)
+12-30 17:10:19.041  3906  3919 E TestRunner: ----- end exception -----
+12-30 17:10:19.042  3906  3919 I TestRunner: finished: theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest)
+12-30 17:10:19.056  3906  3919 I TestRunner: run finished: 2 tests, 2 failed, 0 ignored
+12-30 17:10:19.211   613  1569 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:10:19.212   613  1569 I ActivityManager: Killing 3906:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:10:19.737   613  1622 V ActivityManager: Got obituary of 3906:org.nightlife.nightword

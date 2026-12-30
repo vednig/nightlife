@@ -1,0 +1,100 @@
+12-30 17:31:30.383   664  1626 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: start instr
+12-30 17:31:30.394   664   718 I ActivityManager: Start proc 4357:org.nightlife.nightword/u0a212 for added application org.nightlife.nightword
+12-30 17:31:30.867  4357  4371 I TestRunner: run started: 2 tests
+12-30 17:31:30.868  4357  4371 I TestRunner: started: theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest)
+12-30 17:31:30.961   664  1626 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:31:32.934   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s971ms
+12-30 17:31:33.221  4357  4357 D InsetsController: show(ime(), fromIme=false)
+12-30 17:31:33.256  4357  4357 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:31:34.285  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:31:35.061  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:31:35.062  4357  4357 D InsetsController: show(ime(), fromIme=false)
+12-30 17:31:35.062  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+12-30 17:31:35.449  4357  4357 W NightWord: Save failed: org.nightlife.nightword.files.SaveFailed
+12-30 17:31:35.449  4357  4357 W NightWord:     at org.nightlife.nightword.files.SaveJournal.save(SaveJournal.kt:74)
+12-30 17:31:35.449  4357  4357 W NightWord:     at org.nightlife.nightword.EditorViewModel$write$1$1$name$1.invokeSuspend(EditorViewModel.kt:454)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:113)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:589)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:823)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:720)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:707)
+12-30 17:31:35.449  4357  4357 W NightWord: caused by java.io.IOException
+12-30 17:31:35.449  4357  4357 W NightWord:     at org.nightlife.nightword.EditorUiTest$failNextSave$1$1$1.overwrite(EditorUiTest.kt:330)
+12-30 17:31:35.449  4357  4357 W NightWord:     at org.nightlife.nightword.files.SaveJournal.save(SaveJournal.kt:61)
+12-30 17:31:35.449  4357  4357 W NightWord:     at org.nightlife.nightword.EditorViewModel$write$1$1$name$1.invokeSuspend(EditorViewModel.kt:454)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:101)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:113)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:589)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:823)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:720)
+12-30 17:31:35.449  4357  4357 W NightWord:     at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:707)
+12-30 17:31:35.561  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:31:35.561  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:35.562  4357  4357 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:31:35.775  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:31:37.244  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:37.244  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:31:37.249  4357  4357 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:31:37.251  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:37.252  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:31:37.252  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:31:38.778   664  1625 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:31:38.811   664   718 I ActivityManager: Start proc 4404:org.nightlife.nightword.test/u0a213 for next-top-activity {org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity}
+12-30 17:31:40.818  4357  4371 I TestRunner: finished: theSaveErrorsButtonCanBeTappedWhenTheKeyboardWasUp(org.nightlife.nightword.EditorUiTest)
+12-30 17:31:40.821  4357  4371 I TestRunner: started: theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest)
+12-30 17:31:40.926   664  1441 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=org.nightlife.nightword/.MainActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_PERMISSION) result code=0
+12-30 17:31:40.934   664  1181 W ActivityTaskManager: Duplicate finish request for r=ActivityRecord{<id> u0 org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity t11 f}}
+12-30 17:31:42.629   664   708 I ActivityTaskManager: Displayed org.nightlife.nightword/.MainActivity for user 0: +1s760ms
+12-30 17:31:42.789  4357  4357 D InsetsController: show(ime(), fromIme=false)
+12-30 17:31:42.790  4357  4357 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:31:44.140  4357  4357 I ImeTracker: system_server:<id>: onShown
+12-30 17:31:44.435  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:31:44.435  4357  4357 D InsetsController: show(ime(), fromIme=false)
+12-30 17:31:44.435  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+12-30 17:31:44.687  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:31:44.687  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:44.687  4357  4357 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:31:45.340  4357  4357 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:31:45.894  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:45.895  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:31:45.918  4357  4357 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:31:45.925  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:31:45.925  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:45.925  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:31:45.925  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:45.931  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:31:45.931  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:31:47.382  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:31:47.382  4357  4357 D InsetsController: show(ime(), fromIme=false)
+12-30 17:31:47.382  4357  4357 D InsetsController: Setting requestedVisibleTypes to -1 (was -9)
+12-30 17:31:47.701  4357  4357 I ImeTracker: org.nightlife.nightword:654f84: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:31:47.703  4357  4357 D InsetsController: show(ime(), fromIme=false)
+12-30 17:31:47.703  4357  4357 I ImeTracker: org.nightlife.nightword:654f84: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-30 17:31:48.363  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onShown
+12-30 17:31:48.541  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-30 17:31:48.541  4357  4357 D InsetsController: show(ime(), fromIme=false)
+12-30 17:31:48.541  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+12-30 17:31:48.943  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:31:48.943  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:48.944  4357  4357 D InsetsController: Setting requestedVisibleTypes to -9 (was -1)
+12-30 17:31:50.166  4357  4357 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:31:50.708  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:50.708  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:31:50.715  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-30 17:31:50.716  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:50.716  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:31:50.716  4357  4357 D InsetsController: hide(ime(), fromIme=false)
+12-30 17:31:50.716  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false
+12-30 17:31:50.716  4357  4357 I ImeTracker: org.nightlife.nightword:<id>: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-30 17:31:51.172  4357  4357 I ImeTracker: system_server:<id>: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-30 17:31:51.607   664   753 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 xflg=0x4 cmp=org.nightlife.nightword.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10212 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-30 17:31:52.738  4357  4371 I TestRunner: finished: theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet(org.nightlife.nightword.EditorUiTest)
+12-30 17:31:52.739  4357  4371 I TestRunner: run finished: 2 tests, 0 failed, 0 ignored
+12-30 17:31:52.767   664  1181 I ActivityManager: Force stopping org.nightlife.nightword appid=10212 user=0: finished inst
+12-30 17:31:52.768   664  1181 I ActivityManager: Killing 4357:org.nightlife.nightword/u0a212 (adj 0): stop org.nightlife.nightword due to finished inst
+12-30 17:31:52.853   664  1002 V ActivityManager: Got obituary of 4357:org.nightlife.nightword

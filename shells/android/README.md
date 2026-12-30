@@ -131,40 +131,38 @@ a release build.
 
 ## Evidence
 
-No physical device. The device results are emulator results from 2026-12-30: code `1f67a66` (the app code of
-`78ebd3d`; `1f67a66` changes one test file), real core `727bce5` (ABI 1.3, `libnightlife_core.so` SHA-256
-`4be92ac06b40a8ba1b4da07fcccc29a53f2f26d76a28fe825b723ffd0bf8f3a2`), API 36, both AVDs with their user data wiped.
-Logs are in `reports/g1/android/logs/1f67a66/`; `test-results.txt` there names every test. Each run's logcat is kept
-only as far as the allowlist in [Logs](#logs) goes.
+No physical device. The device results are emulator results from 2026-12-30: code `f8758dd`, real core `986fe57`
+(ABI 1.4, `libnightlife_core.so` SHA-256 `60a7dc939cac29fec8a3b4b8a8368e55f17dee7316a6755c6da290aaf4fa17c1`), API 36.
+Logs are in `reports/g1/android/logs/f8758dd/`; `test-results.txt` there names every test. Each run's logcat is kept
+only as far as the allowlist in [Logs](#logs) goes. Runs of earlier commits are in the other folders of `logs/`.
 
 ### Instrumented suite
 
-| AVD | Code | Passed | Failed | Skipped by assumption | Log |
-|---|---|---|---|---|---|
-| `Medium_Phone_API_36.0` (1080x2400, under 600 dp) | `78ebd3d` | 58 | **1** | 6 | `instr-phone-78ebd3d.log` |
-| `Medium_Phone_API_36.0` | `1f67a66` | 59 | 0 | 6 | `instr-phone.log` |
-| `Pixel_Tablet` (2560x1600, over 600 dp) | `1f67a66` | 59 | 0 | 6 | `instr-tablet.log` |
-
-The failure on `78ebd3d` was the test's own: `theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet` waited without
-letting Compose draw, so the prompt it was testing was never on screen.
+| AVD | Run | Tests | Passed | Failed | Skipped by assumption | Log |
+|---|---|---|---|---|---|---|
+| `Medium_Phone_API_36.0` (1080x2400, under 600 dp) | full suite | 67 | 61 | 0 | 6 | `phone-suite.log` |
+| `Pixel_Tablet` (2560x1600, over 600 dp) | full suite | 67 | 61 | 0 | 6 | `tablet-suite.log` |
+| Phone | keyboard tests, hide calls removed | 2 | 0 | **2** | 0 | `phone-keyboard-unfixed.log` |
+| Phone | keyboard tests | 2 | 2 | 0 | 0 | `phone-keyboard-fixed.log` |
+| Tablet | keyboard tests, hide calls removed | 2 | 0 | **2** | 0 | `tablet-keyboard-unfixed.log` |
+| Tablet | keyboard tests | 2 | 2 | 0 | 0 | `tablet-keyboard-fixed.log` |
+| Phone | the refused commit on screen | 1 | 1 | 0 | 0 | `phone-refused-commit.log` |
+| Tablet | the refused commit on screen | 1 | 1 | 0 | 0 | `tablet-refused-commit.log` |
 
 The six skipped are `trapsAreReportedNotSwallowed` (the real core has no way to be made to trap) and the five
 `ProcessDeathTest` phases, which only run from the script below. In the UI tests only the system file picker is stubbed,
 with `file://` results.
 
-**In these runs the two keyboard tests did not prove the fix.** With the app's two hide calls removed they still passed
-on the tablet: Android 16 there hides the keyboard itself when a dialog takes the focus. With the calls in, the logcat
-lines from the app's process show it asking for the keyboard to be hidden; without them they do not. With
-`show_ime_with_hard_keyboard` set, one run of the unfixed build did catch the keyboard partly over the error dialog, and
-a second did not (`logs/1f67a66/unfixed/`). The fixed build passed the same three tests with that setting
-(`logs/1f67a66/fixed-keyboard-forced/`).
+**The keyboard tests** require the app's own request to hide the keyboard, from the page's window and from the dialog's
+or sheet's, then check that no button is under the keyboard and tap one. With the two calls removed
+(`git apply shells/android/testsupport/keyboard_unfixed.patch` from the repository root; `-R` puts them back) all four
+runs failed on that requirement: "only []". A keyboard that is merely gone proves nothing here, since Android 16 hides it
+for some dialogs itself. That is why the older versions of these tests passed without the fix (`logs/1f67a66/unfixed/`).
 
-**Not yet run on a device:** the build against core `986fe57`, the test that its refused commit is said on screen
-(`aCommitTheCoreRefusesIsSaidOnScreenAndNotJournalled`), and the two keyboard tests as they are now. These require the
-app's own request to hide the keyboard, from the page's window and from the dialog's or sheet's, then check that no
-button is under the keyboard and tap one. From the repository root,
-`git apply shells/android/testsupport/keyboard_unfixed.patch` removes the two calls, so both tests should fail;
-`git apply -R` with the same path puts them back.
+**One phone attempt is not counted** (`phone-attempt1-invalid/`). A "System UI isn't responding" dialog of the freshly
+booted emulator was on top of the app; the unfixed and the fixed build each had 2 failures, one opening the file and one
+waiting for the keyboard. The counted runs started after the device had settled; on the phone the dialog came up once
+more during that time and was answered with Wait before the first test. No counted run had it.
 
 **An earlier run** of `8445422` had 13 failures on the phone under an Android "not responding" dialog, and passed when run
 again: `logs/run1-classification.md`.
@@ -188,8 +186,8 @@ shapes, so it is a net under the allowlist, not proof that a file holds nothing 
 
 ### Process death
 
-`testsupport/process_death_test.sh`, all nine cases passed on both AVDs on `1f67a66`
-(`death-phone.log`, `death-tablet.log`):
+`testsupport/process_death_test.sh`, all nine cases passed on both AVDs on `f8758dd`
+(`logs/f8758dd/phone-death.log`, `tablet-death.log`):
 
 | Case | Checked after the next start |
 |---|---|
@@ -238,6 +236,7 @@ not reaching the last line after Ctrl+End) did not show in the clean runs. Its c
 | 16-recovery-prompt, 17-save-failed, 18-interrupted-save | Phone: the prompt after a kill, the injected save failure, the prompt after a save was killed |
 | 19-save-error-after-keyboard, keyboard-up-before-error | Phone: the keyboard before a failed save, and the dialog after |
 | tablet-02, 05, 07, 14-19, tablet-keyboard-up-before-error | The same from the tablet |
+| 20-refused-commit, tablet-20-refused-commit | `f8758dd`: the core's refused commit |
 | 09-12 | **From `0a72fbb`, not repeated:** 09-10 through the real system picker by hand, 11 dark theme, 12 the tablet ribbon. That build had neither view and cropped the side margins |
 
 ## G1 behaviour
