@@ -336,9 +336,10 @@ ok   open 101 pages p95 <= 1000 ms (B-02, core part)
 ok   save 101 pages p95 <= 800 ms (B-07, core part)
 ```
 
-**At `0eff45a`, on battery in Low Power Mode with load 11 to 12 from other work, seven of the ten budgets are met.** Missed at p95: a key on 202 pages, 0.44 ms against 0.22 on
-11 pages; copying the layout of 101 pages out, 0.53 ms against 0.5; edits in 100,000 paragraphs, up to 6.70 ms against 4. The core before was not timed beside it, so
-this run cannot tell load from a slower core. For files without a local prefix for WordprocessingML the check at commit does the same work as before.
+**At `0eff45a`, on battery in Low Power Mode, one budget is missed: edits in 100,000 paragraphs.** The core before the corrections of the re-check (`dc615c9`) was timed
+in turns with it, three times each, with load 3 to 7 from other work. These edits took 3.7 to 4.6 ms at p95 before and 3.7 to 5.6 ms now, against 4 ms; the medians
+are 3.1 to 3.6 and 3.4 to 3.7 ms. In the six runs each core met this budget once, so no difference can be told from the load. In a run before that, with load 11 to 12, a key on 202
+pages (0.44 ms against 0.22 on 11 pages) and copying the layout of 101 pages out (0.53 ms against 0.5) were missed too. Not timed on mains power.
 
 **At `9c79e9c`, on battery in Low Power Mode, nine of the ten budgets are met.** Edits in 100,000 paragraphs took up to 4.16 ms at p95 against 4 ms.
 The core before the corrections of format-fidelity round 3 (`e415705`) was timed in turns with this one, four times each: 4.0 to 4.5 ms before, 4.1 to 4.5 ms
