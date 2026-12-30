@@ -279,7 +279,18 @@ What the core assumes about drawing, and what it does not do (LR-001, LR-008):
 - **Undo** keeps 100 steps, fewer when they hold more than 64 MiB; the last step is always kept. When an edit needs the room, the oldest steps
   are dropped first. Typing, pasting or formatting that still does not fit together with its own undo is `NL_E_UNSUPPORTED` ("too large to be
   undone later").
+- **A commit can be refused.** `nl_txn_commit` writes the edited paragraphs and reads them back. Should the result not save and open again with the
+  same content, it returns `NL_E_UNSUPPORTED` with "This change can't be saved correctly, so it was not made. Nothing was changed." The document
+  is then as it was at `nl_txn_begin`, undo and redo go on working, and the transaction is **closed**: do not call `nl_txn_abort` (it returns
+  `NL_E_TXN_STATE`). Show the message, and draw the document again if you drew the change before the commit. No edit is known that causes this; it is
+  a safety net, so that whatever a commit accepts can be saved.
+- **An empty line keeps its format.** The `b`, `i` and `u` of its empty run in the display list say how text typed there looks, and a save keeps
+  that. An empty line gets a format by what was there: Enter behind bold text, or deleting bold text. `nl_txn_set_format` over zero bytes changes
+  nothing; what a user switches on at a caret is for the shell to hold until text is typed.
 - **The whole layout** is `NL_E_UNSUPPORTED` when its JSON would be longer than 64 MiB. `nl_doc_layout_range` still works.
 - **Free a context on its own thread, before that thread ends.** Afterwards every thread gets `NL_E_THREAD` for it. Each context takes one
   thread-specific key of the system, of which Android has 128 per process.
 - **`nl_command_list`** is generated from `docs/registry/commands.tsv` by `core/tools/gen_commands.py`.
+- **Pending caret format (orchestrator decision):** zero-length `nl_txn_set_format` stays a no-op. Shells hold a
+  "pending format" at a collapsed caret (e.g. Ctrl+B on an empty line) and apply it to the next inserted text in the
+  same transaction. No contract change.
