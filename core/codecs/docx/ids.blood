@@ -8,9 +8,13 @@ pub struct Ids {
     priv seen: Set<u64>
     priv used: Option<Vec<u64>>
     priv next: u64
+    /// Number every container anew, whatever is in use: to see if that works.
+    priv trial: bool
 }
 
-pub fn Ids.new() -> Ids { Ids { seen: Set.new(), used: .None, next: 1 } }
+pub fn Ids.new() -> Ids { Ids { seen: Set.new(), used: .None, next: 1, trial: false } }
+
+pub fn Ids.trial() -> Ids { Ids { seen: Set.new(), used: .Some([]), next: 1, trial: true } }
 
 /// New ids tried beyond one for each byte of the file.
 const SPARE_IDS: u64 = 1_048_576
@@ -61,7 +65,7 @@ priv fn id_holder(n: Names, t: Tree) -> Option<(u64, str)> {
 
 /// `raw`, the start of a container, as it should be written: with a fresh id if it was seen before.
 pub fn Ids.unique(mut ids: Ids, src: [u8], n: Names, raw: str, close: str) -> str fails { DocxError } {
-    if ids.seen.insert(std.hash.wyhash(raw, 0)) { return raw.clone() }
+    if ids.seen.insert(std.hash.wyhash(raw, 0)) && !ids.trial { return raw.clone() }
     let whole = raw.clone()
     whole.push(close)
     let t = Tree.parse(std.bytes.of_str(whole))?

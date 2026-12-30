@@ -248,49 +248,112 @@ priv fn only_main(n: Names, raw: [u8]) -> bool {
 /// (position in the source, fingerprint). `id` is the scope around the nodes.
 pub fn Scopes.foreign_names(s: Scopes, n: Names, t: Tree, from: u64, to: u64, id: u32) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
+    let b = t.src.view_of()
     // Open declarations: (last node it holds for, name), and for each name its namespaces.
     let local: Vec<(u64, str)> = []
     let bound: Map<str, Vec<str>> = Map.new()
+    // The prefix looked up last, as a range of the source, and the fingerprint its names start with, or `.None` for
+    // WordprocessingML. Most names share one.
+    let hit: Option<(u64, u64, Option<u64>)> = .None
     for i in from..to {
         while local.len() > 0 && local[local.len() - 1].0 < i {
             if local.try_pop() is .Some(gone) {
                 if bound.remove(gone.1) is .Some(uris) { let _ = uris.try_pop(); if uris.len() > 0 { bound.insert(gone.1.clone(), uris) } }
             }
+            hit = .None
         }
         if !t.is_element(i) { continue }
         let tag = t.nodes[i]
-        if local.len() == 0 && only_main(n, t.src.view_of()[tag.start.to_u64()..tag.end.to_u64()]) && !s.hides_main(n, id) { continue }
-        let attrs = t.attributes(i)
+        if local.len() == 0 && only_main(n, b[tag.start.to_u64()..tag.end.to_u64()]) && !s.hides_main(n, id) { continue }
+        let stop = tag.end.to_u64() - (if tag.kind is .EmptyTag { 2 } else { 1 })
+        let attrs = if stop > tag.name_end.to_u64() { attr_spans(b, tag.name_end.to_u64(), stop) } else { [] }
         for a in attrs {
-            if !is_declaration(a.0) { continue }
-            local.push((tag.close.to_u64(), a.0.clone()))
-            let uris = bound.remove(a.0) ?? []
-            uris.push(a.1.clone())
-            bound.insert(a.0.clone(), move uris)
+            if !std.bytes.starts_with(b[a.name..a.name_end], "xmlns") { continue }
+            let name = std.text.from_utf8_lossy(b[a.name..a.name_end])
+            if !is_declaration(name) { continue }
+            local.push((tag.close.to_u64(), name.clone()))
+            let uris = bound.remove(name) ?? []
+            uris.push(xml.decode(b[a.value..a.value_end]))
+            bound.insert(move name, move uris)
+            hit = .None
         }
         for k in 0..attrs.len() + 1 {
-            let q = if k == 0 { std.text.from_utf8_lossy(t.name(i)) } else { attrs[k - 1].0.clone() }
-            let b: [u8] = q
-            let colon = std.bytes.find_byte(b, 0, b.len(), ':')
+            let start = if k == 0 { tag.name_start.to_u64() } else { attrs[k - 1].name }
+            let end = if k == 0 { tag.name_end.to_u64() } else { attrs[k - 1].name_end }
+            let colon = std.bytes.find_byte(b, start, end, ':')
             // An attribute without a prefix has no namespace, wherever it is.
-            if k > 0 && (colon == b.len() || is_binding(q)) { continue }
-            let decl = if colon == b.len() { "xmlns" } else { "xmlns:${q[..colon]}" }
-            if decl == "xmlns:xml" { continue }
-            let uri = if bound.get_view(decl) is .Some(uris) { uris[uris.len() - 1].clone() } else { s.find(id, decl) ?? "" }
-            if uri == n.uri { continue }
-            let print: u64 = 0xCBF2_9CE4_8422_2325
-            for x in std.bytes.of_str("$uri}${if colon == b.len() { q } else { q[colon + 1..].clone() }}${if k == 0 { "" } else { "=" }}") {
-                print = (print ^ x.to_u64()).wrapping_mul(0x100_0000_01B3)
+            if k > 0 && (colon == end || is_binding(std.text.from_utf8_lossy(b[start..end]))) { continue }
+            // For a name without a prefix the range is empty.
+            let stop_at = if colon == end { start } else { colon }
+            if std.bytes.eq(b[start..stop_at], "xml") { continue }
+            let known = if hit is .Some(h) { std.bytes.eq(b[h.0..h.1], b[start..stop_at]) } else { false }
+            if !known {
+                let decl = if stop_at == start { "xmlns" } else { "xmlns:${std.text.from_utf8_lossy(b[start..stop_at])}" }
+                let uri = if bound.get_view(decl) is .Some(uris) { uris[uris.len() - 1].clone() } else { s.find(id, decl) ?? "" }
+                hit = .Some((start, stop_at, if uri == n.uri { .None } else { .Some(fingerprint(0xCBF2_9CE4_8422_2325, "$uri}")) }))
             }
-            out.push((tag.start.to_u64(), print))
+            if hit is .Some(h) && h.2 is .Some(print) {
+                let whole = fingerprint(print, b[if colon == end { start } else { colon + 1 }..end])
+                out.push((tag.start.to_u64(), if k == 0 { whole } else { fingerprint(whole, "=") }))
+            }
         }
     }
     out
 }
 
+priv fn fingerprint(from: u64, b: [u8]) -> u64 {
+    let print = from
+    for i in 0..b.len() { print = (print ^ b[i].to_u64()).wrapping_mul(0x100_0000_01B3) }
+    print
+}
+
 /// Never so for a paragraph the model holds; then its names cannot be told by their prefix.
 priv fn Scopes.hides_main(s: Scopes, n: Names, id: u32) -> bool {
     id != 0 && s.find(id, declaration_of(n.w)) != .Some(n.uri.clone())
+}
+
+/// Has `b`, written from `p`, all markup that `p` holds, byte for byte and in order, with nothing between but tags of
+/// WordprocessingML, and no declaration around any of it? Then all names mean what they meant where they were read.
+/// A no says nothing: then the names have to be compared.
+priv fn is_verbatim(n: Names, p: nightlife.model.Paragraph, b: [u8]) -> bool {
+    if n.w == "" || p.scope != 0 || p.section != "" { return false }
+    let at: u64 = 0
+    if !goes_on(n, b, mut at, "<${n.w}p${p.attrs}>") || !goes_on(n, b, mut at, p.props) { return false }
+    for it in p.inlines {
+        let found = match it {
+            .Text { text, props, attrs, scope, .. } => text.len() == 0
+                || (scope == 0 && (attrs == "" || goes_on(n, b, mut at, "<${n.w}r$attrs>")) && goes_on(n, b, mut at, props)),
+            .Open { raw, scope, inner, .. } => scope == 0 && inner == 0 && goes_on(n, b, mut at, raw),
+            .Close { raw, scope, .. } | .Opaque { raw, scope, .. } => scope == 0 && goes_on(n, b, mut at, raw),
+        }
+        if !found { return false }
+    }
+    loop {
+        at = std.bytes.find_byte(b, at, b.len(), '<')
+        if at == b.len() { return true }
+        if !skip_plain_tag(n, b, mut at) { return false }
+    }
+}
+
+/// Moves `at` behind the next `piece`, which starts with a tag, if there are only text and plain tags before it. No
+/// search for all of `piece`: with long, repetitive ones that could take time without bounds.
+priv fn goes_on(n: Names, b: [u8], mut at: u64, piece: str) -> bool {
+    if piece == "" { return true }
+    loop {
+        at = std.bytes.find_byte(b, at, b.len(), '<')
+        if at == b.len() { return false }
+        if std.bytes.starts_with(b[at..], piece) { at += piece.len(); return true }
+        if !skip_plain_tag(n, b, mut at) { return false }
+    }
+}
+
+/// Moves `at` behind the tag there, if it is one of WordprocessingML without declarations.
+priv fn skip_plain_tag(n: Names, b: [u8], mut at: u64) -> bool {
+    let name = at + (if at + 1 < b.len() && b[at + 1] == '/' { 2 } else { 1 })
+    let end = std.bytes.find_byte(b, at, b.len(), '>')
+    if !std.bytes.starts_with(b[name..], n.w) || std.bytes.find(b, name, end, "xmlns") < end { return false }
+    at = end
+    true
 }
 
 /// Fingerprints of the foreign names a paragraph must have when written, from the model alone.
@@ -302,21 +365,37 @@ pub fn Scopes.names_of_paragraph(s: Scopes, n: Names, p: nightlife.model.Paragra
     let cut = if p.section == "" { props.len() } else { section_slot(n, props)? }
     let ends: Vec<Vec<u64>> = []
     s.names_around(n, props, cut, p.section, mut out)?
+    // Complete elements in a row are parsed together: a paragraph can have hundreds of thousands.
+    let row = std.bytes.Bytes.new()
+    let row_scope: u32 = 0
     for it in p.inlines {
         match it {
             .Text { text, props: q, attrs, scope, .. } => if text.len() > 0 {
-                let _ = s.names_of_raw(n, "<${n.w}r$attrs>$q", "</${n.w}r>", scope, mut out)?
+                if scope != row_scope || row.len() > MAX_ROW { s.names_of_row(n, mut row, row_scope, mut out)?; row_scope = scope }
+                if q != "" || attrs != "" {
+                    let whole = "<${n.w}r$attrs>$q</${n.w}r>"
+                    if !only_main(n, whole) { row.push_str(whole) }
+                }
             },
             .Open { raw, close, splits, scope, .. } => {
+                s.names_of_row(n, mut row, row_scope, mut out)?
                 let tail = s.names_of_raw(n, raw, close, scope, mut out)?
                 if splits { ends.push(move tail) }
             },
             .Close { raw, splits, scope } => if splits {
+                s.names_of_row(n, mut row, row_scope, mut out)?
                 if ends.try_pop() is .Some(tail) { for x in tail { out.push(x) } }
-            } else { let _ = s.names_of_raw(n, raw, "", scope, mut out)? },
-            .Opaque { raw, scope, .. } => { let _ = s.names_of_raw(n, raw, "", scope, mut out)? },
+            } else {
+                s.names_of_row(n, mut row, row_scope, mut out)?
+                let _ = s.names_of_raw(n, raw, "", scope, mut out)?
+            },
+            .Opaque { raw, scope, .. } => {
+                if scope != row_scope || row.len() > MAX_ROW { s.names_of_row(n, mut row, row_scope, mut out)?; row_scope = scope }
+                if has_names(n, raw) { row.push_str(raw) }
+            },
         }
     }
+    s.names_of_row(n, mut row, row_scope, mut out)?
     out
 }
 
@@ -332,10 +411,28 @@ priv fn Scopes.names_around(s: Scopes, n: Names, props: str, cut: u64, section: 
     }
 }
 
+/// Longest row of elements parsed together, but for its last one.
+const MAX_ROW: u64 = 65_536
+
+/// Adds the names in the elements of `row`, which were read in scope `id`, and empties it.
+priv fn Scopes.names_of_row(s: Scopes, n: Names, mut row: std.bytes.Bytes, id: u32, mut out: Vec<u64>) fails { DocxError } {
+    if row.len() == 0 { return }
+    let text = std.bytes.Bytes.with_capacity(row.len() + 7)
+    text.push_str("<x>")
+    text.push_bytes(row)
+    text.push_str("</x>")
+    row.clear()
+    let t = Tree.parse(text.into_vec())?
+    for x in s.foreign_names(n, t, 1, t.nodes.len() - 1, id) { out.push(x.1) }
+}
+
+/// Is it an element with names besides those of WordprocessingML?
+priv fn has_names(n: Names, raw: str) -> bool { raw.starts_with("<") && !raw.starts_with("<!") && !raw.starts_with("<?") && !only_main(n, raw) }
+
 /// Adds the names in `raw`; returns those in `close`.
 priv fn Scopes.names_of_raw(s: Scopes, n: Names, raw: str, close: str, id: u32, mut out: Vec<u64>) -> Vec<u64> fails { DocxError } {
     let tail: Vec<u64> = []
-    if !raw.starts_with("<") || raw.starts_with("<!") || raw.starts_with("<?") || (only_main(n, raw) && only_main(n, close)) { return tail }
+    if !has_names(n, raw) && (close == "" || only_main(n, close) || !raw.starts_with("<")) { return tail }
     let t = Tree.parse(std.bytes.of_str("$raw$close"))?
     for x in s.foreign_names(n, t, 0, t.nodes.len(), id) { if x.0 < raw.len() { out.push(x.1) } else { tail.push(x.1) } }
     tail

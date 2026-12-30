@@ -881,6 +881,36 @@ static void test_threads(uint64_t ctx) {
 #ifdef NL_TRAP_PROBE
 int32_t nl_test_trap(uint64_t ctx, uint64_t index);
 int32_t nl_test_failing_save(uint64_t ctx, uint64_t doc);
+int32_t nl_test_failing_commit(uint64_t ctx, uint64_t doc, uint64_t txn);
+
+/* A commit whose result could not be saved undoes the transaction and closes it. */
+static void test_failed_commit(void) {
+    uint64_t ctx = 0, doc = 0, txn = 0, buf = 0;
+    uint32_t flag = 1;
+    EXPECT(nl_ctx_new(1, 0, &ctx), NL_OK);
+    EXPECT(nl_doc_new(ctx, &doc), NL_OK);
+    EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+    EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("one"), 3), NL_OK);
+    EXPECT(nl_txn_commit(ctx, txn), NL_OK);
+    EXPECT(nl_doc_undo(ctx, doc, &flag), NL_OK);
+    for (int i = 0; i < 3; i++) {
+        EXPECT(nl_txn_begin(ctx, doc, &txn), NL_OK);
+        EXPECT(nl_txn_insert_text(ctx, txn, 0, 0, B("a\nb"), 3), NL_OK);
+        TRUE(nl_test_failing_commit(ctx, doc, txn) == NL_E_UNSUPPORTED && blood_last_trap_code() == 0);
+        TRUE(last_error_has(ctx, "This change can't be saved correctly, so it was not made. Nothing was changed."));
+        TRUE(para_is(ctx, doc, 0, ""));
+        EXPECT(nl_doc_is_dirty(ctx, doc, &flag), NL_OK);
+        TRUE(flag == 0);
+        /* It is closed: no abort is needed, and none is possible. */
+        EXPECT(nl_txn_abort(ctx, txn), NL_E_TXN_STATE);
+        EXPECT(nl_txn_commit(ctx, txn), NL_E_TXN_STATE);
+        EXPECT(nl_doc_save_docx(ctx, doc, &buf), NL_OK);
+        EXPECT(nl_buf_free(ctx, buf), NL_OK);
+    }
+    EXPECT(nl_doc_redo(ctx, doc, &flag), NL_OK);
+    TRUE(flag == 1 && para_is(ctx, doc, 0, "one"));
+    EXPECT(nl_ctx_free(ctx), NL_OK);
+}
 
 /* NL_E_INTERNAL without a trap: nothing is lost, and everything goes on working. */
 static void test_failed_save(void) {
@@ -957,6 +987,7 @@ int main(int argc, char **argv) {
     EXPECT(nl_ctx_free(ctx), NL_OK);
 #ifdef NL_TRAP_PROBE
     test_failed_save();
+    test_failed_commit();
     test_trap();
 #endif
     test_ended_owner();

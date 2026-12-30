@@ -47,6 +47,9 @@ pub fn Inline.held(it: Inline) -> u64 {
     }
 }
 
+/// Memory of an anchor with `len` bytes of markup.
+pub fn anchor_held(len: u64) -> u64 { ITEM + if len == 0 { 0 } else { len + PIECE } }
+
 /// Memory of a paragraph.
 pub fn Paragraph.held(p: Paragraph) -> u64 {
     let n = PARAGRAPH + size_of(p.props) + size_of(p.attrs) + size_of(p.section)

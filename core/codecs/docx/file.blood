@@ -15,6 +15,8 @@ pub struct Docx {
     priv scopes: Scopes
     priv head: str
     priv tail: str
+    /// Around paragraphs alone: the start tags of the root and the body, and their ends.
+    priv frame: (str, str)
     /// Raw final section properties.
     priv section: str
     /// What the main part held when it was opened, and what the other parts hold.
@@ -198,13 +200,14 @@ pub fn Docx.open_within(bytes: [u8], within: nightlife.model.Limits) -> Docx fai
     limits.out = std.num.min(within.out, LIMITS.max_inflated_bytes - std.num.min(others, LIMITS.max_inflated_bytes))
     let t = Tree.parse(part(archive, main)?)?
     t.check_names()?
-    let from = BodyReader.new(t, main, limits)?
+    let from = BodyReader.new(t, main, limits, .Hold)?
     let blocks: Vec<nightlife.model.Block> = Vec.with_capacity(from.len(t) + 1)
     loop {
         let .Some(b) = from.next(t)? else { break }
         blocks.push(move b)
     }
     if from.missing() is .Some(at) { let _ = try blocks.insert(at, nightlife.model.Block.of(unwritten_paragraph())) }
+    let frame = from.frame(t)
     let body = from.finish(t)?
     let part_facts = Facts.new()
     let signed = note_parts(archive, types, main, mut part_facts)?
@@ -219,7 +222,7 @@ pub fn Docx.open_within(bytes: [u8], within: nightlife.model.Limits) -> Docx fai
     let costs = scopes.costs(names)
     Docx {
         doc: nightlife.model.Document.within(move blocks, base, limits, move costs), archive: move archive, comment: archive_comment(bytes),
-        main: move main, original: move original, src: move src, names: move names, scopes: move scopes, head: move head, tail: move tail,
+        main: move main, original: move original, src: move src, names: move names, scopes: move scopes, head: move head, tail: move tail, frame: move frame,
         section: move section, facts: move facts, part_facts: move part_facts, signed, inserted: move inserted, limits,
     }
 }
@@ -321,21 +324,61 @@ pub fn Docx.save(mut d: Docx) -> Vec<u8> fails { DocxError } {
     out
 }
 
+/// Close the open transaction as one undo step, or undo it if the document could not be saved then.
+pub fn Docx.commit(mut d: Docx) fails { nightlife.model.EditError } {
+    if !d.doc.in_txn() { fail .NoOpenTxn }
+    if (try d.check_edited()) is .Err(_) {
+        d.doc.abort()?
+        fail .Unsaveable
+    }
+    d.doc.commit()?
+}
+
+/// Would the paragraphs that the open transaction leaves behind save? What a save makes of a paragraph depends on
+/// no other one, so these are written alone and read back like a whole document.
+priv fn Docx.check_edited(d: Docx) fails { DocxError } {
+    let at = d.doc.unchecked()
+    if at.len() == 0 { return }
+    let blocks = d.doc.blocks()
+    let said = nightlife.model.Weight {}
+    for i in at { if blocks[i] is .Para { p } { said = said.plus(p.view().weight) } }
+    let out = std.bytes.Bytes.with_capacity(d.frame.0.len() + d.frame.1.len() + std.num.min(said.out, d.limits.out))
+    out.push_str(d.frame.0)
+    let ids = Ids.trial()
+    for i in at { if blocks[i] is .Para { p } { write_paragraph(mut out, d.src, d.names, d.scopes, p.view(), mut ids)? } }
+    out.push_str(d.frame.1)
+    let t = Tree.parse(out.into_vec())?
+    t.check_names()?
+    let from = BodyReader.new(t, d.main, d.limits, .Compare)?
+    let real = nightlife.model.Weight {}
+    for i in at {
+        let .Some(b) = from.next(t)? else { fail broken(.Internal { why: "a paragraph is gone" }) }
+        if b is .Para { p } && blocks[i] is .Para { p: q } {
+            d.same_paragraph(t, i, q.view(), p.view())?
+            real = real.plus(p.view().weight)
+        } else { fail broken(.Internal { why: "a paragraph became something else" }) }
+    }
+    if from.next(t)? is .Some(_) { fail broken(.Internal { why: "one paragraph became two" }) }
+    real.held += from.scopes_held()
+    // The budget trusts these estimates. Should one ever be too low, only a real save can tell.
+    if real.held > said.held + d.scopes.held() || real.out > said.out || real.nodes > said.nodes { let _ = d.read_back(d.main_xml()?)? }
+}
+
 /// Never hand out a main part that would not open again with the same paragraphs, or where a name moved by
 /// an edit would mean something else. Gives `xml_out` back.
 pub fn Docx.read_back(d: Docx, move xml_out: Vec<u8>) -> Vec<u8> fails { DocxError } {
     let t = Tree.parse(move xml_out) catch { e => fail broken(e) }
     t.check_names() catch { e => fail broken(e) }
-    let from = BodyReader.new(t, d.main, d.limits) catch { e => fail broken(e) }
+    let from = BodyReader.new(t, d.main, d.limits, .Compare) catch { e => fail broken(e) }
     let at: u64 = 0
     loop {
         // One block at a time: a second copy of the whole document would double the memory.
         let next = from.next(t) catch { e => fail broken(e) }
         if next is .Some(b) {
-            if b is .Para { p } { d.same_paragraph(t, at, p.view())?; at += 1 }
+            if b is .Para { p } { d.same_paragraph(t, at, d.paragraph(at)?, p.view())?; at += 1 }
         } else { break }
     }
-    if from.missing().is_some() { d.same_paragraph(t, at, unwritten_paragraph())?; at += 1 }
+    if from.missing().is_some() { d.same_paragraph(t, at, d.paragraph(at)?, unwritten_paragraph())?; at += 1 }
     let _ = from.finish(t) catch { e => fail broken(e) }
     if at != d.doc.paragraph_count() { fail .Internal { why: "refusing to write a document that would open with $at paragraphs" } }
     let Tree { src, .. } = move t
@@ -344,18 +387,28 @@ pub fn Docx.read_back(d: Docx, move xml_out: Vec<u8>) -> Vec<u8> fails { DocxErr
 
 priv fn broken(e: DocxError) -> DocxError { .Internal { why: "refusing to write a document that would not open: ${e.why()}" } }
 
-priv fn Docx.same_paragraph(d: Docx, t: Tree, at: u64, p: nightlife.model.Paragraph) fails { DocxError } {
-    let same = match try d.doc.paragraph(at) { .Ok(q) => q.text() == p.text(), .Err(_) => false }
-    if !same { fail .Internal { why: "refusing to write a document that would open with another text in paragraph $at" } }
-    if !(d.same_names(t, at, p) ?? false) { fail .Internal { why: "refusing to write a document with other XML namespaces in paragraph $at" } }
+priv fn Docx.paragraph(d: Docx, at: u64) -> view nightlife.model.Paragraph fails { DocxError } {
+    if at >= d.doc.paragraph_count() { fail .Internal { why: "refusing to write a document that would open with more paragraphs" } }
+    d.doc.paragraph(at) catch { _ => fail .Internal { why: "no paragraph $at" } }
 }
 
-/// Does paragraph `at` of the model, if it was edited, have the same names as `p` read from `t`?
-priv fn Docx.same_names(d: Docx, t: Tree, at: u64, p: nightlife.model.Paragraph) -> bool fails { DocxError } {
-    let .Ok(q) = try d.doc.paragraph(at) else { return false }
+/// Paragraph `at` is `q` in the model and `p` as read from `t`.
+priv fn Docx.same_paragraph(d: Docx, t: Tree, at: u64, q: nightlife.model.Paragraph, p: nightlife.model.Paragraph) fails { DocxError } {
+    if q.text() != p.text() { fail .Internal { why: "refusing to write a document that would open with another text in paragraph $at" } }
+    if !(d.same_names(t, q, p) ?? false) { fail .Internal { why: "refusing to write a document with other XML namespaces in paragraph $at" } }
+}
+
+/// Does paragraph `q` of the model, if it was edited, have the same names as `p` read from `t`?
+priv fn Docx.same_names(d: Docx, t: Tree, q: nightlife.model.Paragraph, p: nightlife.model.Paragraph) -> bool fails { DocxError } {
     if q.origin.is_some() { return true }
     let .Some(span) = p.origin else { return false }
     if span.end == 0 { return true }
+    if is_verbatim(d.names, q, t.src[span.start..span.end]) { return true }
+    d.names_match(t, q, span)?
+}
+
+/// Are the names in the paragraph at `span` of `t` those that `q` must have?
+pub fn Docx.names_match(d: Docx, t: Tree, q: nightlife.model.Paragraph, span: nightlife.model.Span) -> bool fails { DocxError } {
     let want = d.scopes.names_of_paragraph(d.names, q)?
     // Nodes are in source order.
     let lo: u64 = 0
@@ -475,7 +528,7 @@ pub fn Docx.report(d: Docx) -> str {
 
 priv fn Docx.count_again(d: Docx) -> Option<Facts> fails { DocxError } {
     let t = Tree.parse(d.main_xml()?)?
-    let from = BodyReader.new(t, d.main, d.limits)?
+    let from = BodyReader.new(t, d.main, d.limits, .Count)?
     while from.next(t)? is .Some(_) {}
     let Body { facts, .. } = from.finish(t)?
     .Some(move facts)

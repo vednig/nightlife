@@ -6,3 +6,10 @@ pub fn Docx.swap_tail(mut d: Docx, tail: str) -> str {
     d.tail = tail.clone()
     old
 }
+
+/// The same for the check of an edit at commit.
+pub fn Docx.swap_frame(mut d: Docx, end: str) -> str {
+    let old = d.frame.1.clone()
+    d.frame.1 = end.clone()
+    old
+}

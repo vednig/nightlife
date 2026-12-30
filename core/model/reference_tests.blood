@@ -443,12 +443,30 @@ priv fn any_edit(mut d: Document, mut tape: std.Tape) fails { EditError } {
     }
 }
 
+/// Is every paragraph that the open transaction made, or made for the first time, to be checked, unless only words of
+/// one paragraph changed?
+priv fn checks_enough(d: Document, before: Vec<Block>) -> bool {
+    let at = d.unchecked()
+    for i in 0..d.blocks.len() {
+        if at.contains(i) || before.contains(d.blocks[i]) { continue }
+        if at.len() > 0 || before.len() != d.blocks.len() { return false }
+        if before[i] is .Para { p: a } && d.blocks[i] is .Para { p: b } {
+            let (old, now) = (a.view(), b.view())
+            if old.origin.is_some() || old.inlines.len() != now.inlines.len() || old.props != now.props || old.attrs != now.attrs { return false }
+            for k in 0..old.inlines.len() { if old.inlines[k] != now.inlines[k] && !same_but_words(old.inlines[k], now.inlines[k]) { return false } }
+        } else { return false }
+    }
+    true
+}
+
 test "SEC-21: what several edits took apart goes back together" (seed: u64) {
     verify.property(seed: seed + 3, trials: 300) { mut tape =>
         let blocks: Vec<Block> = [Block.of(any_paragraph(mut tape))]
         for _ in 0..tape.pick(5) {
             if tape.pick(4) == 0 { blocks.push(.Opaque { span: Span { start: 0, end: 9 }, kind: "table", label: "" }) }
-            blocks.push(Block.of(any_paragraph(mut tape)))
+            let p = any_paragraph(mut tape)
+            if tape.pick(2) == 0 { p.origin = .Some(Span { start: 0, end: 1 }) }
+            blocks.push(Block.of(move p))
         }
         let d = Document.new(move blocks)
         let states: Vec<Vec<Block>> = [d.blocks.clone()]
@@ -458,6 +476,7 @@ test "SEC-21: what several edits took apart goes back together" (seed: u64) {
             let ok = try {
                 d.begin()?
                 for _ in 0..edits { any_edit(mut d, mut tape)? }
+                good = good && checks_enough(d, states[states.len() - 1])
                 if tape.pick(3) == 0 { d.abort()?; good = good && d.blocks == states[states.len() - 1] } else {
                     let had = d.undo_depth()
                     d.commit()?

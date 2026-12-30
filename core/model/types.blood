@@ -95,6 +95,8 @@ pub enum EditError {
     NoRoom
     /// The paragraphs declare too many XML names of their own to become one.
     Tangled
+    /// What the transaction made of the document could not be saved. The transaction is undone and closed.
+    Unsaveable
 }
 
 pub fn Paragraph.empty() -> Paragraph {

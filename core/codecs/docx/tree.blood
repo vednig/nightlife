@@ -191,8 +191,7 @@ priv fn attr_spans(b: [u8], from: u64, to: u64) -> Vec<AttrSpan> {
         if at >= to { return out }
         let q = b[at]
         let value = at + 1
-        at = value
-        while at < to && b[at] != q { at += 1 }
+        at = std.bytes.find_byte(b, value, to, q)
         out.push(AttrSpan { name, name_end, value, value_end: at })
         at += 1
     }

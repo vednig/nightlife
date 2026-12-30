@@ -13,6 +13,7 @@ pub fn Handling.label(h: Handling) -> str {
     }
 }
 
+@derive(Eq)
 pub struct Fact {
     pub construct: str
     pub handling: Handling

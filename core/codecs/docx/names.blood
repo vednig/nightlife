@@ -75,7 +75,7 @@ priv fn find_aliases(t: Tree, root: u64, mut n: Names) {
 pub fn Names.means(n: Names, prefix: str) -> bool { prefix == n.w || (n.attr != "" && prefix == n.attr) || n.aliases.any({ a => a == prefix }) }
 
 /// The part of `q` after a prefix that means WordprocessingML.
-priv fn Names.strip(n: Names, q: [u8]) -> Option<[u8]> {
+pub fn Names.strip(n: Names, q: [u8]) -> Option<[u8]> {
     let colon = std.bytes.find_byte(q, 0, q.len(), ':')
     let cut = if colon == q.len() { 0 } else { colon + 1 }
     if std.bytes.eq(q[..cut], n.w) { return .Some(q[cut..]) }

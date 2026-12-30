@@ -17,6 +17,11 @@ priv struct Items {
     /// Memory that the paragraph's items may still take, and whether they needed more.
     room: u64
     full: bool
+    /// Only add up: `list` has just the last item, `said` all text, `held` the memory of all items.
+    lean: bool = false
+    said: str = ""
+    spoke: bool = false
+    held: u64 = 0
 }
 
 /// Equal neighbouring runs become one here: files can hold hundreds of thousands of them.
@@ -27,15 +32,43 @@ priv fn Items.add(mut s: Items, move it: nightlife.model.Inline, role: Role) {
         if same {
             if text.len() > s.room { s.full = true; return }
             s.room -= text.len()
-            nightlife.model.extend_last(mut s.list, text)
+            s.held += text.len()
+            if s.lean { s.said.push(text) } else { nightlife.model.extend_last(mut s.list, text) }
             return
         }
     }
     let held = it.held()
     if held > s.room { s.full = true; return }
     s.room -= held
+    s.held += held
+    if s.lean {
+        if it is .Text { text, .. } { s.said.push(text); s.spoke = true }
+        s.list.clear()
+        s.list.push(move it)
+        return
+    }
     s.list.push(move it)
     s.roles.push(role)
+}
+
+/// Like `add` of an anchor with `len` bytes of markup, when only adding up.
+priv fn Items.add_up(mut s: Items, len: u64) {
+    let held = nightlife.model.anchor_held(len)
+    if s.full || held > s.room { s.full = true; return }
+    s.room -= held
+    s.held += held
+    s.list.clear()
+}
+
+/// What a body is read for.
+@derive(Copy, Eq)
+pub enum Purpose {
+    /// To hold it: everything.
+    Hold,
+    /// To count: the facts, and of paragraphs the text, properties and weight.
+    Count,
+    /// To compare: as `Count`, without the facts.
+    Compare,
 }
 
 /// What reading carries along.
@@ -47,12 +80,14 @@ priv struct Reader {
     /// Memory the model may still take, and whether it needed more.
     room: u64
     full: bool
+    purpose: Purpose
 }
 
-priv fn Reader.note(mut r: Reader, construct: str, handling: Handling) { r.facts.note(construct, handling, r.location) }
+priv fn Reader.note(mut r: Reader, construct: str, handling: Handling) { if r.purpose != .Compare { r.facts.note(construct, handling, r.location) } }
 
 /// Count an anchor or block under what the user sees of it.
 priv fn Reader.note_seen(mut r: Reader, t: Tree, i: u64, look: nightlife.model.Look) {
+    if r.purpose == .Compare { return }
     let how: Handling = match look {
         .Shown { .. } => .Placeholder,
         .Hidden => .Preserved,
@@ -94,7 +129,7 @@ pub struct Body {
     pub base: nightlife.model.Weight
 }
 
-pub fn BodyReader.new(t: Tree, location: str, limits: nightlife.model.Limits) -> BodyReader fails { DocxError } {
+pub fn BodyReader.new(t: Tree, location: str, limits: nightlife.model.Limits, purpose: Purpose) -> BodyReader fails { DocxError } {
     let root = t.root()
     let .Some(n) = Names.of_root(t, root) else {
         fail .Refused { why: NOT_DOCX }
@@ -124,7 +159,7 @@ pub fn BodyReader.new(t: Tree, location: str, limits: nightlife.model.Limits) ->
     }
     let scopes = Scopes.new(t, root, body)
     BodyReader {
-        r: Reader { n: move n, scopes: move scopes, location: location.clone(), facts: move facts, room: limits.document - base.total(), full: false },
+        r: Reader { n: move n, scopes: move scopes, location: location.clone(), facts: move facts, room: limits.document - base.total(), full: false, purpose },
         body, at: t.first(body), paras: 0, count: 0, last_section: .None, section: "", sections: 0, base,
     }
 }
@@ -165,7 +200,7 @@ pub fn BodyReader.next(mut b: BodyReader, t: Tree) -> Option<nightlife.model.Blo
         let p = read_paragraph(t, mut b.r, c)
         if p.section != "" { b.sections += 1 }
         b.paras += 1
-        p.weight = .{ held: p.held(), out: span.end - span.start, nodes: b.at - c }
+        p.weight = .{ held: p.weight.held, out: span.end - span.start, nodes: b.at - c }
         b.base.out -= p.weight.out
         b.base.nodes -= p.weight.nodes
         b.r.charge(p.weight.held)
@@ -200,6 +235,16 @@ pub fn unwritten_paragraph() -> nightlife.model.Paragraph {
     p.origin = .Some(.{ start: 0, end: 0 })
     p.weight = .{ held: p.held() }
     p
+}
+
+/// Memory of the scopes read so far.
+pub fn BodyReader.scopes_held(b: BodyReader) -> u64 { b.r.scopes.held() }
+
+/// What goes before and after blocks of this body to make a document of them.
+pub fn BodyReader.frame(b: BodyReader, t: Tree) -> (str, str) {
+    let root = t.nodes[t.root()]
+    let w = b.r.n.w
+    ("${t.slice(root.start.to_u64(), root.end.to_u64())}<${w}body${t.attrs_raw(b.body)}>", "</${w}body></${w}document>")
 }
 
 pub fn BodyReader.finish(move b: BodyReader, t: Tree) -> Body fails { DocxError } {
@@ -246,7 +291,7 @@ priv fn too_many_names(t: Tree, n: Names, i: u64) -> bool {
     if is_crowded(t, i) { return true }
     let c = t.first(i)
     while c < t.end(i) {
-        if n.is(t, c, "pPr") && is_crowded(t, c) { return true }
+        if is_crowded(t, c) && n.is(t, c, "pPr") { return true }
         c = t.next(c)
     }
     false
@@ -271,7 +316,7 @@ priv fn attr_text(list: Vec<(str, str)>) -> str {
 }
 
 priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragraph {
-    let items = Items { list: [], roles: [], room: r.room, full: false }
+    let items = Items { list: [], roles: [], room: r.room, full: false, lean: r.purpose != .Hold }
     let attrs = t.attrs_raw(i)
     let all = scan_attributes(attrs)
     let scope = r.below(0, scan_attributes(attrs), mut items)
@@ -316,8 +361,9 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
         c = t.next(c)
     }
     read_inlines(t, mut r, from, t.end(i), 0, scope, mut items)
-    let Items { list, roles, full, .. } = move items
+    let Items { list, roles, full, said, spoke, held, .. } = move items
     r.full = r.full || full
+    if r.purpose != .Hold { list = if spoke { [.Text { text: move said, props: "", attrs: "", fmt: 0, scope: 0 }] } else { [] } }
     let inlines = pair_fields(move list, roles)
     if inlines.len() < nightlife.model.SHORT {
         let exact: Vec<nightlife.model.Inline> = Vec.with_capacity(std.num.max(inlines.len(), 1))
@@ -327,14 +373,18 @@ priv fn read_paragraph(t: Tree, mut r: Reader, i: u64) -> nightlife.model.Paragr
     if !inlines.any({ it => it is .Text { .. } }) {
         // No runs: text typed here takes the paragraph mark's formatting, as Word does.
         inlines.push(.Text { text: "", props: move mark, attrs: "", fmt: mark_fmt, scope: props_scope })
+        held += inlines[inlines.len() - 1].held()
     }
     // These two may end up on another paragraph: they declare themselves what they need.
     props = r.scopes.place(props, "", scope, Place.at(0))
     section = r.scopes.place(section, "", props_scope, Place.at(0))
-    nightlife.model.Paragraph {
-        inlines: move inlines, props: move props, attrs: move attrs, scope, page_before,
+    let p = nightlife.model.Paragraph {
+        inlines: [], props: move props, attrs: move attrs, scope, page_before,
         section: move section, origin: .Some(t.span(i)),
     }
+    p.weight.held = p.held() + held
+    p.inlines = move inlines
+    p
 }
 
 /// The paragraph mark's `w:rPr` without its revision marks, as run properties for new text.
@@ -450,6 +500,12 @@ priv fn read_run(t: Tree, mut r: Reader, i: u64, scope: u32, mut out: Items) {
                 out.add(.Text { text: std.mem.take(mut text), props: props.clone(), attrs: attrs.clone(), fmt, scope }, .Plain)
             }
             made = true
+            if r.purpose == .Compare {
+                let span = t.span(c)
+                out.add_up(2 * r.n.w.len() + attrs.len() + props.len() + 7 + span.end - span.start)
+                c = next
+                continue
+            }
             let look = look_of(r.n, t, c)
             r.note_seen(t, c, look)
             let role: Role = if r.n.is(t, c, "fldChar") {
@@ -487,12 +543,13 @@ priv fn note_run_props(t: Tree, mut r: Reader, i: u64) {
 /// not be written back.
 priv fn is_plain(t: Tree, n: Names, i: u64) -> bool {
     if !t.is_element(i) { return false }
-    if n.is(t, i, "tab") { return t.attrs_raw(i) == "" }
-    if n.is(t, i, "br") {
+    let .Some(local) = n.strip(t.name(i)) else { return false }
+    if std.bytes.eq(local, "tab") { return t.attrs_raw(i) == "" }
+    if std.bytes.eq(local, "br") {
         for a in t.attributes(i) { if !a.0.ends_with("type") || a.1 != "textWrapping" { return false } }
         return true
     }
-    if !n.is(t, i, "t") { return false }
+    if !std.bytes.eq(local, "t") { return false }
     for a in t.attributes(i) { if a.0 != "xml:space" { return false } }
     for c in t.first(i)..t.end(i) { if !(t.nodes[c].kind is .Text | .Cdata) { return false } }
     true

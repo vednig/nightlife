@@ -14,6 +14,7 @@ priv fn edit_fault(e: nightlife.model.EditError) -> Fault {
         .TooLong => bad(E_UNSUPPORTED, "The paragraph is too long for that: typing and formatting work up to 3 MiB. Split it or delete part of it. Nothing was changed."),
         .NoRoom => bad(E_UNSUPPORTED, "This change is too large to be undone later. Make it in smaller steps. Nothing was changed."),
         .Tangled => bad(E_UNSUPPORTED, "These paragraphs define too many XML names to be joined. Nothing was changed."),
+        .Unsaveable => bad(E_UNSUPPORTED, "This change can't be saved correctly, so it was not made. Nothing was changed."),
     }
 }
 
@@ -144,17 +145,23 @@ pub fn State.begin(mut s: State, doc: u64) -> u64 fails { Fault } {
 
 /// Run `f` on the document of the open transaction `txn`.
 pub fn State.in_txn(mut s: State, txn: u64, f: (mut nightlife.model.Document) -> Result<(), nightlife.model.EditError> from { f }) fails { Fault } {
+    let r = s.with_txn(txn) { mut d => f(mut d.doc) }?
+    if r is .Err(e) { fail edit_fault(e) }
+}
+
+priv fn State.with_txn(mut s: State, txn: u64, f: (mut nightlife.docx.Docx) -> Result<(), nightlife.model.EditError> from { f }) -> Result<(), nightlife.model.EditError> fails { Fault } {
     let .Some(doc) = s.txns.lookup(txn) else {
         if s.issued_as(txn, .Txn) { fail bad(E_TXN_STATE, "the transaction is already closed") }
         fail bad(E_INVALID_HANDLE, "not a transaction of this context")
     }
-    let r = s.with_doc(doc) { mut d => f(mut d.doc) }?
-    if r is .Err(e) { fail edit_fault(e) }
+    s.with_doc(doc) { mut d => f(mut d) }?
 }
 
 pub fn State.end_txn(mut s: State, txn: u64, keep: bool) fails { Fault } {
-    s.in_txn(txn) { mut d => if keep { try d.commit() } else { try d.abort() } }?
+    let r = s.with_txn(txn) { mut d => if keep { try d.commit() } else { try d.doc.abort() } }?
+    // Closed either way: a commit that is refused has undone everything.
     let _ = s.txns.remove(txn)
+    if r is .Err(e) { fail edit_fault(e) }
 }
 
 pub fn State.step(mut s: State, doc: u64, back: bool) -> u64 fails { Fault } {

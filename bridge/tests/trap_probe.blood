@@ -19,6 +19,27 @@ pub fn nl_test_failing_save(ctx: u64, doc: u64) -> i32 {
     provide { PosixThreads, WindowsThreads } { run(ctx, { mut s => try spoiled_save(mut s, doc) }).code }
 }
 
+/// `nl_txn_commit` of an edit whose result would not save.
+@export("nl_test_failing_commit")
+pub fn nl_test_failing_commit(ctx: u64, doc: u64, txn: u64) -> i32 {
+    provide { PosixThreads, WindowsThreads } { run(ctx, { mut s => try spoiled_commit(mut s, doc, txn) }).code }
+}
+
+priv fn spoiled_commit(mut s: State, doc: u64, txn: u64) -> u64 fails { Fault } {
+    let old = spoil_frame(mut s, doc, "</w:nothing>")
+    let made = try s.end_txn(txn, true)
+    let _ = spoil_frame(mut s, doc, old)
+    match move made { .Ok(_) => 0, .Err(f) => fail f }
+}
+
+priv fn spoil_frame(mut s: State, doc: u64, end: str) -> str {
+    let taken = s.docs.remove(doc)
+    let .Some(d) = move taken else { return "" }
+    let old = d.swap_frame(end)
+    s.docs.insert(doc, move d)
+    old
+}
+
 priv fn spoiled_save(mut s: State, doc: u64) -> u64 fails { Fault } {
     let old = spoil(mut s, doc, "</w:nothing>")
     let made = try s.save(doc)

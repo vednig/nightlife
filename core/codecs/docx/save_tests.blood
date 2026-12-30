@@ -10,6 +10,55 @@ priv fn doc_of(inner: str) -> Docx fails { DocxError, zip.Error } {
 /// Would a save of the document as it is now succeed?
 priv fn saves(d: Docx) -> bool { (try { d.read_back(d.main_xml()?)? }).is_ok() }
 
+/// Like `edit`, with the check that the C ABI makes at commit.
+priv fn change(mut d: Docx, f: (mut nightlife.model.Document) -> Result<(), nightlife.model.EditError> from { f }) fails { nightlife.model.EditError } {
+    d.doc.begin()?
+    match f(mut d.doc) { .Ok(_) => (), .Err(e) => fail e }
+    d.commit()?
+}
+
+/// Does adding up a main part give what reading it in full gives?
+priv fn reads_lean(d: Docx, src: [u8]) -> bool fails { DocxError } {
+    let t = Tree.parse(src.to_vec())?
+    for purpose in [Purpose.Count, .Compare] {
+        let full = BodyReader.new(t, d.main, d.limits, .Hold)?
+        let lean = BodyReader.new(t, d.main, d.limits, purpose)?
+        loop {
+            match (full.next(t)?, lean.next(t)?) {
+                (.Some(a), .Some(b)) => {
+                    if a is .Para { p } && b is .Para { p: q } {
+                        if p.view().text() != q.view().text() || p.view().weight != q.view().weight || q.view().inlines.len() > 1 { return false }
+                    } else if a != b { return false }
+                },
+                (.None, .None) => break,
+                _ => return false,
+            }
+        }
+        let a = full.finish(t)?
+        let b = lean.finish(t)?
+        if a.base != b.base || (purpose == .Count && a.facts.list != b.facts.list) { return false }
+    }
+    true
+}
+
+/// Is a paragraph that was written verbatim always one whose names compare equal? Counts those that were.
+priv fn shortcut_holds(d: Docx, mut hits: u64) -> bool fails { DocxError } {
+    let t = Tree.parse(d.main_xml()?)?
+    let from = BodyReader.new(t, d.main, d.limits, .Compare)?
+    let at: u64 = 0
+    while from.next(t)? is .Some(b) {
+        if b is .Para { p } {
+            let q = d.doc.paragraph(at) catch { _ => return false }
+            at += 1
+            if q.origin.is_none() && p.view().origin is .Some(span) && is_verbatim(d.names, q, t.src[span.start..span.end]) {
+                hits += 1
+                if !d.names_match(t, q, span)? { return false }
+            }
+        }
+    }
+    true
+}
+
 const PICTURE: str = "<w:r><w:drawing/></w:r>"
 const BEGIN: str = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF _Toc1 \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#
 const END: str = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#
@@ -26,7 +75,7 @@ test "SEC-30: line breaks beside a link in a tracked insertion leave a document 
     ] {
         for s in ["\n\n", "\n\n\n", "\r\n\r\n", "\n\ntail", "\nmiddle\n", "x\ny\nz"] {
             let d = doc_of("<w:p>$inner</w:p>")?
-            edit(mut d, { mut m => try m.insert_text(0, 3, s) })?
+            change(mut d, { mut m => try m.insert_text(0, 3, s) })?
             let again = Docx.open(d.save()?)?
             assert texts(again)? == texts(d)?
             // The picture is there once: behind the line breaks, or before text, which goes behind the link.
@@ -40,18 +89,18 @@ test "SEC-30: line breaks beside a link in a tracked insertion leave a document 
 test "SEC-29: a link around a field splits again and again, each part with text in a link of its own" {
     let toc = "<w:p><w:hyperlink w:anchor=\"_Toc1\"><w:r><w:t>Chapter one</w:t></w:r><w:r><w:tab/></w:r>$BEGIN<w:r><w:t>12</w:t></w:r>$END</w:hyperlink></w:p>"
     let d = doc_of(toc)?
-    edit(mut d, { mut m => try m.insert_text(0, 13, "\n") })?
-    edit(mut d, { mut m => try m.insert_text(1, 1, "\n") })?
+    change(mut d, { mut m => try m.insert_text(0, 13, "\n") })?
+    change(mut d, { mut m => try m.insert_text(1, 1, "\n") })?
     assert texts(Docx.open(d.save()?)?)? == ["Chapter one\t1", "2", ""]
     // The last line started behind the link.
     let xml = xml_of(d)?
     assert xml.split("<w:hyperlink w:anchor=\"_Toc1\">").len() == 3 && xml.split("</w:hyperlink>").len() == 3
     // Joining takes the additional links out again.
-    edit(mut d, { mut m => try m.delete_text(1, 1, 1) })?
-    edit(mut d, { mut m => try m.delete_text(0, 13, 1) })?
+    change(mut d, { mut m => try m.delete_text(1, 1, 1) })?
+    change(mut d, { mut m => try m.delete_text(0, 13, 1) })?
     assert xml_of(d)?.split("</w:hyperlink>").len() == 2 && saves(d)
     let once = doc_of(toc)?
-    edit(mut once, { mut m => try m.insert_text(0, 13, "\n\n") })?
+    change(mut once, { mut m => try m.insert_text(0, 13, "\n\n") })?
     assert texts(Docx.open(once.save()?)?)? == ["Chapter one\t1", "", "2"]
 }
 
@@ -107,24 +156,79 @@ priv fn any_change(mut m: nightlife.model.Document, mut tape: std.Tape) fails { 
     }
 }
 
-priv fn edits_save(mut tape: std.Tape) -> bool fails { DocxError, zip.Error, nightlife.model.EditError } {
+priv fn edits_save(mut tape: std.Tape, mut hits: u64) -> bool fails { DocxError, zip.Error, nightlife.model.EditError } {
     let inner = any_body(mut tape)
     let d = doc_of(inner)?
     let pictures = inner.split("<w:drawing/>").len()
-    let good = saves(d)
+    let good = saves(d) && reads_lean(d, d.src)?
     for _ in 0..1 + tape.pick(5) {
         d.doc.begin()?
         for _ in 0..1 + tape.pick(3) { any_change(mut d.doc, mut tape)? }
-        d.doc.commit()?
-        good = good && saves(d) && xml_of(d)?.split("<w:drawing/>").len() == pictures
+        // Nothing here gives the check at commit a reason to refuse.
+        d.commit()?
+        good = good && saves(d) && shortcut_holds(d, mut hits)? && xml_of(d)?.split("<w:drawing/>").len() == pictures
         if tape.pick(5) == 0 { let _ = d.doc.undo()?; good = good && saves(d) }
     }
     let again = Docx.open(d.save()?)?
     good = good && texts(again)? == texts(d)?
+    good = good && reads_lean(d, d.main_xml()?)?
     while d.doc.undo()? {}
     good && d.main_xml()? == d.src
 }
 
 test "SEC-29, SEC-30: after every commit the document can be saved" (seed: u64) {
-    verify.property(seed: seed + 1, trials: 200) { mut tape => edits_save(mut tape) ?? false }
+    let hits: u64 = 0
+    verify.property(seed: seed + 1, trials: 200) { mut tape => edits_save(mut tape, mut hits) ?? false }
+    assert hits > 100
+}
+
+test "markup counts as written verbatim only where its names mean the same" {
+    let d = doc_of("<w:p><w:hyperlink r:id=\"rId1\"><w:r z=\"1\"><w:t>one</w:t></w:r><w:r><w:drawing><r:x/></w:drawing></w:r></w:hyperlink></w:p>")?
+    let p = d.doc.paragraph(0)?
+    let link = "<w:hyperlink r:id=\"rId1\">"
+    let run = "<w:r z=\"1\"><w:t>one</w:t></w:r>"
+    let picture = "<w:r><w:drawing><r:x/></w:drawing></w:r>"
+    let end = "</w:hyperlink></w:p>"
+    assert is_verbatim(d.names, p, std.bytes.of_str("<w:p>$link$run$picture$end"))
+    for bad in [
+        "<w:p>$link$run$end", "<w:p>$picture$link$run$end", "<w:p>$run$picture</w:p>", "<w:p>$link<w:r><w:t>one</w:t></w:r>$picture$end",
+        "<w:p xmlns:r=\"urn:x\">$link$run$picture$end", "<w:p>$link<w:ins xmlns:r=\"urn:x\">$run$picture</w:ins>$end",
+        "<w:p>$link$run<r:y/>$picture$end", "<w:p>$link$run$picture<r:y/>$end",
+    ] { assert !is_verbatim(d.names, p, std.bytes.of_str(bad)) }
+}
+
+test "an edit whose result would not save is undone at commit" {
+    let d = doc_of("<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>")?
+    let good = d.doc.paragraph(1)?.to_owned()
+    // No reader makes this: a link that does not end. Unedited it is copied from the file.
+    let bad = d.doc.paragraph(0)?.to_owned()
+    bad.inlines.push(.Open { raw: "<w:hyperlink>", close: "</w:hyperlink>", splits: true, scope: 0, inner: 0 })
+    let costs = d.scopes.costs(d.names)
+    d.doc = nightlife.model.Document.within([nightlife.model.Block.of(move bad), nightlife.model.Block.of(move good)], d.doc.weight(), d.limits, move costs)
+    assert saves(d)
+    change(mut d, { mut m => try m.insert_text(1, 3, "!") })?
+    assert d.doc.undo()?
+    let before = d.doc.blocks().to_vec()
+    for _ in 0..2 {
+        d.doc.begin()?
+        d.doc.insert_text(1, 0, "x")?
+        d.doc.insert_text(0, 3, "x")?
+        d.doc.insert_text(0, 1, "\n")?
+        assert !saves(d)
+        assert (try d.commit()) is .Err(.Unsaveable)
+        assert !d.doc.in_txn() && d.doc.blocks().to_vec() == before && !d.doc.is_dirty() && saves(d)
+        assert (try d.commit()) is .Err(.NoOpenTxn)
+    }
+    // The step that was undone before is still there, and the good paragraph can be edited.
+    assert d.doc.redo()? && texts(d)? == ["one", "two!"]
+    change(mut d, { mut m => try m.insert_text(1, 0, "x") })?
+    assert texts(d)? == ["one", "xtwo!"] && saves(d)
+}
+
+test "SEC-28: what has to be repeated for a run is not held twice to check or count it" {
+    let fat = "<w:r><w:rPr><w:rStyle w:val=\"${"s".repeat(50_000)}\"/></w:rPr>${"<w:sym/>".repeat(10)}<w:t>abcd</w:t></w:r>"
+    let d = doc_of("<w:p><w:r><w:t>a</w:t></w:r></w:p><w:p>${fat.repeat(20)}</w:p>")?
+    assert d.doc.paragraph(1)?.weight.held > 10_000_000 && reads_lean(d, d.src)?
+    change(mut d, { mut m => try m.insert_text(0, 0, "b") })?
+    assert saves(d) && Docx.open(d.save()?)?.doc.paragraph(1)?.weight == d.doc.paragraph(1)?.weight
 }

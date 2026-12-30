@@ -319,6 +319,69 @@ pub fn Document.commit(mut d: Document) fails { EditError } {
     d.trim_history()
 }
 
+/// Blocks of the edited paragraphs that the open transaction leaves behind and nobody has seen written yet. None if it
+/// changed only the words of texts in a paragraph that was edited before.
+pub fn Document.unchecked(d: Document) -> Vec<u64> {
+    let .Some(step) = d.open else { return [] }
+    let n = step.deltas.len()
+    if n == 0 || (n == 1 && d.only_words(step.deltas[0])) { return [] }
+    // Where the replaced ranges are now; for very many, everywhere.
+    let ranges: Vec<(u64, u64)> = if n > MAX_CHANGES { [(0, d.blocks.len())] } else { [] }
+    if n <= MAX_CHANGES {
+        for x in step.deltas {
+            let end = x.at + x.old.parts.len()
+            let from = x.at
+            let stop = x.at + x.new_len
+            let to = stop
+            let next: Vec<(u64, u64)> = []
+            for r in ranges {
+                if r.1 <= x.at { next.push(r) } else if r.0 >= end { next.push((r.0 - end + stop, r.1 - end + stop)) } else {
+                    from = std.num.min(from, r.0)
+                    if r.1 > end { to = std.num.max(to, r.1 - end + stop) }
+                }
+            }
+            next.push((from, to))
+            ranges = move next
+        }
+    }
+    let out: Vec<u64> = []
+    ranges.sort_by_key({ r => r.0 })
+    for r in ranges {
+        for i in r.0..r.1 { if d.blocks[i] is .Para { p } && p.view().origin.is_none() { out.push(i) } }
+    }
+    out
+}
+
+/// Did `x` leave an edited paragraph with the same items in the same order, but for the words of some texts? Then the
+/// markup is the same as well.
+priv fn Document.only_words(d: Document, x: Delta) -> bool {
+    if x.new_len != 1 || x.old.parts.len() != 1 { return false }
+    let .Made { head, from, to } = x.old.parts[0] else { return false }
+    if head is .Same { origin, .. } && origin.is_none() && d.blocks[x.at] is .Para { p } {
+        same_items(p.view().inlines, x.old.runs[from.to_u64()..to.to_u64()], x.old.fresh)
+    } else { false }
+}
+
+/// Do `runs` give the items `now` again, but for the words of some texts?
+priv fn same_items(now: Vec<Inline>, runs: [Run], fresh: Vec<Inline>) -> bool {
+    let at: u64 = 0
+    for r in runs {
+        let n = (r.to - r.from).to_u64()
+        if r.fmt != KEEP || at + n > now.len() { return false }
+        if r.src == FRESH {
+            for i in 0..n { if !same_but_words(fresh[r.from.to_u64() + i], now[at + i]) { return false } }
+        } else if r.from.to_u64() != at { return false }
+        at += n
+    }
+    at == now.len()
+}
+
+priv fn same_but_words(a: Inline, b: Inline) -> bool {
+    if a is .Text { text: s, props: p, attrs: q, fmt: f, scope: x } && b is .Text { text: t, props: u, attrs: v, fmt: g, scope: y } {
+        s.len() > 0 && t.len() > 0 && p == u && q == v && f == g && x == y
+    } else { false }
+}
+
 pub fn Document.abort(mut d: Document) fails { EditError } {
     let taken = std.mem.replace(mut d.open, .None)
     let .Some(step) = move taken else { fail .NoOpenTxn }
