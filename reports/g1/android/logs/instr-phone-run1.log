@@ -1,0 +1,1187 @@
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.BridgeTest:
+INSTRUMENTATION_STATUS: test=androidTextAdvancesMatchTheDisplayList
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=androidTextAdvancesMatchTheDisplayList
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aPasteOverTheLimitOrCutShortChangesNothing
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aPasteOverTheLimitOrCutShortChangesNothing
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=clipTextBehindAStreamIsReadUpToTheLimitAndNoFurther
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=clipTextBehindAStreamIsReadUpToTheLimitAndNoFurther
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=trapsAreReportedNotSwallowed
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: Only the test double can be made to trap
+	at org.junit.Assume.assumeTrue(Assume.java:68)
+	at org.nightlife.nightword.CoreContractChecks.trapsAreReportedNotSwallowed(CoreContractChecks.kt:98)
+
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=trapsAreReportedNotSwallowed
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=recoveryMatchesThroughThreeThousandRandomEdits
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=5
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=recoveryMatchesThroughThreeThousandRandomEdits
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=6
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=movingByWordCrossesParagraphsAndDeletesWholeWords
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=6
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=movingByWordCrossesParagraphsAndDeletesWholeWords
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=7
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=compositionIsOneUndoStepAndKeepsTheDocumentLaidOut
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=7
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=compositionIsOneUndoStepAndKeepsTheDocumentLaidOut
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=8
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=wordStartsAndEndsSkipSpacesAndPunctuation
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=8
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=wordStartsAndEndsSkipSpacesAndPunctuation
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=9
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aLossCausedByEditingShowsInTheReport
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=9
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aLossCausedByEditingShowsInTheReport
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=10
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aPasteArrivingAfterAnotherDocumentOpenedGoesNowhere
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=10
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aPasteArrivingAfterAnotherDocumentOpenedGoesNowhere
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=11
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=recoveryMatchesThroughRandomEditsWithSnapshots
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=11
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=recoveryMatchesThroughRandomEditsWithSnapshots
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=12
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aFormatChosenAtACaretIsDroppedWhenTheCaretMoves
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=12
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aFormatChosenAtACaretIsDroppedWhenTheCaretMoves
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=13
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aPasteArrivingAfterAChangeIsDroppedWithAReason
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=13
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aPasteArrivingAfterAChangeIsDroppedWithAReason
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=14
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=anEditAfterSavingStaysDirtyWhenTheSaveIsMarked
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=14
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=anEditAfterSavingStaysDirtyWhenTheSaveIsMarked
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=15
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aRefusedEditChangesNothingAndTheDocumentStaysUsable
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=15
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aRefusedEditChangesNothingAndTheDocumentStaysUsable
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=16
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=anEmptyLineKeepsItsFormatThroughASaveAndASnapshot
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=16
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=anEmptyLineKeepsItsFormatThroughASaveAndASnapshot
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=17
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=everyCommittedEditIsInTheJournalWhenItReturns
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=17
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=everyCommittedEditIsInTheJournalWhenItReturns
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=18
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aCutThatCannotReachTheClipboardDeletesNothing
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=18
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aCutThatCannotReachTheClipboardDeletesNothing
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=19
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aToggleOverManyPagesLooksAtAllOfThem
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=19
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aToggleOverManyPagesLooksAtAllOfThem
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=20
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aDocumentUndoneBackToItsFileIsNotOfferedForRecovery
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=20
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aDocumentUndoneBackToItsFileIsNotOfferedForRecovery
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=21
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=boundariesMoveByCharacterAndWordInsideAParagraph
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=21
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=boundariesMoveByCharacterAndWordInsideAParagraph
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=22
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=theCaretIsHeldAtBothEndsForAnyViewportHeight
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=22
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=theCaretIsHeldAtBothEndsForAnyViewportHeight
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=23
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=theReflowColumnFitsTheWindowWhateverTheDocumentsMargins
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=23
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=theReflowColumnFitsTheWindowWhateverTheDocumentsMargins
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=24
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aComposedWordTakesTheFormatChosenBeforeIt
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=24
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aComposedWordTakesTheFormatChosenBeforeIt
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=25
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aRefusedCommitIsNotAbortedNorJournalledAndKeepsTheSelection
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=25
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aRefusedCommitIsNotAbortedNorJournalledAndKeepsTheSelection
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=26
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=rangeLayoutFetchesTheViewportAndFollowsTheCaret
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=26
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=rangeLayoutFetchesTheViewportAndFollowsTheCaret
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=27
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=anUnreadableFileIsExplainedInASentenceForTheUser
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=27
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=anUnreadableFileIsExplainedInASentenceForTheUser
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=28
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aCompactedJournalStillRecoversTheDocument
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=28
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aCompactedJournalStillRecoversTheDocument
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=29
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aWaitingPasteCanBeCancelledAndSaysNothing
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=29
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aWaitingPasteCanBeCancelledAndSaysNothing
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=30
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aStalledPasteIsAbandonedAtTheTimeLimitWithoutBlockingTheCaller
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=30
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aStalledPasteIsAbandonedAtTheTimeLimitWithoutBlockingTheCaller
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=31
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=selectionEditsAcrossParagraphs
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=31
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=selectionEditsAcrossParagraphs
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=32
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aRangeAcrossParagraphsIsDeletedWithOneCall
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=32
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aRangeAcrossParagraphsIsDeletedWithOneCall
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=33
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=errorsArriveWithTheirStatusAndMessage
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=33
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=errorsArriveWithTheirStatusAndMessage
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=34
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=anEditTooBigForTheCoreIsRefusedInASentenceAndChangesNothing
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=34
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=anEditTooBigForTheCoreIsRefusedInASentenceAndChangesNothing
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=35
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aJournalResumedAfterAKillGoesOnRecoveringTheDocument
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=35
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aJournalResumedAfterAKillGoesOnRecoveringTheDocument
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=36
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=36
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=theLayoutWidthChangesWithTheWindowAndZoomButNeverWithTyping
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=37
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=anotherPasteTakesThePlaceOfAWaitingOne
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=37
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=anotherPasteTakesThePlaceOfAWaitingOne
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=38
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aSelectionTooLongForTheClipboardIsNeitherCutNorCopied
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=38
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aSelectionTooLongForTheClipboardIsNeitherCutNorCopied
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=39
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aFormatChosenAtACaretGoesOnTheNextTextInOneStep
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=39
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aFormatChosenAtACaretGoesOnTheNextTextInOneStep
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=40
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aPasteThatCannotReadTheClipboardChangesNothing
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=40
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=aPasteThatCannotReadTheClipboardChangesNothing
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=41
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=everyG1ShortcutComesFromTheCore
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=41
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=everyG1ShortcutComesFromTheCore
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=42
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=openEditSaveReopen
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.BridgeTest
+INSTRUMENTATION_STATUS: current=42
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=openEditSaveReopen
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=43
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.EditorUiTest:
+INSTRUMENTATION_STATUS: test=aLongDocumentFollowsTheCaretFromEndToEnd
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=43
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.aLongDocumentFollowsTheCaretFromEndToEnd(EditorUiTest.kt:278)
+
+INSTRUMENTATION_STATUS: stream=
+Error in aLongDocumentFollowsTheCaretFromEndToEnd(org.nightlife.nightword.EditorUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.aLongDocumentFollowsTheCaretFromEndToEnd(EditorUiTest.kt:278)
+
+INSTRUMENTATION_STATUS: test=aLongDocumentFollowsTheCaretFromEndToEnd
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=44
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=reflowAndPageViewsAreOneTapApart
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=44
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.reflowAndPageViewsAreOneTapApart(EditorUiTest.kt:333)
+
+INSTRUMENTATION_STATUS: stream=
+Error in reflowAndPageViewsAreOneTapApart(org.nightlife.nightword.EditorUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.reflowAndPageViewsAreOneTapApart(EditorUiTest.kt:333)
+
+INSTRUMENTATION_STATUS: test=reflowAndPageViewsAreOneTapApart
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=45
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=editThatCostsContentWarnsBeforeSaving
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=45
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.editThatCostsContentWarnsBeforeSaving(EditorUiTest.kt:456)
+
+INSTRUMENTATION_STATUS: stream=
+Error in editThatCostsContentWarnsBeforeSaving(org.nightlife.nightword.EditorUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.editThatCostsContentWarnsBeforeSaving(EditorUiTest.kt:456)
+
+INSTRUMENTATION_STATUS: test=editThatCostsContentWarnsBeforeSaving
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=46
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=documentIsExposedAsAnEditableTextNode
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=46
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=documentIsExposedAsAnEditableTextNode
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=47
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=47
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved(EditorUiTest.kt:489)
+
+INSTRUMENTATION_STATUS: stream=
+Error in aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved(org.nightlife.nightword.EditorUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved(EditorUiTest.kt:489)
+
+INSTRUMENTATION_STATUS: test=aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=48
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=saveAsWritesANewFile
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=48
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.saveAsWritesANewFile(EditorUiTest.kt:427)
+
+INSTRUMENTATION_STATUS: stream=
+Error in saveAsWritesANewFile(org.nightlife.nightword.EditorUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.saveAsWritesANewFile(EditorUiTest.kt:427)
+
+INSTRUMENTATION_STATUS: test=saveAsWritesANewFile
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=49
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=pinchingZoomsAndSoDoTheZoomCommands
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=49
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.pinchingZoomsAndSoDoTheZoomCommands(EditorUiTest.kt:315)
+
+INSTRUMENTATION_STATUS: stream=
+Error in pinchingZoomsAndSoDoTheZoomCommands(org.nightlife.nightword.EditorUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.pinchingZoomsAndSoDoTheZoomCommands(EditorUiTest.kt:315)
+
+INSTRUMENTATION_STATUS: test=pinchingZoomsAndSoDoTheZoomCommands
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=50
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=imeContractOperations
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=50
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=imeContractOperations
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=51
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=theCaretStaysInViewAlongALineWiderThanTheWindow
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=51
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.theCaretStaysInViewAlongALineWiderThanTheWindow(EditorUiTest.kt:299)
+
+INSTRUMENTATION_STATUS: stream=
+Error in theCaretStaysInViewAlongALineWiderThanTheWindow(org.nightlife.nightword.EditorUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.theCaretStaysInViewAlongALineWiderThanTheWindow(EditorUiTest.kt:299)
+
+INSTRUMENTATION_STATUS: test=theCaretStaysInViewAlongALineWiderThanTheWindow
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=52
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=unsupportedContentShowsTheBannerAndReport
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=52
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.unsupportedContentShowsTheBannerAndReport(EditorUiTest.kt:434)
+
+INSTRUMENTATION_STATUS: stream=
+Error in unsupportedContentShowsTheBannerAndReport(org.nightlife.nightword.EditorUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.unsupportedContentShowsTheBannerAndReport(EditorUiTest.kt:434)
+
+INSTRUMENTATION_STATUS: test=unsupportedContentShowsTheBannerAndReport
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=53
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=openTypeBoldSaveReopen
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=53
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.openTypeBoldSaveReopen(EditorUiTest.kt:228)
+
+INSTRUMENTATION_STATUS: stream=
+Error in openTypeBoldSaveReopen(org.nightlife.nightword.EditorUiTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.openTypeBoldSaveReopen(EditorUiTest.kt:228)
+
+INSTRUMENTATION_STATUS: test=openTypeBoldSaveReopen
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=54
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=failedOpenKeepsTheCurrentDocument
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=54
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Failed to inject touch input.
+Reason: Expected exactly '1' node but could not find any node that satisfies: (TestTag = 'discard')
+
+	at androidx.compose.ui.test.SemanticsNodeInteraction.fetchOneOrThrow(SemanticsNodeInteraction.kt:178)
+	at androidx.compose.ui.test.SemanticsNodeInteraction.fetchOneOrThrow$default(SemanticsNodeInteraction.kt:150)
+	at androidx.compose.ui.test.SemanticsNodeInteraction.fetchSemanticsNode(SemanticsNodeInteraction.kt:84)
+	at androidx.compose.ui.test.ActionsKt.performTouchInput(Actions.kt:413)
+	at androidx.compose.ui.test.AndroidActions.performClickImpl(Actions.android.kt:23)
+	at androidx.compose.ui.test.ActionsKt.performClick(Actions.kt:61)
+	at org.nightlife.nightword.EditorUiTest.failedOpenKeepsTheCurrentDocument(EditorUiTest.kt:479)
+
+INSTRUMENTATION_STATUS: stream=
+Error in failedOpenKeepsTheCurrentDocument(org.nightlife.nightword.EditorUiTest):
+java.lang.AssertionError: Failed to inject touch input.
+Reason: Expected exactly '1' node but could not find any node that satisfies: (TestTag = 'discard')
+
+	at androidx.compose.ui.test.SemanticsNodeInteraction.fetchOneOrThrow(SemanticsNodeInteraction.kt:178)
+	at androidx.compose.ui.test.SemanticsNodeInteraction.fetchOneOrThrow$default(SemanticsNodeInteraction.kt:150)
+	at androidx.compose.ui.test.SemanticsNodeInteraction.fetchSemanticsNode(SemanticsNodeInteraction.kt:84)
+	at androidx.compose.ui.test.ActionsKt.performTouchInput(Actions.kt:413)
+	at androidx.compose.ui.test.AndroidActions.performClickImpl(Actions.android.kt:23)
+	at androidx.compose.ui.test.ActionsKt.performClick(Actions.kt:61)
+	at org.nightlife.nightword.EditorUiTest.failedOpenKeepsTheCurrentDocument(EditorUiTest.kt:479)
+
+INSTRUMENTATION_STATUS: test=failedOpenKeepsTheCurrentDocument
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=55
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=dirtyDocumentPromptsBeforeBeingReplaced
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=55
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Timed out waiting for the unsaved-changes prompt; text=<unsaved>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:100)
+	at org.nightlife.nightword.EditorUiTest.dirtyDocumentPromptsBeforeBeingReplaced(EditorUiTest.kt:407)
+
+INSTRUMENTATION_STATUS: stream=
+Error in dirtyDocumentPromptsBeforeBeingReplaced(org.nightlife.nightword.EditorUiTest):
+java.lang.AssertionError: Timed out waiting for the unsaved-changes prompt; text=<unsaved>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:100)
+	at org.nightlife.nightword.EditorUiTest.dirtyDocumentPromptsBeforeBeingReplaced(EditorUiTest.kt:407)
+
+INSTRUMENTATION_STATUS: test=dirtyDocumentPromptsBeforeBeingReplaced
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=56
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=hardwareKeyboardTypesWithoutTouchingThePageFirst
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=56
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Timed out waiting for typed text; text=<>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:100)
+	at org.nightlife.nightword.EditorUiTest.hardwareKeyboardTypesWithoutTouchingThePageFirst(EditorUiTest.kt:360)
+
+INSTRUMENTATION_STATUS: stream=
+Error in hardwareKeyboardTypesWithoutTouchingThePageFirst(org.nightlife.nightword.EditorUiTest):
+java.lang.AssertionError: Timed out waiting for typed text; text=<>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:100)
+	at org.nightlife.nightword.EditorUiTest.hardwareKeyboardTypesWithoutTouchingThePageFirst(EditorUiTest.kt:360)
+
+INSTRUMENTATION_STATUS: test=hardwareKeyboardTypesWithoutTouchingThePageFirst
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=57
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=keyboardShortcutsUndoRedoAndClipboard
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=57
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: expected:<6> but was:<0>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at org.nightlife.nightword.EditorUiTest.keyboardShortcutsUndoRedoAndClipboard(EditorUiTest.kt:368)
+
+INSTRUMENTATION_STATUS: stream=
+Error in keyboardShortcutsUndoRedoAndClipboard(org.nightlife.nightword.EditorUiTest):
+java.lang.AssertionError: expected:<6> but was:<0>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at org.nightlife.nightword.EditorUiTest.keyboardShortcutsUndoRedoAndClipboard(EditorUiTest.kt:368)
+
+INSTRUMENTATION_STATUS: test=keyboardShortcutsUndoRedoAndClipboard
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=58
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=unsavedEditsSurviveRecreation
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.EditorUiTest
+INSTRUMENTATION_STATUS: current=58
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=unsavedEditsSurviveRecreation
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=59
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndKeepTheNewVersion
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=59
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+	at org.junit.Assume.assumeThat(Assume.java:106)
+	at org.junit.Assume.assumeTrue(Assume.java:50)
+	at org.nightlife.nightword.ProcessDeathTest.relaunchAndKeepTheNewVersion(ProcessDeathTest.kt:160)
+
+INSTRUMENTATION_STATUS: stream=
+org.nightlife.nightword.ProcessDeathTest:
+INSTRUMENTATION_STATUS: test=relaunchAndKeepTheNewVersion
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=60
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=60
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+	at org.junit.Assume.assumeThat(Assume.java:106)
+	at org.junit.Assume.assumeTrue(Assume.java:50)
+	at org.nightlife.nightword.ProcessDeathTest.relaunchAndRecover(ProcessDeathTest.kt:95)
+
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=relaunchAndRecover
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=61
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=relaunchAndRestore
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=61
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+	at org.junit.Assume.assumeThat(Assume.java:106)
+	at org.junit.Assume.assumeTrue(Assume.java:50)
+	at org.nightlife.nightword.ProcessDeathTest.relaunchAndRestore(ProcessDeathTest.kt:143)
+
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=relaunchAndRestore
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=62
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=typeAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=62
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+	at org.junit.Assume.assumeThat(Assume.java:106)
+	at org.junit.Assume.assumeTrue(Assume.java:50)
+	at org.nightlife.nightword.ProcessDeathTest.typeAndBeKilled(ProcessDeathTest.kt:82)
+
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=typeAndBeKilled
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=63
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=saveAndBeKilled
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=org.nightlife.nightword.ProcessDeathTest
+INSTRUMENTATION_STATUS: current=63
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=63
+INSTRUMENTATION_STATUS: stack=org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+	at org.junit.Assume.assumeThat(Assume.java:106)
+	at org.junit.Assume.assumeTrue(Assume.java:50)
+	at org.nightlife.nightword.ProcessDeathTest.saveAndBeKilled(ProcessDeathTest.kt:113)
+
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=saveAndBeKilled
+INSTRUMENTATION_STATUS_CODE: -4
+INSTRUMENTATION_RESULT: stream=
+
+Time: 398.952
+There were 13 failures:
+1) aLongDocumentFollowsTheCaretFromEndToEnd(org.nightlife.nightword.EditorUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.aLongDocumentFollowsTheCaretFromEndToEnd(EditorUiTest.kt:278)
+2) reflowAndPageViewsAreOneTapApart(org.nightlife.nightword.EditorUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.reflowAndPageViewsAreOneTapApart(EditorUiTest.kt:333)
+3) editThatCostsContentWarnsBeforeSaving(org.nightlife.nightword.EditorUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.editThatCostsContentWarnsBeforeSaving(EditorUiTest.kt:456)
+4) aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved(org.nightlife.nightword.EditorUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.aSaveThatFailsPartWayLeavesTheFileAsItWasAndTheDocumentUnsaved(EditorUiTest.kt:489)
+5) saveAsWritesANewFile(org.nightlife.nightword.EditorUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.saveAsWritesANewFile(EditorUiTest.kt:427)
+6) pinchingZoomsAndSoDoTheZoomCommands(org.nightlife.nightword.EditorUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.pinchingZoomsAndSoDoTheZoomCommands(EditorUiTest.kt:315)
+7) theCaretStaysInViewAlongALineWiderThanTheWindow(org.nightlife.nightword.EditorUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.theCaretStaysInViewAlongALineWiderThanTheWindow(EditorUiTest.kt:299)
+8) unsupportedContentShowsTheBannerAndReport(org.nightlife.nightword.EditorUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.unsupportedContentShowsTheBannerAndReport(EditorUiTest.kt:434)
+9) openTypeBoldSaveReopen(org.nightlife.nightword.EditorUiTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 20000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:1017)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:506)
+	at org.nightlife.nightword.EditorUiTest.open(EditorUiTest.kt:140)
+	at org.nightlife.nightword.EditorUiTest.openTypeBoldSaveReopen(EditorUiTest.kt:228)
+10) failedOpenKeepsTheCurrentDocument(org.nightlife.nightword.EditorUiTest)
+java.lang.AssertionError: Failed to inject touch input.
+Reason: Expected exactly '1' node but could not find any node that satisfies: (TestTag = 'discard')
+
+	at androidx.compose.ui.test.SemanticsNodeInteraction.fetchOneOrThrow(SemanticsNodeInteraction.kt:178)
+	at androidx.compose.ui.test.SemanticsNodeInteraction.fetchOneOrThrow$default(SemanticsNodeInteraction.kt:150)
+	at androidx.compose.ui.test.SemanticsNodeInteraction.fetchSemanticsNode(SemanticsNodeInteraction.kt:84)
+	at androidx.compose.ui.test.ActionsKt.performTouchInput(Actions.kt:413)
+	at androidx.compose.ui.test.AndroidActions.performClickImpl(Actions.android.kt:23)
+	at androidx.compose.ui.test.ActionsKt.performClick(Actions.kt:61)
+	at org.nightlife.nightword.EditorUiTest.failedOpenKeepsTheCurrentDocument(EditorUiTest.kt:479)
+11) dirtyDocumentPromptsBeforeBeingReplaced(org.nightlife.nightword.EditorUiTest)
+java.lang.AssertionError: Timed out waiting for the unsaved-changes prompt; text=<unsaved>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:100)
+	at org.nightlife.nightword.EditorUiTest.dirtyDocumentPromptsBeforeBeingReplaced(EditorUiTest.kt:407)
+12) hardwareKeyboardTypesWithoutTouchingThePageFirst(org.nightlife.nightword.EditorUiTest)
+java.lang.AssertionError: Timed out waiting for typed text; text=<>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.nightlife.nightword.EditorUiTest.await(EditorUiTest.kt:100)
+	at org.nightlife.nightword.EditorUiTest.hardwareKeyboardTypesWithoutTouchingThePageFirst(EditorUiTest.kt:360)
+13) keyboardShortcutsUndoRedoAndClipboard(org.nightlife.nightword.EditorUiTest)
+java.lang.AssertionError: expected:<6> but was:<0>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at org.nightlife.nightword.EditorUiTest.keyboardShortcutsUndoRedoAndClipboard(EditorUiTest.kt:368)
+
+FAILURES!!!
+Tests run: 63,  Failures: 13
+
+
+INSTRUMENTATION_CODE: -1

@@ -121,27 +121,47 @@ a release build.
 
 ## Evidence
 
-No physical device.
+No physical device. The device results below are emulator results from 2026-12-30: code `8445422`, real core `727bce5`
+(ABI 1.3, `libnightlife_core.so` SHA-256 `4be92ac06b40a8ba1b4da07fcccc29a53f2f26d76a28fe825b723ffd0bf8f3a2`), API 36.
+Logs are in `reports/g1/android/logs/`; `test-results.txt` there names every test and its result.
 
-**The save journal, the edit journal and the interrupted-save prompt have not run on a device or emulator.** Their
-logic is tested on the host; the wiring in `EditorViewModel` and the dialogs compile and no more. So do the new
-`ProcessDeathTest` cases and `testsupport/process_death_test.sh`: immediate and delayed kills after an edit, and kills
-during a save with 0, 50 and 100 % written.
+### Instrumented suite
 
-### Instrumented suite on the previous code (`c8be3fd`, 49 tests)
+| AVD | Run | Passed | Failed | Skipped by assumption | Log |
+|---|---|---|---|---|---|
+| `Medium_Phone_API_36.0` (1080x2400, under 600 dp) | first | 44 | **13** | 6 | `instr-phone-run1.log` |
+| `Medium_Phone_API_36.0` | second, same APKs | 57 | 0 | 6 | `instr-phone.log` |
+| `Pixel_Tablet` (2560x1600, over 600 dp) | only | 57 | 0 | 6 | `instr-tablet.log` |
 
-| AVD | Result |
+The first phone run started just after a boot on a loaded host. An Android "Process system isn't responding" dialog was
+found over the app (`phone-run1-system-anr.png`). The 13 failures are all in `EditorUiTest`: timeouts and input that
+did not arrive. The dialogs were dismissed and the whole suite run again with no code change. That the dialog caused
+each of the 13 was not checked one by one.
+
+The six skipped are `trapsAreReportedNotSwallowed` (the real core has no way to be made to trap) and the five
+`ProcessDeathTest` phases, which only run from the script below. In the UI tests only the system file picker is stubbed,
+with `file://` results.
+
+### Process death
+
+`testsupport/process_death_test.sh`, all nine cases passed on both AVDs (`death-phone.log`, `death-tablet.log`):
+
+| Case | Checked after the next start |
 |---|---|
-| `Medium_Phone_API_36.0` (1080x2400) | `OK (49 tests)`: 46 passed, 3 skipped by assumption |
-| `Pixel_Tablet` (2560x1600) | `OK (49 tests)`: 46 passed, 3 skipped by assumption |
+| Kill 0, 20, 100, 500 and 1500 ms after an edit | "Recover unsaved changes" is offered; the text is there and unsaved |
+| Save killed with 0, 50 and 100 % of the new bytes written, then **Restore** | "A save was interrupted" is offered; the file is its old content byte for byte; recovery is then offered and gives the edited text |
+| Save killed with 0 % written, then **Keep new version** | The file holds the new version, the document is open and not unsaved, nothing more is offered |
 
-Real core `652d4a5` (ABI 1.3, `libnightlife_core.so` SHA-256
-`373038c0671c7b185bec384aaa06d7ec8174c9d489b8c0f9635b464f4196433c`). In the UI tests only the system file picker is
-stubbed, with `file://` results. No run used a cloud or other third-party document provider, the real system picker
-(last used on `0a72fbb`) or TalkBack.
+The kill is the app's own `SIGKILL`, on a file in its private storage, with the partial write staged by the test. It is
+**not** a power loss and **not** a real document provider. Keep new was tried only at 0 %.
+
+### Not run
+
+The real system picker (last used by hand on `0a72fbb`), a cloud or other third-party document provider, the persisted
+URI permission after a restart, TalkBack, a physical device.
 
 **An intermittent failure** seen once on the tablet with `0a72fbb` (`aLongDocumentFollowsTheCaretFromEndToEnd`, caret
-not reaching the last line after Ctrl+End) did not show in those runs. Its cause was never observed.
+not reaching the last line after Ctrl+End) did not show in the clean runs. Its cause was never observed.
 
 ### Host tests (macOS JVM, not Android evidence)
 
@@ -167,10 +187,10 @@ not reaching the last line after Ctrl+End) did not show in those runs. Its cause
 
 | Files | From |
 |---|---|
-| 01-08, 13 | The phone run on `c8be3fd` |
+| 01-08, 13 | Phone, `8445422` |
 | 14-reflow, 15-page-view | Both views of one document, phone |
-| 16-recovery-prompt, 17-save-failed | The prompt after a force-stop, and the injected save failure, phone. None yet of the interrupted-save prompt |
-| tablet-* | The same from the tablet run |
+| 16-recovery-prompt, 17-save-failed, 18-interrupted-save | Phone: the prompt after a kill, the injected save failure, the prompt after a save was killed |
+| tablet-02, 05, 07, 14-18 | The same from the tablet |
 | 09-12 | **From `0a72fbb`, not repeated:** 09-10 through the real system picker by hand, 11 dark theme, 12 the tablet ribbon. That build had neither view and cropped the side margins |
 
 ## G1 behaviour
@@ -178,9 +198,9 @@ not reaching the last line after Ctrl+End) did not show in those runs. Its cause
 | Behaviour | Status |
 |---|---|
 | New, Open, Save, Save As, reopen | Verified (stubbed picker); Open and Save through the real picker on `0a72fbb` only |
-| Save keeps the old file on failure | Verified with an injected failure on `c8be3fd`; the current code on the host. **Not tried against a real provider** |
-| Save survives the process dying mid-write | Host tests only. **Not run on a device** |
-| Edits survive the process dying | Host tests of the journal. **Not run on a device** in this form (`c8be3fd`'s debounced draft was) |
+| Save keeps the old file on failure | Verified with an injected failure. **Not tried against a real provider** |
+| Save survives the process dying mid-write | Verified on both AVDs with a staged partial write to a `file://` document; restore is offered at the next start |
+| Edits survive the process dying | Verified on both AVDs, killed 0 to 1500 ms after an edit |
 | Unsaved-changes prompt | Verified on New, Open, Ctrl+W; Back seen by hand on `0a72fbb`. The dialog's Save button is not exercised |
 | Carlito at display-list positions, kerning and ligatures off | Verified |
 | Typing, Enter, Backspace, Shift+arrows, bold | Verified |
@@ -203,6 +223,10 @@ not reaching the last line after Ctrl+End) did not show in those runs. Its cause
 
 ## Known defects and gaps
 
+- **On the tablet in landscape, the on-screen keyboard can cover a dialog's button**: in `tablet-17-save-failed.png` the
+  error's OK is behind the keyboard until the keyboard is closed. `c8be3fd` did the same.
+- In Reflow view a wider gap can show between two lines (`13-long-document-end.png`, lines 287 and 288), probably the
+  unfilled end of one of the core's pages.
 - Page view on a phone is either small (the whole width) or needs sideways panning.
 - The view and zoom chosen are forgotten when the process ends. Ctrl with + or - does not zoom, because the command
   registry assigns zoom no shortcut.
