@@ -56,7 +56,7 @@ MORE = {
     "ff19-many": [KEYS],
     "ff19-fits": [KEYS, "enter:1 save reopen"],
 }
-# Tighter than the bounds above: {step: ms}, "peak": MB, "open": ms, "status": what open must return.
+# Other than the bounds above, tighter but for ff19-many: {step: ms}, "peak": MB, "open": ms, "status": what open must return.
 TIGHT = {
     "perf002-names-100k": {"open": 200},
     "perf002-names-200k": {"open": 400},
@@ -95,6 +95,10 @@ TIGHT = {
     "ff14-prompts": {"status": OK, "edits": True},
     "ff13-spaces": {"status": OK, "edits": True},
     "ff15-ascii": {"status": OK, "edits": True},
+    # Wider: 100,000 prefixes with two meanings each. A commit reads the whole file again there, so it costs what opening costs.
+    "ff19-many": {"status": OK, "edits": True, "letter": 300, "keys": 300},
+    "ff19-large": {"status": OK, "edits": True},
+    "ff19-fits": {"status": OK, "edits": True},
 }
 FILES = 89
 
