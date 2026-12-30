@@ -19,7 +19,9 @@ public sealed class DocumentHost : IDisposable
     // What the recovery point's bytes no longer have, and what had gone before the last recovery. The core cannot know:
     // to it, such a document was opened that way.
     private UnsupportedConstruct[] _recoveryLosses = [], _earlierLosses = [];
-    private string? _agreedLoss;
+    // The report says of a loss only what kind it is and how many there are. Those counts never go down but by an undo, so as
+    // long as there was none, the same counts are the same losses. After one they may be others, and the agreement is void.
+    private (string Loss, int Rewinds)? _agreedLoss;
 
     public DocumentHost()
     {
@@ -54,13 +56,12 @@ public sealed class DocumentHost : IDisposable
         var report = Session.Document.Fidelity();
         if (_earlierLosses.Length > 0) report = report with { content_loss = true, unsupported = [.. report.unsupported ?? [], .. _earlierLosses] };
         (Fidelity, _fidelityRevision) = (report, Session.Revision);
-        if (!report.content_loss) _agreedLoss = null; // undone: the next loss is a new one
         return report;
     }
 
     /// <summary>
     /// Goes before every save. When saving would lose content that the file had, asks with a text that says what; a loss the
-    /// user has agreed to is not asked about again until there is another one.
+    /// user has agreed to is not asked about again until there is another one or an undo or redo, after which it may be another.
     /// </summary>
     /// <returns>False when the user does not want to save.</returns>
     public async Task<bool> ConfirmLossAsync(Func<string, Task<bool>> ask)
@@ -74,8 +75,8 @@ public sealed class DocumentHost : IDisposable
         return true;
     }
 
-    private string? LossToConfirm() =>
-        FidelityText.Loss(RefreshFidelity()) is { } loss && loss != _agreedLoss ? loss : null;
+    private (string Loss, int Rewinds)? LossToConfirm() =>
+        FidelityText.Loss(RefreshFidelity()) is { } loss && (loss, Session.Rewinds) != _agreedLoss ? (loss, Session.Rewinds) : null;
 
     private static UnsupportedConstruct[] Losses(FidelityReport report) => !report.content_loss ? []
         : FidelityText.Lost(report) is { Length: > 0 } lost ? lost : [new("content", 1, FidelityText.Dropped, null)];
@@ -170,6 +171,7 @@ public sealed class DocumentHost : IDisposable
         Session = new(document);
         if (bytes is null) _recoveryLosses = [];
         _earlierLosses = _recoveryLosses;
+        _agreedLoss = null; // what was agreed to may have come after the recovery point
         _fidelityRevision = -1;
         RefreshFidelity();
         (_recoveryPoint, _recoveryRevision, _recoveredUnsaved) = (bytes, Session.Revision, bytes is not null);

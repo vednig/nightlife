@@ -96,9 +96,10 @@ block and is drawn as a box with the core's label, like a table.
 are joined. The core's report says so only after the edit, so the shell reads it again before every save, when the File view opens,
 and with each recovery point, at most three seconds after an edit; not for every key, because on 150,000 paragraphs it takes 0.2 s.
 The banner then names the loss, and before anything is written a dialog lists it and offers to save anyway, to save a copy or to
-cancel. A loss the user agreed to is not asked about again; another one is. `DocumentHost.SaveAsync` refuses to write a loss nobody
-agreed to, so no path in the window can skip the question. After a trap the core takes the recovered document for the original,
-so the shell carries the loss over itself.
+cancel. A loss the user agreed to is not asked about again; another one is. The report only counts losses by kind, and the counts
+never go down except by an undo, so any undo or redo, and a recovery, ends the agreement. `DocumentHost.SaveAsync` refuses to
+write a loss nobody agreed to, so no path in the window can skip the question. After a trap the core takes the recovered document
+for the original, so the shell carries the loss over itself.
 
 **Pending format.** Ctrl+B, Ctrl+I and Ctrl+U without a selection send nothing to the core. The editor holds the format, the ribbon
 shows it, and the next text that is typed or pasted gets it in the same transaction, so both are one undo step. It lasts through
@@ -119,7 +120,7 @@ Time from key to paint has not been measured in this shell.
 | Selection, typing, undo, word and line movement, formatting | `EditorTests` | tested, fake core and real core |
 | Refused edits; documents too long for one layout | `RefusedEditsChangeNothing`, `ARefusedCommitChangesNothingAndIsNotAborted`, `NothingTheUserDoesNeedsTheWholeLayout`, `RealCoreTests` with a 3.4 MB paragraph, with 150,000 paragraphs and with `refused-commit.docx` | tested, fake core and real core; the error dialog not |
 | Locked text, paragraphs as boxes | `RealCoreTests` with `22-content-controls.docx` and `26-crowded-end.docx` | tested, real core; the boxes' places and labels are tested, the drawn boxes not |
-| Warning before a save that loses content | `RealCoreTests.EditThatCostsContentWarnsBeforeSaving`, `ALossIsAskedAboutOnceAndNotForgottenByARecovery`, with `25-tracked-ends.docx` | tested, real core, up to the text of the question; the dialog and the banner only compiled |
+| Warning before a save that loses content | `RealCoreTests.EditThatCostsContentWarnsBeforeSaving`, `ALossIsAskedAboutOnceAndNotForgottenByARecovery`, `AnotherLossOfTheSameKindIsAskedAboutAfterAnUndoOrARecovery`, `EditsNeverLowerTheCountOfLosses`, with `25-tracked-ends.docx` | tested, real core, up to the text of the question; the dialog and the banner only compiled |
 | Pending format | `EditorTests.APendingFormatGoesInWithTheNextText`, `AnEmptyLineShowsTheFormatThatTypingContinues` | tested, fake core and real core |
 | Range layout | `EditorTests.AWindowedLayoutChangesNothingButTheCost`, `InteropTests.TypingInALongDocumentNeverLaysOutAllOfIt` | first test on the real core too; the second needs the fake's counters |
 | Pieces and positions of accented text | `EditorTests.MarksAreComposedForDrawingAndNothingAfterThemMoves` | tested; the drawn glyphs not |

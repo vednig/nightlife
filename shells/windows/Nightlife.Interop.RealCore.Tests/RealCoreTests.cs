@@ -588,6 +588,113 @@ public class RealCoreTests
         Assert.False(host.RefreshFidelity().content_loss);
     });
 
+    /// <summary>25-tracked-ends.docx with a second paragraph that has a w:pPrChange, so that two losses look alike in the report.</summary>
+    private static byte[] TwoTrackedFormats()
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Bytes("25-tracked-ends.docx"));
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry("word/document.xml")!;
+            string xml;
+            using (var reader = new StreamReader(entry.Open(), Encoding.UTF8)) xml = reader.ReadToEnd();
+            var paragraph = Regex.Matches(xml, "<w:p>.*?</w:p>").Single(m => m.Value.Contains("w:id=\"51\"")).Value;
+            var last = xml.LastIndexOf("<w:p>", StringComparison.Ordinal);
+            entry.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open(), new UTF8Encoding(false));
+            writer.Write(xml.Insert(last, paragraph.Replace("w:id=\"51\"", "w:id=\"53\"").Replace("w:id=\"42\"", "w:id=\"44\"")));
+        }
+        return stream.ToArray();
+    }
+
+    private static void JoinWithTheOneBefore(DocumentHost host, ulong paragraph)
+    {
+        host.Session.MoveTo(new(paragraph, 0));
+        host.Session.Erase(BoundaryDirection.Previous);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnotherLossOfTheSameKindIsAskedAboutAfterAnUndoOrARecovery(bool recovery) => UiThread.Run(async () =>
+    {
+        using var folder = new TempFolder();
+        using var host = new DocumentHost();
+        var path = folder.File("tracked.docx");
+        host.Open(TwoTrackedFormats(), path);
+        var asked = new List<string>();
+        Task<bool> Yes(string text) { asked.Add(text); return Task.FromResult(true); }
+
+        JoinWithTheOneBefore(host, 2);
+        Assert.True(await host.ConfirmLossAsync(Yes));
+        var first = host.Fidelity.unsupported;
+
+        // Nothing reads the report between the two losses, as when all this takes less than a tick.
+        if (recovery) Assert.Equal(Recovery.Restored, host.Recover());
+        else Assert.True(host.Session.Undo());
+        JoinWithTheOneBefore(host, 4);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.SaveAsync(path));
+        Assert.False(File.Exists(path));
+        Assert.Equal(first!.Where(c => c.handling == "dropped-on-edit"), host.Fidelity.unsupported!.Where(c => c.handling == "dropped-on-edit")); // they do look alike
+        Assert.True(await host.ConfirmLossAsync(Yes));
+        Assert.Equal(2, asked.Count);
+        await host.SaveAsync(path);
+        var xml = DocumentXml(File.ReadAllBytes(path));
+        Assert.Contains("w:id=\"51\"", xml);
+        Assert.DoesNotContain("w:id=\"53\"", xml);
+    });
+
+    [Fact]
+    public void AnUndoWhileTheQuestionIsOpenVoidsTheAnswer() => UiThread.Run(async () =>
+    {
+        using var host = new DocumentHost();
+        host.Open(TwoTrackedFormats(), "tracked.docx");
+        var asked = 0;
+        JoinWithTheOneBefore(host, 2);
+        Assert.True(await host.ConfirmLossAsync(_ =>
+        {
+            if (++asked == 1)
+            {
+                host.Session.Undo();
+                JoinWithTheOneBefore(host, 4);
+            }
+            return Task.FromResult(true);
+        }));
+        Assert.Equal(2, asked);
+    });
+
+    /// <summary>What <see cref="DocumentHost"/> relies on to not ask before every save: without an undo, equal counts are the same losses.</summary>
+    [Fact]
+    public void EditsNeverLowerTheCountOfLosses() => UiThread.Run(async () =>
+    {
+        using var host = new DocumentHost();
+        host.Open(TwoTrackedFormats(), "tracked.docx");
+        var asked = 0;
+        Task<bool> Yes(string text) { asked++; return Task.FromResult(true); }
+        ulong Lost() => (ulong)host.RefreshFidelity().unsupported!.Where(c => c is { construct: "w:pPrChange", handling: "dropped-on-edit" }).Sum(c => (long)c.count);
+
+        JoinWithTheOneBefore(host, 2);
+        Assert.Equal(1ul, Lost());
+        Assert.True(await host.ConfirmLossAsync(Yes));
+        Action[] edits =
+        [
+            () => host.Session.Insert("x"),
+            () => host.Session.Insert("\n"), // splits the joined paragraph
+            () => { host.Session.Select(new(1, 0), new(2, 0)); host.Session.Erase(BoundaryDirection.Next); }, // its first half goes
+            () => { host.Session.Select(new(0, 1), new(1, 13)); host.Session.Erase(BoundaryDirection.Next); }, // and the rest, "deleted break"
+            () => { host.Session.SelectAll(); host.Session.Erase(BoundaryDirection.Next); },
+        ];
+        foreach (var edit in edits)
+        {
+            edit();
+            Assert.Equal(1ul, Lost());
+            Assert.True(await host.ConfirmLossAsync(Yes));
+        }
+        Assert.Equal(1, asked);
+        host.Session.SelectAll();
+        Assert.True(host.Session.Selection.IsEmpty); // the last edit left no text at all
+    });
+
     [Fact]
     public void AParagraphTheCoreCannotEditIsABox()
     {

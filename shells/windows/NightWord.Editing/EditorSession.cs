@@ -169,6 +169,9 @@ public sealed class EditorSession(NightlifeDocument document, bool ranged = true
     /// <summary>Goes up with every change to the text.</summary>
     public int Revision { get; private set; }
 
+    /// <summary>Goes up with every undo and redo.</summary>
+    public int Rewinds { get; private set; }
+
     public event Action<EditorChange>? Changed;
 
     // ---- Caret and selection ----
@@ -395,6 +398,7 @@ public sealed class EditorSession(NightlifeDocument document, bool ranged = true
     private bool Restored(bool did)
     {
         if (!did) return false;
+        Rewinds++;
         // The text the caret stood in may be gone.
         var (caret, anchor) = (Caret, Anchor);
         TextChanged();
