@@ -1,8 +1,11 @@
 # Core build and test results
 
-Measured on 2026-12-30 at commit `0897050`, on macOS 15.8.3 arm64 (Apple M4) with Blood 0.0.26. The output blocks are what
+Measured on 2026-12-30 at commit `986fe57` (contract v1.4), on macOS 15.8.3 arm64 (Apple M4) with Blood 0.0.26. The output blocks are what
 `bridge/build_all.sh`, `bridge/tests/run_tests.sh`, `bridge/tests/android.sh` and `bridge/tests/perf/run.sh` printed, without the checkout path,
 linker warnings and the line for each hostile file.
+
+**From `0897050`, not repeated at `986fe57`:** the runs in the iOS simulator and in the Android emulator, and the speed table. Between the two commits only the version
+number in the core changed, but the v1.4 libraries for iOS and Android are built and checked for their exports, not run.
 
 ## Targets
 
@@ -11,9 +14,9 @@ linker warnings and the line for each hostile file.
 | macos-arm64 | `macos-arm64/libnightlife_core.a` | yes | yes: every test. A dylib also builds and passes the contract test; it is not shipped |
 | macos-x64 | `macos-x64/libnightlife_core.dylib` | yes | contract test, under Rosetta; no Intel Mac |
 | ios-arm64 | `ios-arm64/libnightlife_core.a` | yes | no: there is no device |
-| ios-sim-arm64 | `ios-sim-arm64/libnightlife_core.a` | yes | contract test |
+| ios-sim-arm64 | `ios-sim-arm64/libnightlife_core.a` | yes | contract test, at `0897050` |
 | XCFramework | `NightlifeCore.xcframework` (iOS, iOS simulator, macOS arm64) | yes | as its slices |
-| android-arm64 | `android-arm64/libnightlife_core.so`, copied to `shells/android/.../jniLibs/arm64-v8a/` | yes | contract test, in an emulator with Android 16; no device |
+| android-arm64 | `android-arm64/libnightlife_core.so`, copied to `shells/android/.../jniLibs/arm64-v8a/` | yes | contract test, in an emulator with Android 16, at `0897050`; no device |
 | linux-x64 | `linux-x64/libnightlife_core.a` | yes | **no**: not linked or run, there is no Linux sysroot or machine here |
 | linux-x64 `.so` | none | **fails** | needs a glibc sysroot |
 | windows-x64 DLL | none | **fails** | needs the MSVC CRT import libraries |
@@ -21,28 +24,28 @@ linker warnings and the line for each hostile file.
 The iOS objects are built for iOS 17.4, so an app with an older deployment target gets linker warnings.
 
 ```
-== macos-arm64: OK (18 s)
+== macos-arm64: OK (12 s)
 ok: built nightlife_core -> bridge/out/macos-arm64/libnightlife_core.a
 bridge/out/macos-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-== macos-x64: OK (16 s)
+== macos-x64: OK (15 s)
 ok: built nightlife_core -> bridge/out/macos-x64/libnightlife_core.dylib
 bridge/out/macos-x64/libnightlife_core.dylib: Mach-O 64-bit dynamically linked shared library x86_64
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
 @rpath/libnightlife_core.dylib
-== ios-arm64: OK (21 s)
+== ios-arm64: OK (5 s)
 ok: built nightlife_core -> bridge/out/ios-arm64/libnightlife_core.a
 bridge/out/ios-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-== ios-sim-arm64: OK (26 s)
+== ios-sim-arm64: OK (2 s)
 ok: built nightlife_core -> bridge/out/ios-sim-arm64/libnightlife_core.a
 bridge/out/ios-sim-arm64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
 names: OK, 34 files, 1 libraries
-== android-arm64: OK (12 s)
+== android-arm64: OK (10 s)
 ok: built nightlife_core -> bridge/out/android-arm64/libnightlife_core.so
 bridge/out/android-arm64/libnightlife_core.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, stripped
 exports: 28 nl_* functions, same as nightlife.h
@@ -54,7 +57,7 @@ names: OK, 34 files, 1 libraries
   0x0000000000000001 (NEEDED)          Shared library: [libc.so]
   0x000000000000000e (SONAME)          Library soname: [libnightlife_core.so]
 copied to shells/android/app/src/main/jniLibs/arm64-v8a
-== linux-x64: OK (24 s)
+== linux-x64: OK (4 s)
 ok: built nightlife_core -> bridge/out/linux-x64/libnightlife_core.a
 bridge/out/linux-x64/libnightlife_core.a: current ar archive
 exports: 28 nl_* functions, same as nightlife.h
@@ -120,56 +123,54 @@ ok listed=0 picked=101 executed=89 passed=101 failed=0 skipped=0 refused=0 cache
 ok: built nightlife_core -> bridge/out/test/libcore.a
 == contract: ok
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2580 checks, 0 failures
+contract_test: 2583 checks, 0 failures
 roundtrip: 19 files, 71 parts byte-identical when saved unedited; an edit changes only the main part and loses no element;
 splitting, joining and formatting keep the XML valid, the text whole and ids unique
-live heap: 302224 bytes, 24176 more with a context and an empty document
-live heap after 200 open-edit-save-free cycles over the corpus: +791040 bytes
-seed 5, resident MB: 23 23 23 23 23 24 24 24 24 24 end 24
-live heap at the end, everything freed: +1040512 bytes
+live heap: 308608 bytes, 24272 more with a context and an empty document
+live heap after 200 open-edit-save-free cycles over the corpus: +628384 bytes
+seed 5, resident MB: 16 17 17 17 17 17 17 18 18 18 end 18
+live heap at the end, everything freed: +939264 bytes
 rearranged XML: 11709 files, 7925 opened, edited, saved and read back
 fuzz_api: seed 5, 500000 ops, 2356071 calls, 0 failures; statuses: 0:1901973 1:152748 2:4465 3:6914 4:9810 5:1791 6:56951 7:221419
 == trap_probe: ok
 ok: built nightlife_core -> bridge/out/test/libprobe.a
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 trap probe: status 0, trap code 4, message "trap: bounds_check in nightlife_core:nightlife.bridge.out_of_bounds at bridge/trap_probe.blood:13: index 5 out of bounds for len 1"
-contract_test: 2763 checks, 0 failures
+contract_test: 2766 checks, 0 failures
 == dylib: ok
 ok: built nightlife_core -> bridge/out/test/macos-arm64/libcore.dylib
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2580 checks, 0 failures
+contract_test: 2583 checks, 0 failures
 == macos_x64: ok
 ok: built nightlife_core -> bridge/out/test/macos-x64/libcore.dylib
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2580 checks, 0 failures
-== ios_sim: ok
+contract_test: 2583 checks, 0 failures
+== ios_sim: NOT RUN
 ok: built nightlife_core -> bridge/out/test/ios/libcore.a
-digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-contract_test: 2580 checks, 0 failures
+built, but not run (--no-device)
 == same_bytes: ok
-contract.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-trap_probe.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-dylib.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-macos_x64.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
-ios_sim.log:digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
+contract: digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
+trap_probe: digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
+dylib: digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
+macos_x64: digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
 == fuzz: ok
 ok: built nightlife_core -> bridge/out/test/libcore_asan.a
 planted leak found: FUZZ FAILURE seed=1 op=0: the heap grows with every open-edit-save cycle (status 0, trap 0: -)
 live heap: 46090 bytes, 29400 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 1, resident MB: 302 310 386 393 270 272 365 398 410 412 end 414
+seed 1, resident MB: 385 421 453 480 499 500 450 450 445 434 end 416
 live heap at the end, everything freed: +148 bytes
 rearranged XML: 2403 files, 1629 opened, edited, saved and read back
 fuzz_api: seed 1, 100000 ops, 494094 calls, 0 failures; statuses: 0:402960 1:29842 2:900 3:1365 4:2499 5:708 6:11607 7:44213
 live heap: 46090 bytes, 29400 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 2, resident MB: 305 304 394 401 252 272 356 397 412 413 end 412
-live heap at the end, everything freed: +220 bytes
+seed 2, resident MB: 385 418 457 482 501 502 447 448 448 440 end 413
+live heap at the end, everything freed: +148 bytes
 rearranged XML: 2291 files, 1540 opened, edited, saved and read back
 fuzz_api: seed 2, 100000 ops, 481803 calls, 0 failures; statuses: 0:390911 1:31168 2:895 3:1336 4:2496 5:678 6:11263 7:43056
 live heap: 46090 bytes, 29400 more with a context and an empty document
 live heap after 200 open-edit-save-free cycles over the corpus: +0 bytes
-seed 3, resident MB: 340 275 379 386 285 283 370 396 407 408 end 410
+seed 3, resident MB: 385 424 458 490 499 498 447 445 441 428 end 412
 live heap at the end, everything freed: +148 bytes
 rearranged XML: 2357 files, 1609 opened, edited, saved and read back
 fuzz_api: seed 3, 100000 ops, 502823 calls, 0 failures; statuses: 0:410194 1:30066 2:939 3:1374 4:2446 5:696 6:11427 7:45681
@@ -178,7 +179,7 @@ native_width: 40 widths, 0 outside 0.5 pt and 0.5%, largest difference 0.002 pt 
 limits: 76 hostile files, 113 runs, all within bounds
 ```
 
-In the Android emulator:
+In the Android emulator, at `0897050`:
 
 ```
 digest of layouts, reports and saved files: a93e2220379adfba (61820 bytes)
@@ -201,10 +202,10 @@ Android 16, arm64-v8a, sdk_gphone64_arm64
 
 - **Hostile files.** `tests/corpus/hostile.py` makes 76 small files that would exhaust a reader, those of the security review among them.
   Each must open or be refused within 2 s and 512 MB of memory; after an edit, accepted or refused, it must save and open again. The slowest open
-  took 0.8 s and the largest peak was 421 MB, on this Mac. In a paragraph of 200,000 pictures the slowest key took 84 ms on mains power with other
-  builds running, and 44 to 47 ms in three runs outside the suite. The bound of 100 ms was missed in two runs before this one, on battery in Low Power Mode
+  took 1.3 s and the largest peak was 427 MB, on this Mac. In a paragraph of 200,000 pictures the slowest key took 88 ms on mains power with other
+  builds running, and 44 to 47 ms in three runs outside the suite. The bound of 100 ms was missed in two runs of `0897050`, on battery in Low Power Mode
   with an emulator running beside it: 110 to 118 ms. The core of the last review, `727bce5`, took as long in turns with this one (medians 124 and 125 ms).
-- **One after the other.** The block above is `run_tests.sh --serial`. Without it the steps run side by side, but Blood builds and tests take turns through
+- **One after the other.** The block above is `run_tests.sh --serial --no-device`; `--no-device` builds the iOS test and does not run it. Without it the steps run side by side, but Blood builds and tests take turns through
   a lock (`blood_alone` in `bridge/env.sh`), also with those of another terminal: at the same time they stopped each other at Blood's build cache. A
   build that fails now fails its step; before, only the end of its output was looked at.
 - **Edits without copies.** The model plans an edit, knows what it will copy, and then moves what stays. The earlier functions that copied the whole
