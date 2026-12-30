@@ -45,6 +45,13 @@ MORE = {
     "sec23-pictures-1800": ["clear letter keys:100 save reopen", "clear undo save reopen"],
     "sec24-text-7m": ["enter:2000000 enter:1000 enter:1 save reopen", "enter:3000000 save reopen", "halve save reopen"],
     "joined-names": ["delete:1:1 save report undo reopen"],
+    "ff18-ends-many": ["enter:0 letter save reopen"],
+    "ff18-ends-each": ["delete:0:1 enter:0 save report undo reopen"],
+    "ff16-runs": ["enter:1 delete:0:2 save report reopen"],
+    "ff14-locked": [KEYS],
+    "ff14-prompts": [KEYS],
+    "ff14-prompts-deep": [KEYS],
+    "ff15-ascii": [KEYS],
 }
 # Tighter than the bounds above: {step: ms}, "peak": MB, "open": ms, "status": what open must return.
 TIGHT = {
@@ -79,8 +86,14 @@ TIGHT = {
     "sec24-text-7m": {"status": OK, "peak": 200},
     "joined-names": {"status": OK, "edits": True},
     "ba01-spaces-2m": {"status": OK, "edits": True},
+    "ff18-ends-each": {"status": OK},
+    "ff16-runs": {"status": OK},
+    "ff14-locked": {"status": OK},
+    "ff14-prompts": {"status": OK, "edits": True},
+    "ff13-spaces": {"status": OK, "edits": True},
+    "ff15-ascii": {"status": OK, "edits": True},
 }
-FILES = 76
+FILES = 86
 
 
 def run(binary, path, steps):

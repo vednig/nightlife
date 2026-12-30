@@ -185,7 +185,13 @@ priv fn tag_attributes(b: [u8], from: u64, to: u64) -> Vec<(str, str)> {
 /// Is prefix `p` used in `raw`? May say yes for look-alike text, which is harmless.
 priv fn uses(raw: str, p: str) -> bool {
     let b: [u8] = raw
-    std.bytes.find(b, 0, b.len(), "$p:") < b.len()
+    let i: u64 = 0
+    loop {
+        i = std.bytes.find_byte(b, i, b.len(), ':')
+        if i == b.len() { return false }
+        if std.bytes.ends_with(b[..i], p) { return true }
+        i += 1
+    }
 }
 
 /// Has `raw` an element without a prefix?
@@ -229,6 +235,7 @@ pub fn Scopes.place(s: Scopes, raw: str, close: str, id: u32, w: Place) -> str {
     if w.over.len() == 0 && w.id == id { return raw.clone() }
     let b: [u8] = raw
     if b.len() < 2 || b[0] != '<' || b[1] == '/' || b[1] == '!' || b[1] == '?' { return raw.clone() }
+    if w.over.len() == 0 && w.id == 0 && s.only_declares(id) { return s.place_outside(raw, close, id) }
     // Only a name declared on one of the two sides can mean something else.
     let names = [a.0.clone() for a in s.names(id)]
     for a in s.names(w.id) { if !names.any({ x => x == a.0 }) { names.push(a.0.clone()) } }
@@ -271,6 +278,67 @@ pub fn Scopes.place(s: Scopes, raw: str, close: str, id: u32, w: Place) -> str {
     if extra.len() == 0 { return raw.clone() }
     let out = raw[..name_end].clone()
     out.push(attr_text(extra))
+    out.push(raw[name_end..])
+    out
+}
+
+/// Has scope `id` nothing but declarations? Other bindings depend on each other.
+priv fn Scopes.only_declares(s: Scopes, id: u32) -> bool {
+    let at = id
+    while at != 0 {
+        for a in s.list[at.to_u64()].names { if !is_declaration(a.0) { return false } }
+        at = s.list[at.to_u64()].parent
+    }
+    true
+}
+
+const MAX_SHORT: u64 = 1024
+
+/// The words before the colons in `raw` and `close`, each once: a prefix is used if one of them ends with it.
+priv fn prefix_ends(raw: str, close: str) -> Vec<str> {
+    let out: Vec<str> = []
+    add_prefix_ends(raw, mut out)
+    add_prefix_ends(close, mut out)
+    out
+}
+
+priv fn add_prefix_ends(b: [u8], mut out: Vec<str>) {
+    for i in 0..b.len() {
+        if b[i] != ':' { continue }
+        let from = i
+        while from > 0 && b[from - 1] != '<' && b[from - 1] != '/' && b[from - 1] != ':' && !is_space(b[from - 1]) { from -= 1 }
+        let word = std.text.from_utf8_lossy(b[from..i])
+        if !out.any({ x => x == word }) { out.push(move word) }
+    }
+}
+
+/// `Scopes.place` for the scope of the body's children, from one with only declarations: looks at each just once, as a file may have
+/// this markup in every paragraph.
+priv fn Scopes.place_outside(s: Scopes, raw: str, close: str, id: u32) -> str {
+    let (name_end, stop) = first_tag(raw)
+    let extra: Vec<(str, str)> = []
+    // Markup this short is searched for prefixes once, not once for each name.
+    let short = raw.len() + close.len() < MAX_SHORT
+    let ends: Vec<str> = if short { prefix_ends(raw, close) } else { [] }
+    let at = id
+    while at != 0 {
+        for a in s.list[at.to_u64()].names {
+            let used = if a.0 == "xmlns" { uses_default(raw) || uses_default(close) }
+                else if short { ends.any({ x => x.ends_with(a.0[6..]) }) }
+                else { uses(raw, a.0[6..]) || uses(close, a.0[6..]) }
+            // What an inner declaration of the name says is what counts.
+            if !used || extra.any({ x => x.0 == a.0 }) { continue }
+            extra.push((a.0.clone(), a.1.clone()))
+        }
+        at = s.list[at.to_u64()].parent
+    }
+    if extra.len() == 0 { return raw.clone() }
+    let b: [u8] = raw
+    let have = [std.text.from_utf8_lossy(b[x.name..x.name_end]) for x in attr_spans(b, name_end, stop)]
+    let needed = [(a.0.clone(), a.1.clone()) for a in extra if !have.any({ x => x == a.0 }) && s.outer.lookup_str(a.0) != .Some(a.1.clone())]
+    if needed.len() == 0 { return raw.clone() }
+    let out = raw[..name_end].clone()
+    out.push(attr_text(needed))
     out.push(raw[name_end..])
     out
 }

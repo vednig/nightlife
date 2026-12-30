@@ -395,11 +395,17 @@ test "the halves of a paragraph with tracked changes of its own get ids of their
     // The new line break was not deleted by anybody; what is recorded about the format holds for both.
     for id in 1..6 { assert xml.split("w:id=\"$id\"").len() == 2 }
     assert xml.split("<w:del ").len() == 2 && xml.split("<w:rPrChange ").len() == 3 && xml.split("<w:pPrChange ").len() == 3
-    // However many there are, there is room for them.
-    let many = doc_of("<w:p><w:pPr><w:rPr>${"<w:ins w:id=\"1\"/>".repeat(2_000)}</w:rPr></w:pPr><w:r><w:t>abc</w:t></w:r></w:p>")?
-    change(mut many, { mut m => try m.insert_text(0, 1, "\n") })?
+    // One of each kind is all that the format has: there is room for them. A paragraph with more is kept as it is.
+    let four = "<w:ins w:id=\"1\"/><w:del w:id=\"1\"/><w:moveFrom w:id=\"1\"/><w:moveTo w:id=\"1\"/>"
+    let full = doc_of("<w:p><w:pPr><w:rPr>$four</w:rPr></w:pPr><w:r><w:t>abc</w:t></w:r></w:p>")?
+    change(mut full, { mut m => try m.insert_text(0, 1, "\n") })?
     let hits: u64 = 0
-    assert shortcut_holds(many, mut hits)? && saves(many)
+    assert shortcut_holds(full, mut hits)? && saves(full)
+    let odd = "<w:p><w:pPr><w:rPr>$four<w:ins w:id=\"1\"/></w:rPr></w:pPr><w:r><w:t>abc</w:t></w:r></w:p>"
+    let many = doc_of("$odd<w:p><w:r><w:t>d</w:t></w:r></w:p>")?
+    assert many.doc.paragraph(0)?.text() == "d"
+    change(mut many, { mut m => try m.insert_text(0, 1, "e") })?
+    assert xml_of(many)?.contains(odd) && xml_of(many)?.contains("de")
     // Joined again, there is one of each, as before.
     change(mut d, { mut m => try m.delete_text(0, 1, 1) })?
     assert xml_of(d)?.contains(props) && xml_of(d)?.split("w:id=").len() == 4

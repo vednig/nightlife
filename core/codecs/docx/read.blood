@@ -304,7 +304,7 @@ priv fn find_props(t: Tree, n: Names, i: u64) -> (bool, Option<u64>) {
         if n.is(t, c, "pPr") {
             if is_crowded(t, c) { return (true, .None) }
             let x = t.first(c)
-            while x < t.end(c) { if n.is(t, x, "rPr") && is_crowded(t, x) { return (true, .None) }; x = t.next(x) }
+            while x < t.end(c) { if n.is(t, x, "rPr") && (is_crowded(t, x) || has_many_ends(t, n, x)) { return (true, .None) }; x = t.next(x) }
             if first.is_none() { first = .Some(c) }
         }
         c = k.close.to_u64() + 1
@@ -314,6 +314,23 @@ priv fn find_props(t: Tree, n: Names, i: u64) -> (bool, Option<u64>) {
 
 /// A tag with less behind its name is too short for more than `MAX_DECLARED` declarations.
 const LEAST_CROWDED: u64 = MAX_DECLARED * 8
+
+/// Most tracked changes of one paragraph end: the format has four kinds, and one of each.
+const MAX_ENDS: u64 = 4
+
+/// Has the paragraph mark's `w:rPr` `i` more of them? They are held apart, each with the declarations it needs.
+priv fn has_many_ends(t: Tree, n: Names, i: u64) -> bool {
+    let found: u64 = 0
+    let c = t.first(i)
+    while c < t.end(i) && found <= MAX_ENDS {
+        if is_end_change(n, t, c) { found += 1 }
+        c = t.next(c)
+    }
+    found > MAX_ENDS
+}
+
+/// Is node `i` in a paragraph mark's `w:rPr` a tracked change of the paragraph's end?
+priv fn is_end_change(n: Names, t: Tree, i: u64) -> bool { n.is(t, i, "ins") || n.is(t, i, "del") || n.is(t, i, "moveFrom") || n.is(t, i, "moveTo") }
 
 priv fn is_crowded(t: Tree, i: u64) -> bool {
     if (t.nodes[i].end - t.nodes[i].name_end).to_u64() < LEAST_CROWDED { return false }
@@ -433,10 +450,11 @@ priv fn take_ends(t: Tree, mut r: Reader, i: u64, scope: u32, mut ends: str, mut
     let below = scope
     let c = t.first(i)
     while c < t.end(i) {
-        let local = r.n.local(t, c) ?? ""
-        if is_revision(local) && local != "rPrChange" {
+        if is_end_change(r.n, t, c) {
             if from == 0 { below = r.below(scope, t.attributes(i), mut items) }
-            ends.push(r.scopes.place(t.raw(c), "", below, Place.at(0)))
+            let one = t.raw(c)
+            if below != 0 && !only_main(r.n, one) { one = r.scopes.place(one, "", below, Place.at(0)) }
+            ends.push(one)
             let s = t.span(c)
             out.push(raw[from..s.start - start])
             from = s.end - start

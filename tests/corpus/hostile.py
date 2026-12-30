@@ -144,6 +144,24 @@ def files():
     picture = '<w:r><w:drawing><x:inline xmlns:x="urn:x"><x:docPr descr="' + "alt text. " * 150 + '"/></x:inline></w:drawing></w:r>'
     yield "sec23-pictures-1800", package(f"<w:p>{picture}{line}</w:p>" * 1800)
     yield "sec24-text-7m", package("<w:p><w:r><w:t>" + "a" * 7_000_000 + "</w:t></w:r></w:p>")
+    # reports/round-3/format-fidelity.json: what the corrections have to hold for each element.
+    names = "".join(f' xmlns:p{i}="urn:{i}"' for i in range(32))
+    odd = '<w:ins p1:a=""/>' * 2_500_000
+    yield "ff18-ends-odd", package(f"<w:p><w:pPr><w:rPr{names}>{odd}</w:rPr></w:pPr></w:p>{text}")
+    yield "ff18-ends-many", package(f'<w:p><w:pPr><w:rPr{names}>{"<w:ins/>" * 1_000_000}</w:rPr></w:pPr></w:p>{text}')
+    end = "".join(f"<w:{kind} p1:a='' p31:b=''/>" for kind in ("ins", "del", "moveFrom", "moveTo"))
+    yield "ff18-ends-each", package(f"<w:p><w:pPr><w:rPr{names}>{end}</w:rPr></w:pPr></w:p>" * 25_000)
+    yield "ff16-runs", package("".join(f'<w:p><w:r xmlns:z="{i}"><w:rPr><z:a/></w:rPr><w:t>a</w:t></w:r></w:p>' for i in range(150_000)))
+    for name, flag in [("ff14-locked", '<w:lock w:val="contentLocked"/>'), ("ff14-prompts", "<w:showingPlcHdr/>")]:
+        control = f"<w:sdt><w:sdtPr>{flag}</w:sdtPr><w:sdtContent><w:r><w:t>b</w:t></w:r></w:sdtContent></w:sdt>"
+        yield name, package(f"<w:p><w:r><w:t>a</w:t></w:r>{control * 40_000}</w:p>")
+        start, end = control.split("<w:r><w:t>b</w:t></w:r>")
+        inside = "<w:r><w:t>b</w:t><w:sym/></w:r>" * 20_000
+        yield name + "-deep", package(f"<w:p><w:r><w:t>a</w:t></w:r>{start * 60}{inside}{end * 60}</w:p>")
+    yield "ff13-spaces", package("", main=f'<w:document xmlns:w="{W}" xml:space="preserve"><w:body><w:p>'
+                                 + '<w:r xml:space="default"><w:t> a </w:t></w:r><w:r><w:t> b </w:t></w:r>' * 40_000 + "</w:p></w:body></w:document>")
+    yield "ff15-ascii", package("", main=f'<?xml version="1.0" encoding="us-ascii"?><w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>'
+                                + "&#233;" * 1_500_000 + "</w:t></w:r></w:p></w:body></w:document>")
     # Scanning costs that grow with the square of something.
     yield "nested-names", package("<w:p>" + "".join(f'<a xmlns:p{i}="u">' for i in range(20_000)) + "<w:x/>" + "</a>" * 20_000 + "<w:r><w:t>a</w:t></w:r></w:p>")
     # Joined with the paragraph before, every run may have to declare what the containers declared.

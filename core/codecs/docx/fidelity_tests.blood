@@ -298,10 +298,37 @@ test "FF-015, FF-018: the budget covers character references and declarations th
         assert shortcut_holds(ascii, mut hits)? && saves(ascii)
     }
     // The names that the marks use mean something else in the properties they come into.
-    let marks = "<w:ins w:id=\"1\" w:author=\"A\" z:a=\"1\"/>".repeat(20)
+    let marks = "<w:ins w:id=\"1\" w:author=\"A\" z:a=\"1\"/>".repeat(4)
     let root = " xmlns:z=\"urn:${"u".repeat(900)}\""
     let d = doc_in(root, "<w:p><w:pPr xmlns:z=\"urn:p\"><w:jc w:val=\"left\" z:a=\"1\"/></w:pPr>${plain("a")}</w:p><w:p><w:pPr><w:rPr>$marks</w:rPr><w:sectPr z:a=\"1\"/></w:pPr>${plain("b")}</w:p>")?
     change(mut d, { mut m => try m.delete_text(0, 1, 1) })?
-    assert xml_of(d)?.split("<w:ins xmlns:z=\"urn:uuu").len() == 21 && xml_of(d)?.contains("<w:sectPr xmlns:z=\"urn:uuu")
+    assert xml_of(d)?.split("<w:ins xmlns:z=\"urn:uuu").len() == 5 && xml_of(d)?.contains("<w:sectPr xmlns:z=\"urn:uuu")
     assert shortcut_holds(d, mut hits)? && saves(d)
+}
+
+test "FF-016, FF-018: markup moved out to the body gets the same declarations by the short way and the long one" {
+    let root = "<w:document xmlns:w=\"$W_NS\" xmlns:o=\"urn:o\" xmlns:s=\"urn:same\"><w:body/></w:document>"
+    let t = Tree.parse(std.bytes.of_str(root))?
+    let s = Scopes.new(t, 0, 1)
+    let outer = s.below(0, [("xmlns:a", "urn:a"), ("xmlns:b", "urn:b"), ("xmlns:o", "urn:other"), ("xmlns:s", "urn:same"), ("xmlns", "urn:d")])
+    let inner = s.below(outer, [("xmlns:a", "urn:inner"), ("xmlns:ba", "urn:ba"), ("xmlns:o", "urn:o")])
+    // Always differs from the body, so the long way is taken, but no markup uses it.
+    let long = Place { id: 0, over: [("xmlns:unused", "urn:u")] }
+    let changed: u64 = 0
+    for raw in [
+        "<w:ins/>", "<w:ins a:x=\"1\"/>", "<w:ins ba:x=\"1\"/>", "<w:ins b:x=\"1\" a:x='2'/>", "<w:ins o:x=\"\" s:x=\"\"/>", "<plain/>", "<w:p><plain/><a:x/></w:p>",
+        "<a:x xmlns:a=\"urn:own\"><b:y/></a:x>", "<w:x w:type=\"b:Name\">a: b</w:x>", "<w:x w:y=\"a\">::ba:</w:x>",
+    ] {
+        for id in [outer, inner] {
+            // The second one is too long for the list of prefixes.
+            for whole in [raw.clone(), "<w:t>$raw${"-".repeat(1_100)}</w:t>"] {
+                for close in ["", "</b:z>"] {
+                    let short = s.place(whole, close, id, Place.at(0))
+                    assert short == s.place(whole, close, id, long)
+                    if short != whole { changed += 1 }
+                }
+            }
+        }
+    }
+    assert changed > 40
 }
