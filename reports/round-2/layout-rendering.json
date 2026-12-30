@@ -1,0 +1,25 @@
+{
+  "critic": "layout-rendering",
+  "round": 2,
+  "target": "t3/docx-core-bridge-slice@986fe57 (head e415705; built library from target worktree)",
+  "score": 84,
+  "verdict": "CANNOT_RUN",
+  "findings": [
+    {
+      "id": "LR-010",
+      "severity": "nit",
+      "area": "cross-platform determinism coverage",
+      "evidence": "docs/ORCHESTRATION.md: host facts; command bridge/tests/run_tests.sh --serial --no-device reports ios_sim NOT RUN; host uname reports Darwin arm64",
+      "expected": "Display-list bytes match on macOS, Windows, Linux, Android, and iOS before cross-platform determinism is accepted.",
+      "actual": "The core contract digest matches across macOS arm64 and x86_64/Rosetta (a93e2220379adfba), and repeated macOS contract runs match. The iOS static library builds but is not run under the required --no-device setting. Windows, Linux, Android, and iOS runtime layout evidence is unavailable in this host session.",
+      "repro": "On this macOS arm64 host run `bridge/tests/run_tests.sh --serial --no-device`; inspect the ios_sim NOT RUN output and compare the contract digest lines. No Windows/Linux host or Android/iOS device runtime is available for this review.",
+      "required_fix": "Run the same layout corpus on Windows, Linux, Android, and iOS runtimes and compare serialized display-list bytes to the macOS ARM64 and x86_64 results.",
+      "acceptance_test": "Each platform records the same SHA-256 over the same corpus, and repeat runs on each platform are byte-identical."
+    }
+  ],
+  "novel_probes": [
+    "Built a scratch C probe creating 300 paragraphs, requested eight adjacent y ranges including exact and interior boundaries, and compared each range's lines with the full display list filtered by the contract's intersection rule. All eight slices matched; every range returned pages=7, total_h=5544000, rev=1.",
+    "Repeated bridge/out/test/contract_test tests/corpus/docx twice on the same built ARM64 core; both emitted digest a93e2220379adfba (61820 bytes). The bridge suite also reports the identical digest for contract, trap-probe, native ARM64 dylib, and x86_64/Rosetta dylib runs.",
+    "LR-001..009 re-verification: core tests cover zero-advance combining/default-ignorable scalars and equal NFC/NFD widths in all four faces; the CoreText probe reports 40 widths within 0.5 pt and 0.5% (largest NFC difference 0.002 pt); 2,000,000-space layout succeeds; dash and existing hyphen breaks, grapheme boundaries, page breaks, document page geometry, and hanging spaces have passing named tests. Range and 64 MiB behavior are covered by core/bridge suites."
+  ]
+}
