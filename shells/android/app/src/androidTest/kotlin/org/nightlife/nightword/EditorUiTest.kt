@@ -244,7 +244,11 @@ class EditorUiTest {
         }
     }
 
-    private fun awaitKeyboardGone() = await("the keyboard to be put away") { keyboardBounds() == null }
+    /** Compose draws a dialog only while the test keeps in step with it, so each look waits for that first. */
+    private fun awaitKeyboardGone() = await("the keyboard to be put away") {
+        compose.waitForIdle()
+        keyboardBounds() == null
+    }
 
     /**
      * A finger on the middle of [tag]. Compose's own click is handed to the dialog's window directly, so
@@ -597,6 +601,7 @@ class EditorUiTest {
         awaitKeyboardGone()
         tapOnScreen("cancel")
         await("the dialog to close") { onActivity { it.editor.dialog == null } }
+        compose.waitForIdle()
         await("window focus") { onActivity { it.hasWindowFocus() } }
         showKeyboard()
         compose.onNodeWithTag("file").performClick()
