@@ -1,0 +1,4 @@
+{
+  "xaml": "<Button Content=\"Open\" Background=\"#FFFFFF\" />",
+  "theme": "hard-coded light"
+}

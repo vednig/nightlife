@@ -1,0 +1,12 @@
+{
+  "commands": [
+    {
+      "key": "Ctrl+B",
+      "action": "insert_table"
+    },
+    {
+      "key": "Ctrl+B",
+      "action": "bold"
+    }
+  ]
+}

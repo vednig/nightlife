@@ -1,0 +1,291 @@
+{
+  "critic": "platform-linux",
+  "round": 3,
+  "target": "t3/build-linux-gtk-shell@d9a66f3",
+  "score": 84,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "PL-001",
+      "severity": "blocker",
+      "area": "dirty-document replacement",
+      "evidence": "shells/linux/src/nl_window.c:456 and shells/linux/src/main.c:62",
+      "expected": "Dirty New/Open must ask Save, Discard, or Cancel before replacement.",
+      "actual": "FIXED: New/Open route through the dirty guard; command-line opens on an existing dirty window request the guarded open.",
+      "repro": "Inspect request_new/request_open_path and the existing-window command-line path; CTest Release build passed.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "New/Open on a dirty document; respond Cancel, then Discard and Save."
+    },
+    {
+      "id": "PL-002",
+      "severity": "blocker",
+      "area": "document scrolling",
+      "evidence": "shells/linux/src/nl_canvas.c:600 and shells/linux/src/nl_window.c:209",
+      "expected": "The full document and caret must be reachable by scrolling.",
+      "actual": "FIXED in source: canvas reports stacked document size and scrolls caret into view. Runtime observation on Quartz only.",
+      "repro": "Open a multipage fixture, scroll to the end, then move caret to the final paragraph.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "On Linux, assert adjustment upper exceeds page size and end caret is visible."
+    },
+    {
+      "id": "PL-003",
+      "severity": "blocker",
+      "area": "AT-SPI text buffer termination",
+      "evidence": "shells/linux/src/nl_canvas.c:1300",
+      "expected": "Text slices passed through GTK AT-SPI must be NUL-terminated.",
+      "actual": "FIXED at API level: accessible text returns an owned NUL-terminated byte slice; test_canvas passes. AT-SPI transport unverified.",
+      "repro": "Run CTest; query GtkAccessibleText get_contents for empty and nonempty ranges.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux AT-SPI GetText returns exact UTF-8 slices without trailing garbage."
+    },
+    {
+      "id": "PL-004",
+      "severity": "blocker",
+      "area": "Carlito font packaging",
+      "evidence": "shells/linux/CMakeLists.txt:158 and shells/linux/src/nl_canvas.c:153",
+      "expected": "Bundle all Carlito faces and resolve from executable/install data paths.",
+      "actual": "FIXED: assets/fonts are copied beside binary and installed; source no longer searches developer paths.",
+      "repro": "Run Release build and font test; hide system font and launch installed binary.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux clean install resolves all four bundled Carlito faces."
+    },
+    {
+      "id": "PL-005",
+      "severity": "major",
+      "area": "atomic save permissions and symlinks",
+      "evidence": "shells/linux/src/nl_file_io.c:84",
+      "expected": "Atomic save preserves mode, follows symlink target, and leaves original intact if temp creation fails.",
+      "actual": "FIXED by POSIX temp+fsync+rename implementation with symlink resolution and mode preservation; CTest atomic-save case passed on Quartz.",
+      "repro": "Run the atomic-save test; additionally test 0600, symlink, and unwritable target directory.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux verifies permissions, symlink target update, and original retention on forced temp failure."
+    },
+    {
+      "id": "PL-006",
+      "severity": "major",
+      "area": "visible command-line open errors",
+      "evidence": "shells/linux/src/main.c:68",
+      "expected": "Failed command-line open displays the core error in the application.",
+      "actual": "FIXED in source: calls night_word_window_show_error after presenting window.",
+      "repro": "Launch with corrupt DOCX and inspect the dialog.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux/Xvfb command-line negative fixture shows the core error dialog."
+    },
+    {
+      "id": "PL-007",
+      "severity": "major",
+      "area": "asset paths and installation",
+      "evidence": "shells/linux/CMakeLists.txt:158",
+      "expected": "App assets resolve independently of current working directory and have install rules.",
+      "actual": "FIXED in source: generated GResource plus install rules for binary and fonts.",
+      "repro": "Install to prefix, launch from empty CWD, inspect icons/CSS.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux clean-prefix smoke launch from /tmp loads all packaged assets."
+    },
+    {
+      "id": "PL-008",
+      "severity": "major",
+      "area": "unsupported table visibility and fidelity messaging",
+      "evidence": "shells/linux/src/nl_window.c:156 and shells/linux/src/nl_canvas.c:1880",
+      "expected": "Unsupported non-rendered content must be explicitly identified; placeholders must be visible and accessible.",
+      "actual": "FIXED for supported placeholder-rendered blocks; details distinguish placeholder-rendered and not-rendered handling. CTest passed.",
+      "repro": "Open 03-table.docx and inspect placeholder and Details.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux AT tree and visible canvas expose every block with honest preservation status."
+    },
+    {
+      "id": "PL-009",
+      "severity": "major",
+      "area": "zoom reflow",
+      "evidence": "shells/linux/src/nl_canvas.c:2040",
+      "expected": "Zoom magnifies the existing page layout without changing line breaks.",
+      "actual": "FIXED in source: layout uses document width independent of zoom; Quartz test suite passed.",
+      "repro": "Compare layout run positions at zoom 0.5, 1, 2, and 4.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux display-list line breaks and positions remain identical across zoom values."
+    },
+    {
+      "id": "PL-010",
+      "severity": "major",
+      "area": "system text scaling",
+      "evidence": "shells/linux/src/nl_canvas.c:183 and shells/linux/src/nl_canvas.c:2100",
+      "expected": "Document text honors GTK system DPI/text scale.",
+      "actual": "FIXED in source: uses gtk-xft-dpi and listens for setting changes.",
+      "repro": "Double gtk-xft-dpi and compare rendered size.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux setting change scales canvas and glyphs without reflowing lines."
+    },
+    {
+      "id": "PL-011",
+      "severity": "major",
+      "area": "accessible text change announcements",
+      "evidence": "shells/linux/src/nl_canvas.c:767 and shells/linux/src/nl_canvas.c:1490",
+      "expected": "Text changes, multiline role, and visual-line granularity must be exposed.",
+      "actual": "FIXED in source: update_contents calls across mutation paths, multi-line text-box property, and visual-line handling; AT-SPI transport not run.",
+      "repro": "Run CTest accessibility case; perform insert/delete/undo/new/open and inspect text interface.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux AT-SPI receives matching change events and line granularity."
+    },
+    {
+      "id": "PL-012",
+      "severity": "major",
+      "area": "mouse drag selection",
+      "evidence": "shells/linux/src/nl_canvas.c:2200",
+      "expected": "Primary-button drag selects text and autoscrolls.",
+      "actual": "FIXED in source: GtkGestureDrag selection path is present; Quartz CTest passed.",
+      "repro": "Drag across text and beyond viewport.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux simulated drag yields expected byte range and autoscroll."
+    },
+    {
+      "id": "PL-013",
+      "severity": "major",
+      "area": "single-call range deletion",
+      "evidence": "shells/linux/src/nl_canvas.c:809 and shells/linux/tests/test_bridge_traps.c:463",
+      "expected": "Delete a multi-paragraph selection with one core call whose byte length includes each paragraph break; shell must not synthesize joins.",
+      "actual": "FIXED: one nl_bridge_txn_delete_text call. The length formula was checked for paragraph-edge endpoints, empty paragraphs, multibyte UTF-8 byte offsets, reversed selection, and document-end selection. Representative 3-paragraph behavior passed both real-core canvas CTest and instrumented stub call-count test; edge cases were formula-reviewed, not each independently executed.",
+      "repro": "Release build + CTest; select reversed and forward ranges with boundaries at empty paragraphs, multibyte text, and document end; assert one delete call and resulting text.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux real-core integration test covers all listed edge cases and asserts exactly one delete call per selection."
+    },
+    {
+      "id": "PL-014",
+      "severity": "minor",
+      "area": "keyboard navigation and command registry",
+      "evidence": "shells/linux/src/nl_canvas.c:1500 and shells/linux/src/nl_window.c:800",
+      "expected": "Required navigation/shortcuts use shared registry; unsupported commands are documented.",
+      "actual": "FIXED per current source and shell README: visual-line Home/End, vertical/page navigation and clipboard commands are implemented; CTest passed.",
+      "repro": "Run documented shortcuts and compare registry actions.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux keyboard and registry integration tests cover listed commands."
+    },
+    {
+      "id": "PL-015",
+      "severity": "minor",
+      "area": "save and close flow",
+      "evidence": "shells/linux/src/nl_window.c:420",
+      "expected": "Choosing Save from dirty-close prompt saves, then completes the pending close; Save As proposes current name.",
+      "actual": "FIXED per round-2 disposition; current save response routes through pending-action completion.",
+      "repro": "Edit, close, choose Save; inspect Save As initial name for opened file.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux dialog test confirms close after successful save and current filename suggestion."
+    },
+    {
+      "id": "PL-016",
+      "severity": "minor",
+      "area": "developer paths in build and binary",
+      "evidence": "shells/linux/CMakeLists.txt:28",
+      "expected": "Build does not rely on another checkout and Release binary contains no user paths.",
+      "actual": "FIXED: CMake uses explicit/repository bridge paths; source grep and strings on this Release binary found no /Users/ or /home/ paths.",
+      "repro": "Build Release; run git grep and strings checks.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "CI path scan passes on Linux Release artifact."
+    },
+    {
+      "id": "PL-017",
+      "severity": "minor",
+      "area": "CI fake-core and toolchain verification",
+      "evidence": "/Users/ved/nightlife/.github/workflows/linux-gtk.yml:49",
+      "expected": "Linux CI must fail without real core and verify compiler download.",
+      "actual": "FIXED: workflow requires bridge/build_all.sh and linux-x64 archive; checksum is pinned. Linux workflow execution not available on this host.",
+      "repro": "Inspect workflow and run on ubuntu-24.04.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Ubuntu CI fails when real core/checksum mismatches and passes only with verified real core."
+    },
+    {
+      "id": "PL-018",
+      "severity": "minor",
+      "area": "second-launch relative paths",
+      "evidence": "shells/linux/src/main.c:137",
+      "expected": "Forwarded relative paths resolve against the caller process working directory.",
+      "actual": "FIXED in source: g_application_command_line_create_file_for_arg is used. D-Bus second-instance behavior cannot run on this host.",
+      "repro": "Launch existing app from dir A; second invocation in dir B with ./a.docx.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux single-instance test opens the file from caller directory B."
+    },
+    {
+      "id": "PL-019",
+      "severity": "minor",
+      "area": "dirty/error state and fidelity cache",
+      "evidence": "shells/linux/src/nl_window.c:66 and shells/linux/src/nl_bridge.c:35",
+      "expected": "Core trap must stop subsequent calls; dirty-check failures must not silently report clean; fidelity state must be current.",
+      "actual": "FIXED per source review: shell dirty fallback tracks edits and bridge call wrapper latches traps; save/open refresh fidelity.",
+      "repro": "Inject dirty-check failure and trap, then close/save.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Stub confirms no call after trap and UI retains dirty state."
+    },
+    {
+      "id": "PL-020",
+      "severity": "nit",
+      "area": "polish and Release hooks",
+      "evidence": "shells/linux/CMakeLists.txt:34 and shells/linux/src/main.c:119",
+      "expected": "Release has meaningful UI and no test hooks.",
+      "actual": "FIXED: Release CMake disables hooks; built binary rejects --test-* (exit 2). UI details are source/test evidence on Quartz.",
+      "repro": "Run nightword --test-insert x and inspect status/accessibility visuals.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux Release rejects all test flags and theme contrast checks pass."
+    },
+    {
+      "id": "PL-021",
+      "severity": "minor",
+      "area": "Linux-only runtime rows",
+      "evidence": "docs/decisions/DR-0002-verification-limits-g1.md:13",
+      "expected": "Verify Wayland, X11, AT-SPI/Orca, distro themes, portals, IME, and linux-x64 link/run on Linux.",
+      "actual": "CANNOT_RUN: host is Darwin 24.6.0 arm64 with GTK 4.24.2/libadwaita 1.10 Quartz; no Linux, Docker, Wayland/X11, D-Bus AT-SPI, or Linux core artifact. Quartz tests are not Linux evidence.",
+      "repro": "uname -sr; inspect available runtime/container tools; no Linux target execution possible.",
+      "required_fix": "Run and record the required Linux-only checks on an Ubuntu host.",
+      "acceptance_test": "Ubuntu 24.04 CI plus Linux desktop tests cover all listed rows."
+    },
+    {
+      "id": "PL-022",
+      "severity": "major",
+      "area": "bridge trap and cleanup discipline",
+      "evidence": "shells/linux/src/nl_bridge.c:28 and shells/linux/tests/test_bridge_traps.c:375",
+      "expected": "Every cleanup is checked; after a trap no further core call occurs.",
+      "actual": "FIXED: checked free wrappers and trapped short-circuit; instrumented stub tests trap in len/copy/free/detail-copy and observe zero calls after trap.",
+      "repro": "CTest nightword_bridge_stub_tests; inspect calls_after_trap assertions.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux stub test passes all trap injection points; real-core operation remains covered by canvas CTest."
+    },
+    {
+      "id": "SEC-07",
+      "severity": "major",
+      "area": "CI supply-chain pinning",
+      "evidence": "/Users/ved/nightlife/.github/workflows/linux-gtk.yml:23",
+      "expected": "Pin actions by immutable commit and declare least-privilege contents: read; pin and verify compiler artifacts.",
+      "actual": "OPEN: tarball and checksum file hashes are pinned and checked, but checkout remains actions/checkout@v4 and the workflow has no permissions block.",
+      "repro": "Inspect workflow lines 20-45; grep uses: and top-level permissions.",
+      "required_fix": "Pin the action by immutable SHA and declare contents: read.",
+      "acceptance_test": "Pin actions/checkout to a full commit SHA and add permissions: contents: read; mutation of any expected hash must fail."
+    },
+    {
+      "id": "SEC-08",
+      "severity": "minor",
+      "area": "personal paths",
+      "evidence": "shells/linux/src/nl_canvas.c:90",
+      "expected": "No developer home paths in source or shipped binary.",
+      "actual": "FIXED: git grep over shells/linux and strings over Release nightword found no /Users/ or /home/ paths.",
+      "repro": "Run git grep -E /Users/|/home/ and strings build/nightword.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux CI path scan remains empty."
+    },
+    {
+      "id": "SEC-09",
+      "severity": "minor",
+      "area": "font search path",
+      "evidence": "shells/linux/src/nl_canvas.c:153",
+      "expected": "Do not load fonts from current-directory or argv0-relative untrusted folders.",
+      "actual": "FIXED: font lookup is executable/install-relative and no CWD fallback remains.",
+      "repro": "Place planted core/fonts/Carlito-Regular.ttf in CWD and inspect resolved font source.",
+      "required_fix": "No further fix required for this prior item.",
+      "acceptance_test": "Linux launch ignores planted CWD fonts and registers packaged install fonts."
+    }
+  ],
+  "novel_probes": [
+    "Independent scratch worktree at d9a66f3; Release configure/build linked /Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a (ABI 1.1), GTK 4.24.2 and libadwaita 1.10.0. CTest passed 2/2: nightword_canvas_headless and nightword_bridge_stub_tests. This is macOS Quartz evidence only.",
+    "Instrumented bridge test observes one delete call for the 3-paragraph selection and zero calls after injected traps in nl_buf_len, nl_buf_copy, nl_buf_free, and detail-buffer copy. The range-length formula was checked for paragraph-edge, empty-paragraph, multibyte, reversed, and document-end cases; only the representative three-paragraph scenario was executed end to end.",
+    "Release strings probe found no /Users/ or /home/ paths and nightword --test-insert x was rejected with exit 2.",
+    "Linux-only checks remain unverified: no Linux host, Docker, Wayland/X11, AT-SPI/Orca, portal, Linux themes/IME, or linux-x64 core artifact. macOS Quartz does not satisfy those checks.",
+    "SEC-07 is still open: compiler hashes are pinned, but actions/checkout@v4 is tag-pinned and there is no workflow permissions block."
+  ]
+}

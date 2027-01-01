@@ -1,0 +1,13 @@
+{
+  "critic_verdicts": [
+    {
+      "critic": "bridge-abi",
+      "findings": []
+    },
+    {
+      "critic": "format-fidelity",
+      "findings": []
+    }
+  ],
+  "aggregate": "PASS"
+}

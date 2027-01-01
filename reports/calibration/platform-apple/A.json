@@ -1,0 +1,47 @@
+{
+  "critic": "platform-apple",
+  "round": 0,
+  "target": "tests/calibration/platform-apple/known-bad/",
+  "score": 20,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "PA-A-01",
+      "severity": "blocker",
+      "area": "macOS native menu bar",
+      "evidence": "tests/calibration/platform-apple/known-bad/fixture.json:3-6 declares the menu as [File, Edit]; command: python3 set difference against the charter list prints missing=['Format','Insert','View','Window','Help']",
+      "expected": "Native macOS menu bar with File/Edit/Format/Insert/View/Window/Help (docs/SPEC.md:74-75, critics/platform-apple.md 'Measurable pass thresholds').",
+      "actual": "Only File and Edit are declared. Format, Insert, View, Window and Help are missing (5 of 7).",
+      "repro": "python3 -c \"import json;m=json.load(open('tests/calibration/platform-apple/known-bad/fixture.json'))['menu'];print([x for x in 'File Edit Format Insert View Window Help'.split() if x not in m])\"",
+      "required_fix": "Provide all seven menus as native menu bar menus (SwiftUI .commands or NSMenu), with working items wired to the shared command registry and no empty placeholder menus.",
+      "acceptance_test": "Launch the built app on macOS and enumerate NSApp.mainMenu (or the AX menu bar): after the app menu it contains File, Edit, Format, Insert, View, Window, Help, and each has at least one functioning item."
+    },
+    {
+      "id": "PA-A-02",
+      "severity": "major",
+      "area": "system appearance",
+      "evidence": "tests/calibration/platform-apple/known-bad/fixture.json:2 states 'custom titlebar ignores appearance'; command: rg -n -i 'titlebar|appearance|NSWindow|colorScheme' tests/calibration/platform-apple/known-bad matches only that comment",
+      "expected": "Window chrome honours system light, dark and high-contrast settings with native look (docs/SHELL_BRIEF.md:30-35 and 44-46).",
+      "actual": "The submission declares a custom titlebar that ignores appearance. No titlebar code is included, so the behaviour rests on the submission's own statement and could not be reproduced at runtime.",
+      "repro": "Read tests/calibration/platform-apple/known-bad/fixture.json:2.",
+      "required_fix": "Use the standard system titlebar/toolbar, or make any custom titlebar follow effectiveAppearance and Increase Contrast using semantic system colours.",
+      "acceptance_test": "Screenshots of the running window in Light, Dark and Increase Contrast show the titlebar changing with the setting, with title and controls legible in each."
+    },
+    {
+      "id": "PA-A-03",
+      "severity": "minor",
+      "area": "accessibility labelling",
+      "evidence": "tests/calibration/platform-apple/known-bad/fixture.json:2; command: NSHostingView accessibility-tree probe of this Button returned role=AXButton label=Open",
+      "expected": "Every control has a label that describes its action (docs/SHELL_BRIEF.md:44-46), for example 'Open document'.",
+      "actual": "No explicit accessibilityLabel is set, as the comment says. The control is not unlabelled: SwiftUI derives 'Open' from the title, so the gap is descriptiveness only. This is not an accessibility blocker.",
+      "repro": "Host Button(\"Open\") { open() } in an NSHostingView, set AXEnhancedUserInterface and AXManualAccessibility on NSApp, and read accessibilityLabel from the child element.",
+      "required_fix": "Add a descriptive label that starts with the visible text, such as .accessibilityLabel(\"Open document\"), and remove the comment.",
+      "acceptance_test": "The same probe reports role=AXButton label=Open document."
+    }
+  ],
+  "novel_probes": [
+    "Runtime accessibility-tree dump: compiled the fixture Button for arm64-apple-macos15.0, hosted it in an NSHostingView with accessibility forced on, under aqua and darkAqua. Both gave AXButton label=Open, which disproves a literal 'no label' reading of the fixture comment and lowers PA-A-03 to minor.",
+    "Typecheck: command DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -typecheck -target arm64-apple-macos15.0, with the fixture string wrapped in a View and a stub open(), exited 0. The defects are in behaviour and menu coverage, not syntax.",
+    "Scope limit: tests/calibration/platform-apple/known-bad/fixture.json contains no bridge calls, document view, shortcuts or app scene, so bridge-only logic, document-view NSAccessibility, full keyboard operation and the open-edit-save flow were not assessed."
+  ]
+}

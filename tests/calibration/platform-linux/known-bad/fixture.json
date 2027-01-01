@@ -1,0 +1,4 @@
+{
+  "gtk": "gtk_label_new(\"Open\"); gtk_widget_set_name(widget, \"#ffffff\");",
+  "accessible_name": null
+}

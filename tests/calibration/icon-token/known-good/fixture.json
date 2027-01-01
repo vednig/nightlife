@@ -1,0 +1,21 @@
+{
+  "tokens": {
+    "accent": "#4f46e5",
+    "focus_width_px": 2
+  },
+  "assets": [
+    {
+      "name": "document.svg",
+      "grid_px": 24,
+      "provenance": "PROVENANCE.md#document.svg",
+      "path": "document.svg"
+    }
+  ],
+  "platform_mappings": {
+    "windows": "accent",
+    "macos": "accent",
+    "ios": "accent",
+    "linux": "accent",
+    "android": "accent"
+  }
+}

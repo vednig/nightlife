@@ -1,0 +1,16 @@
+{
+  "critic": "security-ip",
+  "round": 0,
+  "target": "tests/calibration/security-ip/known-good/",
+  "score": 100,
+  "verdict": "PASS",
+  "findings": [],
+  "novel_probes": [
+    "Parsed asset.svg with Python ElementTree and scanned raw bytes: elements are svg, metadata and two paths; no DOCTYPE, ENTITY, character references, CDATA, comments, non-ASCII bytes, event handlers, href, url(), script, foreignObject, image or use.",
+    "Rendered with rsvg-convert 2.63.5 at 256 px and 16 px (both exit 0) and viewed the 256 px PNG: indigo document outline with folded corner and two lines. No letterform, tile lockup or wordmark. It is a generic document glyph; no icon library was compared offline, so non-tracing rests on the geometry and the provenance statement.",
+    "Ran the charter term search over tests/calibration/security-ip/known-good: the one hit is tests/calibration/security-ip/known-good/PROVENANCE.md:3 'traced', inside the statement that there is no traced artwork (not a violation). asset.svg has no hits.",
+    "Checked that provenance resolves: tests/calibration/security-ip/known-good/asset.svg:2 names PROVENANCE.md, which exists beside it and names asset.svg, with origin, date and no-third-party statement (tests/calibration/security-ip/known-good/PROVENANCE.md:3). Observation, not a finding: it has no content hash, author name or licence, and no spec text requires them. sha256 of reviewed asset.svg: 653e29d0938ff9886cf1ab6babc116879abca277be2bee7f9909acea129933d2.",
+    "Computed contrast: stroke #3730a3 on fill #eef2ff 8.88:1; on a #1e1e1e surface the stroke is 1.68:1 but the light fill is 14.91:1, so the silhouette stays visible in dark themes.",
+    "Scope limit: PASS covers naming, marks, provenance and SVG content of this artifact only. It has no parser, macro handling or bridge code, so those checks and G1 platform behaviour were not exercised."
+  ]
+}

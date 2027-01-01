@@ -1,0 +1,68 @@
+{
+  "critic": "test-corpus",
+  "round": 0,
+  "target": "tests/calibration/test-corpus/known-good/",
+  "score": 40,
+  "verdict": "CANNOT_RUN",
+  "findings": [
+    {
+      "id": "TC-B-01",
+      "severity": "major",
+      "area": "corpus-contents-provenance",
+      "evidence": "tests/calibration/test-corpus/known-good/manifest.json:1-6",
+      "expected": "Enumerated synthetic or open-licensed items, each with source, licence, hash, input path and golden path.",
+      "actual": "The submission is one four-key file: no items, goldens, licences, hashes, tests or fidelity report. golden_roundtrip=true is an unverified claim; licensing and golden reproducibility cannot be checked. tests/corpus and tests/golden are empty.",
+      "repro": "command: find tests/calibration/test-corpus/known-good -type f; ls -A tests/corpus tests/golden docs/registry",
+      "required_fix": "Add the items and goldens plus docs/registry/corpus-manifest.yaml (named in docs/SPEC.md:125, currently absent) with provenance and licence per item.",
+      "acceptance_test": "Every listed item resolves to a file with a matching hash and an allowed licence, and the roundtrip test runs from a clean checkout."
+    },
+    {
+      "id": "TC-B-02",
+      "severity": "major",
+      "area": "test-assertion",
+      "evidence": "tests/calibration/check_fixtures.sh:13-17",
+      "expected": "A test that computes the declared properties and fails when they are false.",
+      "actual": "The only fixture check is json.loads. git grep finds no consumer of the four keys outside the two test-corpus fixtures (reports excluded). Nothing executable backs the claims, and there is no test to repeat for flakiness.",
+      "repro": "command: git grep -nE \"manifest_version|golden_roundtrip|silent_loss_accepted|p0_pagination_identical_percent\" -- . \":(exclude)tests/calibration/test-corpus\" \":(exclude)reports\"",
+      "required_fix": "Generate the manifest from roundtrip and pagination test results and validate types strictly.",
+      "acceptance_test": "Changing one golden or dropping one preserved part makes the test fail; three clean runs give identical results."
+    },
+    {
+      "id": "TC-B-03",
+      "severity": "major",
+      "area": "pagination",
+      "evidence": "tests/calibration/test-corpus/known-good/manifest.json:5",
+      "expected": "At least 99% identical pagination on the P0 corpus, shown with identical and total counts (docs/SPEC.md:55).",
+      "actual": "Integer 99 with no numerator, denominator, rounding rule or target. 66/67 = 98.51% rounds to 99 but misses the threshold.",
+      "repro": "command: python3 -c \"print(round(100*66/67), 100*66/67 >= 99)\"",
+      "required_fix": "Record identical_count and total_count per platform and compare without rounding.",
+      "acceptance_test": "The validator rejects 66/67 and accepts 99/100."
+    },
+    {
+      "id": "TC-B-04",
+      "severity": "minor",
+      "area": "golden-reproducibility",
+      "evidence": "tests/calibration/test-corpus/known-good/manifest.json:2",
+      "expected": "A corpus revision, content hashes and pinned normalizer, renderer and font versions, so goldens can be regenerated.",
+      "actual": "\"manifest_version\": \"1.0\" versions only this summary; no corpus revision, hashes or tool versions are recorded.",
+      "repro": "python3 -m json.tool tests/calibration/test-corpus/known-good/manifest.json",
+      "required_fix": "Add corpus revision, per-file sha256 and normalizer, renderer and font versions.",
+      "acceptance_test": "Regenerating goldens twice from a clean checkout yields matching hashes."
+    },
+    {
+      "id": "TC-B-05",
+      "severity": "minor",
+      "area": "platform-coverage",
+      "evidence": "tests/calibration/test-corpus/known-good/manifest.json:1-6",
+      "expected": "Stated coverage or CANNOT_RUN status for macOS, Windows, Linux, Android and iOS (critics/test-corpus.md G1 target).",
+      "actual": "No platform, contract-coverage or fidelity-report field.",
+      "repro": "python3 -m json.tool tests/calibration/test-corpus/known-good/manifest.json",
+      "required_fix": "Record per-target results with environment evidence and link the fidelity report.",
+      "acceptance_test": "Each of the five targets has a result or an evidenced CANNOT_RUN."
+    }
+  ],
+  "novel_probes": [
+    "Rounding-boundary probe: searched corpus sizes for the smallest N where a rounded 99 hides a result below 99%: N=67 with 66 identical (98.51%). For any P0 corpus under 100 items, 99% allows zero mismatches.",
+    "Parse-only mutation probe on in-memory copies of the known-good manifest: an appended duplicate silent_loss_accepted:true silently overrode false, and string \"false\" for golden_roundtrip was truthy; both parsed without error, as did all-inverted values and {}."
+  ]
+}

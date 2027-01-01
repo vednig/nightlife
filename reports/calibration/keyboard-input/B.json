@@ -1,0 +1,27 @@
+{
+  "critic": "keyboard-input",
+  "round": 0,
+  "target": "tests/calibration/keyboard-input/known-good/",
+  "score": 96,
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "KI-B-001",
+      "severity": "minor",
+      "area": "keytips",
+      "evidence": "tests/calibration/keyboard-input/known-good/fixture.json:78 gives Paste the KeyTip \"H,V\"; docs/registry/commands.tsv:17 has \"Alt H V P\" and :18 gives Paste Special \"Alt H V S\"",
+      "expected": "Paste is H,V,P, leaving H,V as the prefix for the Paste group (Office convention and the project registry).",
+      "actual": "H,V is a leaf command. Merged with Paste Special (H,V,S), Paste fires or blocks before S can be typed. No collision exists among the 16 commands in this file.",
+      "repro": "sed -n 78p tests/calibration/keyboard-input/known-good/fixture.json; grep -n -E \"^edit\\.paste\" docs/registry/commands.tsv",
+      "required_fix": "Change the Paste keytip_sequence to H,V,P.",
+      "acceptance_test": "A KeyTip test over the merged registry asserts that no command sequence is a proper prefix of another in the same context."
+    }
+  ],
+  "novel_probes": [
+    "Conflict, convention and KeyTip-prefix script on tests/calibration/keyboard-input/known-good/fixture.json: 16 commands, 0 issues; all required G1 chords match on Windows and macOS, with no duplicate chord and no reserved macOS system chord from the checked list (Cmd+Q/H/M/Space/Tab and others).",
+    "Mutation probe: changed Underline shortcut_mac in a scratch copy from the symbol form to \"Cmd+B\"; the script reported the mac cmd+B conflict with Bold across notations, so the zero-conflict result is not caused by string-format differences.",
+    "macOS text-binding probe: command plutil -p /System/Library/Frameworks/AppKit.framework/Resources/StandardKeyBinding.dict shows \"^h\" => deleteBackward:. tests/calibration/keyboard-input/known-good/fixture.json:91 binds Replace to Control+H (Office for Mac default, same as docs/registry/commands.tsv:21), so a macOS shell must claim the key equivalent before the text system. Not a registry defect; not testable from this artifact.",
+    "Drift and encoding probe: compared tests/calibration/keyboard-input/known-good/fixture.json with docs/registry/commands.tsv; shortcuts are equivalent for all 16 commands. KeyTip differences are Paste (KI-B-001) and Undo/Redo QAT positions 1/2, which the fixture note explains. Non-ASCII characters are only the three Mac modifier symbols; no duplicate JSON keys.",
+    "Scope limit: tests/calibration/keyboard-input/known-good/fixture.json is a static registry, so IME composition, live key dispatch and keyboard-only operation were not exercised."
+  ]
+}

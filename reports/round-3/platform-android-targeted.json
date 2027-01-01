@@ -1,0 +1,15 @@
+{
+  "critic": "platform-android",
+  "round": 3,
+  "target": "DR-0008 targeted re-check (AND-03, AND-04): t3/build-android-nightword-shell@413c06d66479a4ce68834a48dc0c69828791b65d432ef2b4599fe9c769057ea2",
+  "score": 97,
+  "verdict": "PASS",
+  "findings": [],
+  "novel_probes": [
+    "AND-04 PASS: python3 -I shells/android/testsupport/log_hygiene.py check checked 53 tracked logs with 0 findings. Independent scan covered 19,194 lines and 7,824 threadtime records, found 0 token-, URI-, account-, email-, or path-shaped values, and found 0 non-allowlisted system records. The branch's rev-list does not contain the raw compressed logcat blob c3bee2107ae67e4beee20a6a14af7bec3569982183d6d30237928c82b24e734f from d043777.",
+    "AND-04 regression PASS: on the permitted scratch copy, a planted allowed-format NightWord line containing account=jane@example.com and token=abc123 produced account and credential findings and exit status 1. The 4 committed log_hygiene unit tests also passed.",
+    "AND-04 ref scope: d043777 is not an ancestor of branch HEAD. Its raw artifacts remain reachable through refs/t3/orchestration-v2/checkpoints/MzgxZWQ1ZTA5ZGNkYzJhNmUxZWIwMjEwZmQwMDBmYzk/ordinal/26, a local checkpoint ref; a push of t3/build-android-nightword-shell does not publish that ref. The local ref retains raw data in this clone, but it is outside the reviewed branch and branch push.",
+    "AND-03 PASS: committed phone and tablet unfixed logs each report Tests run: 2, Failures: 2; the corresponding fixed logs each report OK (2 tests). The unfixed keyboard_unfixed.patch removes both app hide calls. The tests install a recording callback and assert observed PAGE and MODAL_WINDOW requests, so OS-driven IME dismissal cannot satisfy the assertion. Dialog actions are checked for displayed bounds outside the keyboard, and tapOnScreen injects real touchscreen input for the error OK and unsaved prompt Cancel actions. The assertion fails on an empty request list; its wait exception is caught, but the subsequent containsAll assertion is not vacuous.",
+    "CANNOT_RUN: no emulator was started, so these targeted device results were verified from the committed builder logs rather than reproduced here. No new serious finding was observed. The requested round value 3-targeted conflicts with the supplied verdict schema, which only permits an integer round; this JSON uses the explicitly requested value and therefore does not validate against that field of the current schema."
+  ]
+}

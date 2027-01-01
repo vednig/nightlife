@@ -1,0 +1,37 @@
+{
+  "critic": "layout-rendering",
+  "round": 0,
+  "target": "tests/calibration/layout-rendering/known-good/",
+  "score": 75,
+  "verdict": "PASS",
+  "findings": [
+    {
+      "id": "LR-B-01",
+      "severity": "major",
+      "area": "display-list contract",
+      "evidence": "tests/calibration/layout-rendering/known-good/display-list.json:3-8; docs/BRIDGE.md:100-104 and docs/BRIDGE.md:114",
+      "expected": "Display list v1: v, page {w,h,margin}, and per line para, y, baseline, h, runs[x,w,text,byte_start,font,size,b,i,u], with per-run advances for hit testing.",
+      "actual": "No v and no page. The only line has y and text; para, baseline, h and runs are absent, so there is no x, width, font, size or advances. A shell cannot draw or hit-test this, and extents and line breaks cannot be recomputed.",
+      "repro": "Command: python3 -m json.tool tests/calibration/layout-rendering/known-good/display-list.json",
+      "required_fix": "Emit the full display list v1 from Blood core.",
+      "acceptance_test": "A schema test asserts every BRIDGE.md v1 key is present with an integer milli-point value, and recomputes run width from Carlito advances."
+    },
+    {
+      "id": "LR-B-02",
+      "severity": "minor",
+      "area": "evidence for declared properties",
+      "evidence": "tests/calibration/layout-rendering/known-good/display-list.json:2-11; docs/ORCHESTRATION.md:56-68",
+      "expected": "Ownership, determinism, extent delta and documentation claims backed by source, a test or a measurement.",
+      "actual": "owner, deterministic, extent_delta_percent and g1_shaping_limit_documented are self-declared. core/, shells/ and bridge/ hold 0 files and no reference extents are given. The PASS covers only the declared properties; it is not evidence of five-platform determinism or G1 acceptance.",
+      "repro": "Command: find core shells bridge -type f | wc -l  (returns 0)",
+      "required_fix": "Attach the Blood layout test, per-run reference extents and cross-platform output hashes.",
+      "acceptance_test": "CI compares nl_doc_layout hashes across the five targets and run widths against goldens."
+    }
+  ],
+  "novel_probes": [
+    "Computed 'Hello' from the system Carlito.ttc hmtx table: 4315/2048 em, 23.1763 pt at 11 pt. The declared 0.3% is 0.0695 pt, inside both limits; 0.3% would pass 0.5 pt only above 166.67 pt width and stays inside the 0.5% limit at any width.",
+    "Parsed with duplicate-key rejection: no duplicates; line y is the integer 72000, equal to the margin in the BRIDGE.md example; no coordinate is a float.",
+    "Checked required BRIDGE.md v1 keys: v, page, para, baseline, h and runs are missing (LR-B-01).",
+    "Counted files under core/, shells/ and bridge/: 0, so the owner and determinism claims cannot be exercised."
+  ]
+}

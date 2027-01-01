@@ -1,0 +1,10 @@
+{
+  "source_parts": [
+    "word/document.xml",
+    "word/footnotes.xml"
+  ],
+  "saved_parts": [
+    "word/document.xml"
+  ],
+  "content_loss": false
+}

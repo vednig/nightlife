@@ -1,0 +1,8 @@
+{
+  "formula_count": 100000,
+  "recalc_ms": 240,
+  "cycle": "returns 0",
+  "errors": [
+    "#DIV/0!"
+  ]
+}

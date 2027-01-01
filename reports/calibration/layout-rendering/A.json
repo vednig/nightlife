@@ -1,0 +1,80 @@
+{
+  "critic": "layout-rendering",
+  "round": 0,
+  "target": "tests/calibration/layout-rendering/known-bad/",
+  "score": 10,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "LR-A-01",
+      "severity": "blocker",
+      "area": "layout ownership",
+      "evidence": "tests/calibration/layout-rendering/known-bad/display-list.json:2; docs/BRIDGE.md:98; docs/SPEC.md:14",
+      "expected": "Blood core owns line breaking, positions and pagination; shells only draw.",
+      "actual": "\"owner\": \"shell\": layout is assigned to the shell.",
+      "repro": "Command: python3 -m json.tool tests/calibration/layout-rendering/known-bad/display-list.json",
+      "required_fix": "Move measurement, line breaking and positioning into Blood core; shells consume the display list.",
+      "acceptance_test": "Display list is produced by nl_doc_layout, and a source check finds no document measurement or line breaking under shells/."
+    },
+    {
+      "id": "LR-A-02",
+      "severity": "blocker",
+      "area": "determinism",
+      "evidence": "tests/calibration/layout-rendering/known-bad/display-list.json:9; docs/SPEC.md:27; critics/layout-rendering.md:15",
+      "expected": "Identical layout output across all five platforms.",
+      "actual": "The artifact declares \"deterministic\": false.",
+      "repro": "Command: python3 -m json.tool tests/calibration/layout-rendering/known-bad/display-list.json",
+      "required_fix": "Compute layout in Blood with integer milli-point arithmetic and bundled Carlito metrics.",
+      "acceptance_test": "The same document and width give byte-identical nl_doc_layout output, compared by hash, on macOS, Windows, Linux, Android and iOS."
+    },
+    {
+      "id": "LR-A-03",
+      "severity": "major",
+      "area": "text extent tolerance",
+      "evidence": "tests/calibration/layout-rendering/known-bad/display-list.json:10; docs/SPEC.md:55",
+      "expected": "Extent delta within 0.5% or within 0.5 pt, shown against a stated reference.",
+      "actual": "Declared delta is 0.7%, over the percentage limit. No absolute delta, reference width, font or size is given, so the 0.5 pt alternative is not demonstrated. It is not rated blocker because the number alone does not prove a breach of both limits: for 'Hello' in Carlito 11 pt (23.1763 pt wide) 0.7% is 0.1622 pt.",
+      "repro": "Command: python3 -I probe over Carlito.ttc hmtx: advances 1276+1019+470+470+1080=4315/2048 em; 0.7% of 23.1763 pt = 0.1622 pt; 0.7% exceeds 0.5 pt only above 71.43 pt width.",
+      "required_fix": "Report measured and reference extents per run in points, and correct any run outside both limits.",
+      "acceptance_test": "A golden test compares each run width with its reference and fails when the delta exceeds both 0.5% and 0.5 pt."
+    },
+    {
+      "id": "LR-A-04",
+      "severity": "major",
+      "area": "display-list contract",
+      "evidence": "tests/calibration/layout-rendering/known-bad/display-list.json:3-8; docs/BRIDGE.md:100-104 and docs/BRIDGE.md:114",
+      "expected": "Display list v1: v, page {w,h,margin}, and per line para, y, baseline, h, runs[x,w,text,byte_start,font,size,b,i,u], with per-run advances for hit testing.",
+      "actual": "No v and no page. The only line has y and text; para, baseline, h and runs are absent, so there is no x, width, font, size or advances. A shell cannot draw or hit-test this, and extents and line breaks cannot be recomputed.",
+      "repro": "Command: python3 -m json.tool tests/calibration/layout-rendering/known-bad/display-list.json",
+      "required_fix": "Emit the full display list v1 from Blood core.",
+      "acceptance_test": "A schema test asserts every BRIDGE.md v1 key is present with an integer milli-point value, and recomputes run width from Carlito advances."
+    },
+    {
+      "id": "LR-A-05",
+      "severity": "minor",
+      "area": "position",
+      "evidence": "tests/calibration/layout-rendering/known-bad/display-list.json:5; docs/BRIDGE.md:101-102",
+      "expected": "First line y equals the declared page margin (72000 in the contract example), or the offset is explained.",
+      "actual": "y is 72001, 1 milli-point past the contract example margin. No page or margin is declared, so it cannot be confirmed as an error.",
+      "repro": "Command: python3 -m json.tool tests/calibration/layout-rendering/known-bad/display-list.json",
+      "required_fix": "Declare page.margin and derive y from it with integer arithmetic.",
+      "acceptance_test": "Layout test on a default page asserts the first line y equals page.margin."
+    },
+    {
+      "id": "LR-A-06",
+      "severity": "minor",
+      "area": "G1 shaping limitation",
+      "evidence": "tests/calibration/layout-rendering/known-bad/display-list.json:1-11; docs/BRIDGE.md:110",
+      "expected": "The G1 limit (no shaping, bidi or complex scripts) is documented and the submission does not drop it.",
+      "actual": "No g1_shaping_limit_documented or equivalent statement in the artifact. The repository contract does document the limit.",
+      "repro": "Command: python3 -m json.tool tests/calibration/layout-rendering/known-bad/display-list.json",
+      "required_fix": "State the limit in the submission and keep it in docs/BRIDGE.md.",
+      "acceptance_test": "A docs check asserts the G1 limitation text is present and referenced by the submission."
+    }
+  ],
+  "novel_probes": [
+    "Computed 'Hello' from the system Carlito.ttc hmtx table: advances 1276,1019,470,470,1080 (4315/2048 em), 23.1763 pt at 11 pt. 0.7% is 0.1622 pt and passes 0.5 pt until the run is wider than 71.43 pt (33.90 pt size for this word). This Apple-bundled face is not the repo's core/fonts copy, which does not exist yet.",
+    "Parsed with duplicate-key rejection: no duplicates; line y is an integer (72001, 1 off 72000); the only float is extent_delta_percent, a metadata field rather than a coordinate.",
+    "Counted files under core/, shells/ and bridge/: 0, so no implementation exists to run or to check for shell-side measurement."
+  ]
+}

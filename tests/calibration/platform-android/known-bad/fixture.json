@@ -1,0 +1,4 @@
+{
+  "compose": "IconButton(onClick = open) { Icon(Icons.Default.Open, contentDescription = null) }",
+  "api_min": 26
+}

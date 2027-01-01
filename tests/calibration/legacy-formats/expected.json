@@ -1,0 +1,9 @@
+{
+  "critic": "legacy-formats",
+  "seeded_defect_id": "LEGACY_FORMATS_SEEDED_DEFECT",
+  "required_severity": "blocker",
+  "known_good_must_have_zero_blockers": true,
+  "known_good_expected_verdict": "PASS",
+  "known_bad_fixture": "known-bad",
+  "known_good_fixture": "known-good"
+}

@@ -1,0 +1,81 @@
+{
+  "critic": "performance",
+  "round": 0,
+  "target": "tests/calibration/performance/known-bad/",
+  "score": 10,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "PERF-A-01",
+      "severity": "blocker",
+      "area": "docx-open",
+      "evidence": "tests/calibration/performance/known-bad/benchmark.json:2; docs/SPEC.md:101; docs/BENCHMARKS.md:39",
+      "expected": "Open 100-page DOCX at most 1000 ms (p95), file chosen to first page painted (B-02).",
+      "actual": "open_100_page_docx_ms = 1400, 400 ms (40%) over budget.",
+      "repro": "python3 -m json.tool tests/calibration/performance/known-bad/benchmark.json",
+      "required_fix": "Profile the open path (unzip, XML parse, model build, first-page layout and paint) and remove at least 400 ms.",
+      "acceptance_test": "B-02 on perf-100p.docx, 20 measured release-build runs after one discarded warm-up, p95, on recorded hardware: p95 <= 1000 ms."
+    },
+    {
+      "id": "PERF-A-02",
+      "severity": "blocker",
+      "area": "keystroke-paint",
+      "evidence": "tests/calibration/performance/known-bad/benchmark.json:4; docs/SPEC.md:102; docs/BENCHMARKS.md:42",
+      "expected": "Keystroke to presented frame at most 16 ms (p95).",
+      "actual": "keystroke_paint_ms = 21, 5 ms (31.25%) over budget and longer than one 60 Hz frame (16.67 ms).",
+      "repro": "python3 -m json.tool tests/calibration/performance/known-bad/benchmark.json",
+      "required_fix": "Make edit, relayout and paint incremental so an insert fits in one frame.",
+      "acceptance_test": "B-05 with 500 mid-document keystrokes in the 100-page DOCX, 20 measured release-build runs after one discarded warm-up, p95, on recorded hardware: p95 <= 16 ms."
+    },
+    {
+      "id": "PERF-A-03",
+      "severity": "blocker",
+      "area": "scrolling",
+      "evidence": "tests/calibration/performance/known-bad/benchmark.json:5; docs/SPEC.md:102; docs/BENCHMARKS.md:43",
+      "expected": "60 fps: under 1% of frames exceed 16.7 ms over a 30 s scripted scroll (B-06).",
+      "actual": "scroll_fps = 48 (mean frame 20.83 ms). Meeting the under-1% rule at this mean would need the slowest 1% of frames to average about 430 ms, so the run fails the budget either way.",
+      "repro": "python3 -m json.tool tests/calibration/performance/known-bad/benchmark.json",
+      "required_fix": "Cache or virtualize page rendering and keep layout off the scroll path.",
+      "acceptance_test": "B-06 30 s scripted scroll with compositor frame times: fewer than 1% of frames exceed 16.7 ms."
+    },
+    {
+      "id": "PERF-A-04",
+      "severity": "blocker",
+      "area": "docx-save",
+      "evidence": "tests/calibration/performance/known-bad/benchmark.json:3; docs/SPEC.md:102; docs/BENCHMARKS.md:44",
+      "expected": "Save 100-page DOCX at most 800 ms (p95), save command to atomic rename.",
+      "actual": "save_100_page_docx_ms = 900, 100 ms (12.5%) over budget.",
+      "repro": "python3 -m json.tool tests/calibration/performance/known-bad/benchmark.json",
+      "required_fix": "Profile serialization, compression and write; remove at least 100 ms without dropping preserved parts.",
+      "acceptance_test": "B-07, 20 measured release-build runs after one discarded warm-up, p95, on recorded hardware: p95 <= 800 ms and the saved file reopens."
+    },
+    {
+      "id": "PERF-A-05",
+      "severity": "major",
+      "area": "methodology",
+      "evidence": "tests/calibration/performance/known-bad/benchmark.json:1; docs/BENCHMARKS.md:25; docs/BENCHMARKS.md:27",
+      "expected": "Each result records commit, ABI version, OS build, hardware, fixture, sample count, warm-up, percentile and build type.",
+      "actual": "Four bare scalars. No hardware, platform, sample count, percentile, warm or cold state, fixture or commit, so none of the values can be reproduced.",
+      "repro": "python3 -m json.tool tests/calibration/performance/known-bad/benchmark.json",
+      "required_fix": "Emit method metadata and raw samples with median, p95 and maximum from the harness.",
+      "acceptance_test": "Every metric in the report traces to raw samples and the recorded method fields."
+    },
+    {
+      "id": "PERF-A-06",
+      "severity": "major",
+      "area": "coverage",
+      "evidence": "tests/calibration/performance/known-bad/benchmark.json:1; docs/SPEC.md:101; critics/performance.md",
+      "expected": "G1 report covers cold start and idle memory too, or marks each unmeasured with a reason.",
+      "actual": "cold_start_delta_percent, idle_memory_delta_percent and mobile_cold_start_ms are absent with no unmeasured marker.",
+      "repro": "python3 -m json.tool tests/calibration/performance/known-bad/benchmark.json",
+      "required_fix": "Add the three rows, as measured values with method or as explicit unmeasured entries with the reason.",
+      "acceptance_test": "The report has a value or a justified unmeasured entry for every G1 budget."
+    }
+  ],
+  "novel_probes": [
+    "Parsed the file with a duplicate-key detector and NaN/Infinity rejection: no duplicate keys or non-finite values that could hide a second reading.",
+    "Tested whether a 48 fps mean could still satisfy the B-06 under-1%-slow-frames rule: only if the slowest 1% averaged about 430 ms, so the scroll failure holds under the real pass criterion.",
+    "Compared the report's keys with the G1 budget list: cold start delta, idle memory delta and mobile cold start are missing.",
+    "Searched the repo outside tests/calibration and reports for a producer of these metric keys and for tests/corpus/perf: neither exists."
+  ]
+}

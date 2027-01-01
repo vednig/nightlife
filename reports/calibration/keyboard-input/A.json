@@ -1,0 +1,46 @@
+{
+  "critic": "keyboard-input",
+  "round": 0,
+  "target": "tests/calibration/keyboard-input/known-bad/",
+  "score": 3,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "KI-A-001",
+      "severity": "blocker",
+      "area": "shortcut-conflict",
+      "evidence": "tests/calibration/keyboard-input/known-bad/fixture.json:3-10 binds Ctrl+B twice (insert_table, then bold); conflict script output: \"CONFLICT win ctrl+B: ['insert_table', 'bold']\"",
+      "expected": "One command per chord and context; Ctrl/Cmd+B is Bold (docs/SPEC.md:72-73, \"conflict-detected\").",
+      "actual": "Ctrl+B has two actions with no context to separate them, and insert_table takes a chord reserved for Bold. A first-wins dispatcher runs insert_table, a last-wins dispatcher runs bold.",
+      "repro": "python3 -c 'import json,collections;print(collections.Counter(c[\"key\"] for c in json.load(open(\"tests/calibration/keyboard-input/known-bad/fixture.json\"))[\"commands\"]))'",
+      "required_fix": "Remove the Ctrl+B binding from insert_table, keep it on Bold, and reject duplicate chords when the registry loads or builds.",
+      "acceptance_test": "A registry test fails on any duplicate (context, platform, chord) and passes with Ctrl+B mapped only to bold."
+    },
+    {
+      "id": "KI-A-002",
+      "severity": "blocker",
+      "area": "required-keys",
+      "evidence": "tests/calibration/keyboard-input/known-bad/fixture.json:2-11 holds only two entries; conflict script output: MISSING new, open, save, print, close, undo, redo, cut, copy, paste, find, replace, italic, underline, save_as",
+      "expected": "Ctrl/Cmd+N/O/S/P/W, Z/Y, X/C/V, F/H, F12 and DOC Ctrl/Cmd+B/I/U are all bound (critics/keyboard-input.md threshold; docs/SPEC.md:73).",
+      "actual": "Only Ctrl+B is present. Open, save, undo, clipboard, find/replace, Save As, italic and underline have no keyboard binding.",
+      "repro": "python3 -c 'import json;k={c[\"key\"] for c in json.load(open(\"tests/calibration/keyboard-input/known-bad/fixture.json\"))[\"commands\"]};print([x for x in \"Ctrl+N Ctrl+O Ctrl+S Ctrl+P Ctrl+W Ctrl+Z Ctrl+Y Ctrl+X Ctrl+C Ctrl+V Ctrl+F Ctrl+H F12 Ctrl+I Ctrl+U\".split() if x not in k])'",
+      "required_fix": "Add every required command with its Windows/Linux and macOS binding.",
+      "acceptance_test": "A required-key test asserts the exact chord for each required command on both platform columns."
+    },
+    {
+      "id": "KI-A-003",
+      "severity": "major",
+      "area": "registry-metadata",
+      "evidence": "tests/calibration/keyboard-input/known-bad/fixture.json:3-10 entries carry only \"key\" and \"action\"; conflict script output: NO FIELD command_id, label, shortcut_mac, keytip_sequence on both entries",
+      "expected": "A shared registry with stable command ids, labels, Cmd and Ctrl bindings and KeyTips (docs/SPEC.md:61 and :72; shape of docs/registry/commands.tsv:1).",
+      "actual": "No command id, label, macOS binding, KeyTip or context. Cmd display, access keys and per-app conflict detection cannot be derived.",
+      "repro": "python3 -c 'import json;print([sorted(c) for c in json.load(open(\"tests/calibration/keyboard-input/known-bad/fixture.json\"))[\"commands\"]])'",
+      "required_fix": "Give each command command_id, app context, label, shortcut_win, shortcut_mac and keytip_sequence.",
+      "acceptance_test": "A schema test rejects any registry row missing one of those fields."
+    }
+  ],
+  "novel_probes": [
+    "Dispatch-order probe on tests/calibration/keyboard-input/known-bad/fixture.json: building the key map first-wins gives Ctrl+B -> insert_table, last-wins gives Ctrl+B -> bold, so behaviour depends on loader implementation.",
+    "Hidden-collision probe: scanned tests/calibration/keyboard-input/known-bad/fixture.json for duplicate JSON object keys (object_pairs_hook) and non-ASCII or invisible characters; none found, so the collision is literal and not an encoding artefact."
+  ]
+}

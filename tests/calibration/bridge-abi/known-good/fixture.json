@@ -1,0 +1,13 @@
+{
+  "functions": [
+    "nl_doc_close",
+    "nl_txn_abort"
+  ],
+  "includes": [
+    "stddef.h",
+    "stdint.h"
+  ],
+  "extern_c_guards": true,
+  "standalone_c": true,
+  "standalone_cpp": true
+}

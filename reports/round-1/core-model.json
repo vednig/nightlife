@@ -1,0 +1,95 @@
+{
+  "critic": "core-model",
+  "round": 1,
+  "target": "t3/docx-core-bridge-slice@c24b8ab",
+  "score": 72,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "CM-01",
+      "severity": "major",
+      "area": "delete across paragraph boundaries / paragraph properties",
+      "evidence": "core/model/document.blood:254-259 (merged starts from the first paragraph) and core/model/paragraph.blood:243-251 (joined keeps p.props); command: targeted C probe against the macOS staticlib, saved word/document.xml inspected",
+      "expected": "Removing a whole paragraph together with its break leaves the following paragraph with its own style and alignment.",
+      "actual": "The following paragraph silently takes the removed paragraph's properties. Paragraphs 'Title' (Heading1, centred) and 'Body text stays body.' (no style): after delete_text(0, 0, 6) the body text is saved with pStyle=Heading1 and jc=center. The same happens when removing an empty Heading1 line with delete_text(0, 0, 1). Nothing appears in the fidelity report contract for this, and the body paragraph's own pPr is discarded.",
+      "repro": "Open a DOCX with a Heading1 paragraph 'Title' followed by a plain paragraph; nl_txn_begin; nl_txn_delete_text(para 0, offset 0, len 6); nl_txn_commit; nl_doc_save_docx; read word/document.xml. Undo does restore the original.",
+      "required_fix": "In Document.delete_text, when the range starts at offset 0 of the first paragraph and crosses its break, give the merged paragraph the props and attrs of the last joined (surviving) paragraph, keeping anchors and the existing section-break accounting.",
+      "acceptance_test": "Model test: [Heading 'Title', Body 'text'], delete_text(0,0,6) leaves one paragraph 'text' with Body's props and attrs; same for an empty Heading paragraph and delete_text(0,0,1); a join with offset > 0 still keeps the first paragraph's props; undo restores both."
+    },
+    {
+      "id": "CM-02",
+      "severity": "major",
+      "area": "insert with newline splitting / run formatting",
+      "evidence": "core/model/document.blood:197-207 and core/model/document.blood:216-219 (middle lines and last line are formatted from the tail's first run, the first line from the left run); contradicts core/model/paragraph.blood:121; command: targeted C probe, nl_doc_layout runs and saved word/document.xml",
+      "expected": "Every line of a multi-line insert takes the same character formatting that a single-line insert at that offset would take, and text outside a hyperlink does not take the hyperlink's run formatting.",
+      "actual": "In 'plain BOLD' (BOLD bold), inserting 'X' at offset 6 is plain, but inserting 'X\\nY\\nZ' there gives plain X, bold Y and bold Z. In corpus file 05-hyperlink-field, inserting 'one\\ntwo\\nthree ' at offset 6 (just before the link) saves 'one' plain but 'two' and 'three ' underlined, both outside the w:hyperlink element. By code, middle lines also copy the right-hand run's raw rPr (font, colour, size, character style).",
+      "repro": "nl_doc_new; insert 'plain BOLD'; set_format(0,6,4,bold); in a new txn insert_text(0,6,\"X\\nY\\nZ\"); read the b flags from nl_doc_layout. Second case: open tests/corpus/docx/05-hyperlink-field.docx, insert_text(0,6,\"one\\ntwo\\nthree \"), commit, save.",
+      "required_fix": "Choose one formatting and raw-props source for the whole insertion using the same slot rule as the single-line path (left run preferred; no container run properties outside the container) and apply it to every inserted line.",
+      "acceptance_test": "Model tests at a plain/bold boundary and immediately before a link: all inserted lines have the fmt and props a single-line insert at that offset gets."
+    },
+    {
+      "id": "CM-03",
+      "severity": "major",
+      "area": "dirty flag semantics",
+      "evidence": "core/bridge/ops.blood:55 (mark_saved inside State.save); bridge/include/nightlife.h:74 and bridge/include/nightlife.h:84; bridge/BUILD_RESULTS.md:152; command: targeted C probe printed 'dirty before save=1; after nl_doc_save_docx (bytes never written)=0'",
+      "expected": "nl_doc_is_dirty stays 1 until the content has actually been persisted, as its header says ('differs from what was last opened or saved'), so a failed shell write cannot lead to closing without a prompt.",
+      "actual": "Serialising marks the document saved before the shell writes anything, and no ABI call can set it dirty again. The model layer is sound (Document.mark_saved is separate, core/model/document.blood:56); the defect is the bridge policy. After a failed write the core reports clean; a serialisation made for autosave or recovery would also clear the flag. Each shell must keep its own copy of this document rule to avoid data loss.",
+      "repro": "nl_doc_new; commit an insert; nl_doc_is_dirty -> 1; nl_doc_save_docx; do not write the bytes; nl_doc_is_dirty -> 0.",
+      "required_fix": "Make save side-effect free with respect to dirty state and add an explicit confirmation call that names the serialised revision (for example save returns a revision and nl_doc_mark_saved(ctx, doc, revision) is called after the atomic write). Update BRIDGE.md and the header.",
+      "acceptance_test": "Contract test: save leaves is_dirty=1; confirming the returned revision gives 0; an edit made between save and confirmation leaves 1; never confirming leaves 1."
+    },
+    {
+      "id": "CM-04",
+      "severity": "minor",
+      "area": "empty paragraph typing format",
+      "evidence": "core/layout/layout.blood:124 and core/layout/layout.blood:145 (an empty run is always emitted with fmt 0); command: targeted C probe layout dump '[emptied bold para] b=0' then '[after typing b] b=1'",
+      "expected": "The bridge reports the format that typing into an empty paragraph will produce, so a shell can show the Bold state at the caret.",
+      "actual": "The model keeps the bold format of an emptied paragraph, but layout reports b=0, i=0, u=0 and no other call exposes it. The next typed character comes out bold.",
+      "repro": "Insert 'a', set it bold, delete it, call nl_doc_layout, then insert 'b' and call nl_doc_layout again.",
+      "required_fix": "Emit the paragraph's retained empty-run format in the empty run of the display list.",
+      "acceptance_test": "Layout test: an emptied bold paragraph yields one empty run with b=1."
+    },
+    {
+      "id": "CM-05",
+      "severity": "nit",
+      "area": "split/join of containers",
+      "evidence": "core/model/paragraph.blood:217-226 (reopen) and core/model/paragraph.blood:243-246 (joined concatenates without re-merging); command: targeted C probe, saved word/document.xml",
+      "expected": "Enter followed by removing that break inside a hyperlink leaves one hyperlink.",
+      "actual": "Two adjacent w:hyperlink elements with the same r:id ('th' and 'e site'). Abort and undo still restore the single link exactly.",
+      "repro": "Open tests/corpus/docx/05-hyperlink-field.docx; in one txn insert_text(0,8,\"\\n\") then delete_text(0,8,1); commit; save.",
+      "required_fix": "On join, merge a container closed at the end of the first paragraph with an identical one reopened at the start of the second.",
+      "acceptance_test": "Split then join inside a splitting container yields the original inline sequence apart from origin."
+    },
+    {
+      "id": "CM-06",
+      "severity": "nit",
+      "area": "dirty flag semantics",
+      "evidence": "core/model/document.blood:51-54 (dirty compares revision ids, not content); command: targeted C probe 'type+delete relative to saved: dirty=1'",
+      "expected": "The header wording matches behaviour (content differs from what was saved).",
+      "actual": "Typing a character and deleting it in a second transaction reports dirty although the text equals the saved text. Only undo returns to clean.",
+      "repro": "Save, commit insert 'a', commit delete of 'a', call nl_doc_is_dirty.",
+      "required_fix": "Document the revision-based meaning in nightlife.h and BRIDGE.md.",
+      "acceptance_test": "Header and BRIDGE.md state that only undo/redo back to the saved revision clears dirty."
+    },
+    {
+      "id": "CM-07",
+      "severity": "nit",
+      "area": "CANNOT_RUN: platform coverage of core-model behaviour",
+      "evidence": "docs/decisions/DR-0002-verification-limits-g1.md; command: sysctl -n hw.machine -> arm64, sw_vers -productVersion -> 15.8.3",
+      "expected": "Transaction and undo behaviour observed on macOS, Windows, Linux, Android and iOS.",
+      "actual": "Executed only on macOS arm64. No Windows or Linux machine exists on this host; iOS and Android builds were not built or run by this critic. This report is not evidence for those targets.",
+      "repro": "See docs/decisions/DR-0002-verification-limits-g1.md.",
+      "required_fix": "Run the core tests and a transaction/undo contract test on runners or devices for the other targets.",
+      "acceptance_test": "Recorded passing run of the transaction/undo tests on each of the other four targets."
+    }
+  ],
+  "novel_probes": [
+    "cd core && blood test on a clean clone at c24b8ab (Blood 0.0.26): 36 executed, 36 passed, 0 failed.",
+    "C program against the macOS staticlib with an independent per-byte text and format reference model: random begin, insert (LF, CRLF, CR, multi-byte), cross-paragraph delete, set_format (partial, multi-run, empty and invalid ranges), commit, abort, undo, redo and save; 500 seeds x 60 actions plus 40 seeds x 600 actions, about 2.08 million checks, 0 failures. Covered paragraph texts, per-byte formats (empty-paragraph format observed by inserting and aborting), status codes, closed-txn use, second begin, undo/redo/save during a txn, dirty flag, byte-identical save after abort and after undo-all. The reference copies the implementation's multi-line formatting rule, reported separately as CM-02.",
+    "Same staticlib over the 12 openable corpus files (01-12), 150 seeds each: abort gives a byte-identical save, undo-all restores the original bytes when under the 100-step cap, redo-all restores the final bytes; 483002 checks, 0 failures.",
+    "Depth boundary: 101 one-character commits give exactly 100 undos (one character remains, dirty=1, further undo did=0) and 100 redos.",
+    "Redo invalidation: abort, empty commit and empty-range set_format keep the redo history; a commit that changes something clears it.",
+    "Handles: commit/abort/insert/delete/format on a closed txn and on a txn discarded by doc close return NL_E_TXN_STATE; a made-up or wrong-kind handle returns NL_E_INVALID_HANDLE.",
+    "Targeted probes for heading removal, multi-line insert formatting, dirty-after-save, empty-paragraph format and hyperlink split/join (CM-01 to CM-06)."
+  ]
+}

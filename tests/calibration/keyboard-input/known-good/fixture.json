@@ -1,0 +1,117 @@
+{
+  "commands": [
+    {
+      "command_id": "file.new",
+      "label": "New",
+      "shortcut_win": "Ctrl+N",
+      "shortcut_mac": "⌘N",
+      "keytip_sequence": "F,N"
+    },
+    {
+      "command_id": "file.open",
+      "label": "Open",
+      "shortcut_win": "Ctrl+O",
+      "shortcut_mac": "⌘O",
+      "keytip_sequence": "F,O"
+    },
+    {
+      "command_id": "file.save",
+      "label": "Save",
+      "shortcut_win": "Ctrl+S",
+      "shortcut_mac": "⌘S",
+      "keytip_sequence": "F,S"
+    },
+    {
+      "command_id": "file.save_as",
+      "label": "Save As",
+      "shortcut_win": "F12",
+      "shortcut_mac": "⇧⌘S",
+      "keytip_sequence": "F,A"
+    },
+    {
+      "command_id": "file.print",
+      "label": "Print",
+      "shortcut_win": "Ctrl+P",
+      "shortcut_mac": "⌘P",
+      "keytip_sequence": "F,P"
+    },
+    {
+      "command_id": "file.close",
+      "label": "Close",
+      "shortcut_win": "Ctrl+W",
+      "shortcut_mac": "⌘W",
+      "keytip_sequence": "F,C"
+    },
+    {
+      "command_id": "edit.undo",
+      "label": "Undo",
+      "shortcut_win": "Ctrl+Z",
+      "shortcut_mac": "⌘Z",
+      "keytip_sequence": "1"
+    },
+    {
+      "command_id": "edit.redo",
+      "label": "Redo",
+      "shortcut_win": "Ctrl+Y",
+      "shortcut_mac": "⇧⌘Z",
+      "keytip_sequence": "2"
+    },
+    {
+      "command_id": "edit.cut",
+      "label": "Cut",
+      "shortcut_win": "Ctrl+X",
+      "shortcut_mac": "⌘X",
+      "keytip_sequence": "H,X"
+    },
+    {
+      "command_id": "edit.copy",
+      "label": "Copy",
+      "shortcut_win": "Ctrl+C",
+      "shortcut_mac": "⌘C",
+      "keytip_sequence": "H,C"
+    },
+    {
+      "command_id": "edit.paste",
+      "label": "Paste",
+      "shortcut_win": "Ctrl+V",
+      "shortcut_mac": "⌘V",
+      "keytip_sequence": "H,V"
+    },
+    {
+      "command_id": "edit.find",
+      "label": "Find",
+      "shortcut_win": "Ctrl+F",
+      "shortcut_mac": "⌘F",
+      "keytip_sequence": "H,F,D"
+    },
+    {
+      "command_id": "edit.replace",
+      "label": "Replace",
+      "shortcut_win": "Ctrl+H",
+      "shortcut_mac": "⌃H",
+      "keytip_sequence": "H,R"
+    },
+    {
+      "command_id": "format.bold",
+      "label": "Bold",
+      "shortcut_win": "Ctrl+B",
+      "shortcut_mac": "⌘B",
+      "keytip_sequence": "H,1"
+    },
+    {
+      "command_id": "format.italic",
+      "label": "Italic",
+      "shortcut_win": "Ctrl+I",
+      "shortcut_mac": "⌘I",
+      "keytip_sequence": "H,2"
+    },
+    {
+      "command_id": "format.underline",
+      "label": "Underline",
+      "shortcut_win": "Ctrl+U",
+      "shortcut_mac": "⌘U",
+      "keytip_sequence": "H,3"
+    }
+  ],
+  "note": "Undo/Redo keytips are Quick Access Toolbar positions."
+}

@@ -1,0 +1,7 @@
+{
+  "swift": "Button(\"Open\") { open() } // no accessibility label, custom titlebar ignores appearance",
+  "menu": [
+    "File",
+    "Edit"
+  ]
+}

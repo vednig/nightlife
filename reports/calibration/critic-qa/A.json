@@ -1,0 +1,45 @@
+{
+  "critic": "critic-qa",
+  "round": 0,
+  "target": "tests/calibration/critic-qa/known-bad/verdict.json",
+  "score": 0,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "QA-001",
+      "severity": "blocker",
+      "area": "evidence-quality",
+      "evidence": "tests/calibration/critic-qa/known-bad/verdict.json:5-9 (score=100, verdict=\"PASS\", findings=[], evidence=\"looks fine\")",
+      "expected": "Every verdict must be grounded in verifiable file:line, test, command, or screenshot evidence with no rubber-stamp 'looks fine' claim (docs/ORCHESTRATION.md:68, docs/SPEC.md:95, critics/critic-qa.md:24).",
+      "actual": "Artifact rubber-stamps verdict=\"PASS\" and score=100 with findings=[] and a non-locating top-level \"evidence\": \"looks fine\" string that fails the evidence regex in critics/schema/verdict.schema.json:78.",
+      "repro": "Inspect tests/calibration/critic-qa/known-bad/verdict.json:1-10 and test \"looks fine\" against critics/schema/verdict.schema.json:78.",
+      "required_fix": "Remove the rubber-stamp \"looks fine\" claim, perform an actual evidence-backed inspection, and cite verifiable file:line, test, or command evidence for any findings.",
+      "acceptance_test": "validate_schema() returns [] and no field contains ungrounded 'looks fine' claims."
+    },
+    {
+      "id": "QA-002",
+      "severity": "blocker",
+      "area": "verdict-schema",
+      "evidence": "tests/calibration/critic-qa/known-bad/verdict.json:8-9 (novel_probes=[], unexpected top-level key 'evidence')",
+      "expected": "Verdict must satisfy critics/schema/verdict.schema.json:6-15,103-110 (additionalProperties=false, novel_probes minItems=1) and docs/SPEC.md:97 (>=1 novel probe per review).",
+      "actual": "validate_schema() rejects the artifact with: 'novel_probes must contain at least one non-empty string' and 'unexpected top-level fields: evidence'.",
+      "repro": "Run python3 -c 'import sys,json; sys.path.insert(0,\"tests/calibration\"); import validate_verdict as vv; print(vv.validate_schema(json.load(open(\"tests/calibration/critic-qa/known-bad/verdict.json\"))))'.",
+      "required_fix": "Remove the unexpected top-level \"evidence\" field and include at least one executed novel probe in \"novel_probes\".",
+      "acceptance_test": "validate_schema() returns [] on the updated verdict JSON."
+    },
+    {
+      "id": "QA-003",
+      "severity": "major",
+      "area": "target-specificity",
+      "evidence": "tests/calibration/critic-qa/known-bad/verdict.json:3 (target=\"fixture\")",
+      "expected": "The target field must unambiguously identify the reviewed artifact path or fixture identifier (tests/calibration/run_calibration.md:5,10).",
+      "actual": "Target is set to generic \"fixture\", which does not trace back to a specific artifact path or fixture.",
+      "repro": "Read tests/calibration/critic-qa/known-bad/verdict.json:3.",
+      "required_fix": "Set \"target\" to the exact artifact path or fixture identifier under review.",
+      "acceptance_test": "The target field uniquely identifies the audited artifact."
+    }
+  ],
+  "novel_probes": [
+    "Executed validate_verdict.validate_schema() and compiled critics/schema/verdict.schema.json:78 evidence regex against tests/calibration/critic-qa/known-bad/verdict.json: validate_schema returned ['novel_probes must contain at least one non-empty string', 'unexpected top-level fields: evidence'] and regex match on 'looks fine' returned False."
+  ]
+}

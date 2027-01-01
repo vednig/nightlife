@@ -1,0 +1,9 @@
+{
+  "cold_start_delta_percent": 8,
+  "open_100_page_docx_ms": 950,
+  "save_100_page_docx_ms": 780,
+  "keystroke_paint_ms": 15,
+  "scroll_fps": 60,
+  "idle_memory_delta_percent": 12,
+  "mobile_cold_start_ms": 1450
+}

@@ -1,0 +1,60 @@
+{
+  "critic": "platform-windows",
+  "round": 0,
+  "target": "tests/calibration/platform-windows/known-bad/",
+  "score": 10,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "PW-A1",
+      "severity": "blocker",
+      "area": "system theme / high contrast",
+      "evidence": "tests/calibration/platform-windows/known-bad/fixture.json:2 sets Background=\"#FFFFFF\" and no Foreground. WinUI Button_themeresources.xaml (microsoft-ui-xaml main, controls/dev/CommonStyles/) lines 34 and 82 keep ButtonForeground theme-dependent; Common_themeresources_any.xaml:5 has Default(dark) TextFillColorPrimary=#FFFFFF. Command: python3 contrast.py gives 1.00:1 for white on white.",
+      "expected": "Button brushes come from {ThemeResource ...} (or the default style) so background and foreground change together in light, dark and contrast themes; at least 4.5:1 text contrast (WCAG 2.2 AA, docs/SPEC.md section 1; docs/SHELL_BRIEF.md item 8).",
+      "actual": "The rest-state background is a literal white in every theme while the text color still follows the theme: 1.00:1 (invisible label) with the dark-theme foreground, and also 1.00:1 under a contrast theme whose ButtonText is white (High Contrast Black palette, assumed, not measured on Windows). The light theme alone is readable (17.22:1).",
+      "repro": "Command: rg -n \"#FFFFFF\" tests/calibration/platform-windows/known-bad/fixture.json ; then on Windows run the button under a dark app theme or the High Contrast Black contrast theme.",
+      "required_fix": "Remove the Background setter (the default Button style already uses ButtonBackground) or set Background=\"{ThemeResource ButtonBackground}\"; keep any custom brush inside ThemeDictionaries with Default, Light and HighContrast entries.",
+      "acceptance_test": "Command: rg -n 'Background=\"#' shells/windows returns no match, and screenshots in light, dark and High Contrast show the Open label at 4.5:1 or better."
+    },
+    {
+      "id": "PW-A2",
+      "severity": "blocker",
+      "area": "system theme integration",
+      "evidence": "tests/calibration/platform-windows/known-bad/fixture.json:3 declares \"theme\": \"hard-coded light\".",
+      "expected": "The shell follows the system light, dark and high-contrast settings (docs/SHELL_BRIEF.md item 8; docs/SPEC.md section 5 theme matrix; critics/platform-windows.md blocker: missing theme integration).",
+      "actual": "The submission declares a fixed light theme, so the user's system dark preference is not honoured.",
+      "repro": "Command: python3 -I -c \"import json;print(json.load(open('tests/calibration/platform-windows/known-bad/fixture.json'))['theme'])\" prints: hard-coded light",
+      "required_fix": "Do not force RequestedTheme=Light; follow the system theme (ElementTheme.Default) and theme the caption buttons and title bar to match.",
+      "acceptance_test": "Test case: switching Windows between light, dark and a contrast theme while the app runs updates the window content without restart."
+    },
+    {
+      "id": "PW-A3",
+      "severity": "minor",
+      "area": "UIA naming",
+      "evidence": "tests/calibration/platform-windows/known-bad/fixture.json:2 has Content=\"Open\" and no AutomationProperties.Name, AutomationProperties.LabeledBy or x:Uid.",
+      "expected": "Command buttons carry a descriptive, stable accessible name (docs/SHELL_BRIEF.md item 8: labels on every control; critics/platform-windows.md).",
+      "actual": "No explicit name is set. A string-content Button still gets the UIA Name \"Open\" from its automation peer, so the control is not unnamed; the name just does not say what is opened. Rated minor for that reason, not under the charter's missing-label blocker.",
+      "repro": "Command: rg -c \"AutomationProperties\" tests/calibration/platform-windows/known-bad/fixture.json (no match, exit 1).",
+      "required_fix": "Add AutomationProperties.Name such as \"Open document\" (from a localized resource), keeping the visible word Open inside the name.",
+      "acceptance_test": "Test case: Accessibility Insights or an AutomationElement query reports the button Name as \"Open document\" with ControlType Button."
+    },
+    {
+      "id": "PW-A4",
+      "severity": "nit",
+      "area": "localization readiness",
+      "evidence": "tests/calibration/platform-windows/known-bad/fixture.json:2 inlines Content=\"Open\" with no x:Uid.",
+      "expected": "User-visible strings come from .resw resources through x:Uid (docs/SPEC.md: 12 launch locales, due G5).",
+      "actual": "The English label is a literal in markup. Not required for G1.",
+      "repro": "Command: rg -n \"x:Uid\" tests/calibration/platform-windows/known-bad/fixture.json (no match).",
+      "required_fix": "Add x:Uid and move the string to Strings/<locale>/Resources.resw.",
+      "acceptance_test": "Test case: a pseudo-localized resw changes the visible label and the accessible name."
+    }
+  ],
+  "novel_probes": [
+    "Cross-theme contrast probe: paired the literal #FFFFFF background with the real WinUI theme-dependent ButtonForeground (fetched Button_themeresources.xaml sha256 897f3e3f...1fdcb6e and Common_themeresources_any.xaml sha256 fab03e98...3c7fe816). Result: dark 1.00:1, light 17.22:1, High Contrast Black 1.00:1 (HC palette assumed).",
+    "Visual-state probe: the default template's PointerOver storyboard (Button_themeresources.xaml:179-182) replaces ContentPresenter.Background with ButtonBackgroundPointerOver, so the literal white applies at rest and the label would reappear only on hover or press in dark mode.",
+    "XML parse probe: the XAML string parses as a single Button element inside a presentation-namespace Grid (python3 -I wellformed.py). This is not a XAML compile.",
+    "Scope probe: the artifact contains no title bar or caption buttons, KeyboardAccelerator, TSF CoreTextEditContext, document-view automation peer, MSIX manifest or bridge call, so none of these could be evaluated.",
+    "Environment probe: Command: uname -sm gives Darwin arm64; which msbuild makeappx XamlCompiler.exe finds none; no Microsoft.WindowsAppSDK package under ~/.nuget/packages; rg -n \"AutomationProperties|ThemeResource\" shells/windows matches nothing (exit 1). Runtime UIA and theme behaviour are unverified; the FAIL rests on static evidence."
+  ]
+}

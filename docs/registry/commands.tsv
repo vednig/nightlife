@@ -1,0 +1,116 @@
+command_id	app	label	icon	shortcut_win	shortcut_mac	keytip_sequence	tab	group	milestone
+file.new	all	New	ic_fluent_document_add	Ctrl+N	Cmd+N	Alt F N	File	Backstage	G2
+file.open	all	Open	ic_fluent_folder_open	Ctrl+O	Cmd+O	Alt F O	File	Backstage	G1
+file.save	all	Save	ic_fluent_save	Ctrl+S	Cmd+S	Alt F S	File	Backstage	G1
+file.save_as	all	Save As	ic_fluent_save_edit	F12	Cmd+Shift+S	Alt F A	File	Backstage	G1
+file.print	all	Print	ic_fluent_print	Ctrl+P	Cmd+P	Alt F P	File	Backstage	G5
+file.close	all	Close	ic_fluent_dismiss	Ctrl+W	Cmd+W	Alt F C	File	Backstage	G2
+file.export_pdf	all	Export to PDF	ic_fluent_document_pdf	-	-	Alt F E	File	Backstage	G5
+file.info	all	Info	ic_fluent_info	-	-	Alt F I	File	Backstage	G2
+file.options	all	Settings	ic_fluent_settings	-	Cmd+,	Alt F T	File	Backstage	G2
+app.command_search	all	Search commands	ic_fluent_search	Alt+Q	Cmd+Shift+/	Alt Q	-	Title bar	G2
+app.help	all	Help	ic_fluent_question_circle	F1	Cmd+?	-	-	Title bar	G3
+edit.undo	all	Undo	ic_fluent_arrow_undo	Ctrl+Z	Cmd+Z	-	-	Quick access	G1
+edit.redo	all	Redo	ic_fluent_arrow_redo	Ctrl+Y	Cmd+Shift+Z	-	-	Quick access	G1
+edit.cut	all	Cut	ic_fluent_cut	Ctrl+X	Cmd+X	Alt H X	Home	Clipboard	G2
+edit.copy	all	Copy	ic_fluent_copy	Ctrl+C	Cmd+C	Alt H C	Home	Clipboard	G2
+edit.paste	all	Paste	ic_fluent_clipboard_paste	Ctrl+V	Cmd+V	Alt H V P	Home	Clipboard	G2
+edit.paste_special	all	Paste Special	ic_fluent_clipboard_more	Ctrl+Alt+V	Cmd+Ctrl+V	Alt H V S	Home	Clipboard	G2
+edit.format_painter	all	Copy formatting	ic_fluent_paint_brush	Ctrl+Shift+C	Cmd+Shift+C	Alt H F P	Home	Clipboard	G2
+edit.find	all	Find	ic_fluent_search	Ctrl+F	Cmd+F	Alt H F D	Home	Editing	G2
+edit.replace	all	Replace	ic_fluent_arrow_swap	Ctrl+H	Ctrl+H	Alt H R	Home	Editing	G2
+edit.select_all	all	Select All	ic_fluent_select_all_on	Ctrl+A	Cmd+A	Alt H S L	Home	Editing	G2
+format.bold	all	Bold	ic_fluent_text_bold	Ctrl+B	Cmd+B	Alt H 1	Home	Font	G1
+format.italic	all	Italic	ic_fluent_text_italic	Ctrl+I	Cmd+I	Alt H 2	Home	Font	G1
+format.underline	all	Underline	ic_fluent_text_underline	Ctrl+U	Cmd+U	Alt H 3	Home	Font	G1
+format.strikethrough	doc	Strikethrough	ic_fluent_text_strikethrough	-	Cmd+Shift+X	Alt H 4	Home	Font	G2
+grid.format.strikethrough	grid	Strikethrough	ic_fluent_text_strikethrough	Ctrl+5	Cmd+Shift+X	Alt H 4	Home	Font	G2
+deck.format.strikethrough	deck	Strikethrough	ic_fluent_text_strikethrough	-	-	Alt H 4	Home	Font	G2
+format.font_family	all	Font	ic_fluent_text_font	Ctrl+Shift+F	-	Alt H F F	Home	Font	G2
+format.font_size	all	Font Size	ic_fluent_text_font_size	Ctrl+Shift+P	Cmd+Shift+P	Alt H F S	Home	Font	G2
+format.grow_font	all	Increase Font Size	ic_fluent_font_increase	Ctrl+Shift+.	Cmd+Shift+.	Alt H F G	Home	Font	G2
+format.shrink_font	all	Decrease Font Size	ic_fluent_font_decrease	Ctrl+Shift+,	Cmd+Shift+,	Alt H F K	Home	Font	G2
+format.font_color	all	Text Color	ic_fluent_text_color	-	-	Alt H F C	Home	Font	G2
+format.align_left	all	Align Left	ic_fluent_text_align_left	Ctrl+L	Cmd+L	Alt H A L	Home	Paragraph	G2
+format.align_center	all	Center	ic_fluent_text_align_center	Ctrl+E	Cmd+E	Alt H A C	Home	Paragraph	G2
+format.align_right	all	Align Right	ic_fluent_text_align_right	Ctrl+R	Cmd+R	Alt H A R	Home	Paragraph	G2
+format.align_justify	all	Justify	ic_fluent_text_align_justify	Ctrl+J	Cmd+J	Alt H A J	Home	Paragraph	G2
+view.zoom	all	Zoom	ic_fluent_zoom_in	-	-	Alt W Q	View	Zoom	G2
+insert.picture	all	Picture	ic_fluent_image	-	-	Alt N P	Insert	Illustrations	G3
+insert.shapes	all	Shapes	ic_fluent_shapes	-	-	Alt N S H	Insert	Illustrations	G3
+insert.link	all	Link	ic_fluent_link	Ctrl+K	Cmd+K	Alt N I	Insert	Links	G2
+insert.comment	all	New Comment	ic_fluent_comment_add	Ctrl+Alt+M	Cmd+Option+M	Alt R C	Review	Comments	G2
+review.spelling	all	Spelling	ic_fluent_text_grammar_checkmark	F7	F7	Alt R S	Review	Proofing	G2
+doc.format.line_spacing_single	doc	Single Line Spacing	ic_fluent_text_line_spacing	Ctrl+1	Cmd+1	Alt H K 1	Home	Paragraph	G2
+doc.format.line_spacing_double	doc	Double Line Spacing	ic_fluent_text_line_spacing	Ctrl+2	Cmd+2	Alt H K 2	Home	Paragraph	G2
+doc.format.line_spacing_1_5	doc	One and a Half Line Spacing	ic_fluent_text_line_spacing	Ctrl+5	Cmd+5	Alt H K 5	Home	Paragraph	G2
+doc.style.normal	doc	Normal Style	ic_fluent_text_description	Ctrl+Shift+N	Cmd+Shift+N	Alt H L N	Home	Styles	G2
+doc.style.heading1	doc	Heading 1 Style	ic_fluent_text_header_1	Ctrl+Alt+1	Cmd+Option+1	Alt H L 1	Home	Styles	G2
+doc.style.heading2	doc	Heading 2 Style	ic_fluent_text_header_2	Ctrl+Alt+2	Cmd+Option+2	Alt H L 2	Home	Styles	G2
+doc.style.heading3	doc	Heading 3 Style	ic_fluent_text_header_3	Ctrl+Alt+3	Cmd+Option+3	Alt H L 3	Home	Styles	G2
+doc.list.bullets	doc	Bulleted List	ic_fluent_text_bullet_list_ltr	Ctrl+Shift+L	Cmd+Shift+8	Alt H U	Home	Paragraph	G2
+doc.list.numbering	doc	Numbered List	ic_fluent_text_number_list_ltr	-	Cmd+Shift+7	Alt H N	Home	Paragraph	G2
+doc.paragraph.indent_increase	doc	Increase Indent	ic_fluent_text_indent_increase_ltr	Ctrl+M	Ctrl+Shift+M	Alt H A I	Home	Paragraph	G2
+doc.paragraph.indent_decrease	doc	Decrease Indent	ic_fluent_text_indent_decrease_ltr	Ctrl+Shift+M	Ctrl+Shift+Cmd+M	Alt H A O	Home	Paragraph	G2
+doc.insert.page_break	doc	Page Break	ic_fluent_document_page_break	Ctrl+Enter	Cmd+Enter	Alt N B	Insert	Pages	G2
+doc.insert.table	doc	Table	ic_fluent_table_add	-	-	Alt N T	Insert	Tables	G2
+doc.insert.header	doc	Header	ic_fluent_document_header	-	-	Alt N H	Insert	Header and Footer	G2
+doc.insert.footer	doc	Footer	ic_fluent_document_footer	-	-	Alt N O	Insert	Header and Footer	G2
+doc.layout.margins	doc	Margins	ic_fluent_document_margins	-	-	Alt P M	Layout	Page Setup	G2
+doc.layout.orientation	doc	Orientation	ic_fluent_orientation	-	-	Alt P O	Layout	Page Setup	G2
+doc.layout.size	doc	Page Size	ic_fluent_document_one_page	-	-	Alt P S Z	Layout	Page Setup	G2
+doc.layout.columns	doc	Columns	ic_fluent_text_column_two	-	-	Alt P J	Layout	Page Setup	G3
+doc.references.toc	doc	Table of Contents	ic_fluent_text_bullet_list_tree	-	-	Alt S T	References	Table of Contents	G3
+doc.references.footnote	doc	Insert Footnote	ic_fluent_text_footnote	Ctrl+Alt+F	Cmd+Option+F	Alt S F	References	Footnotes	G3
+doc.review.track_changes	doc	Track Changes	ic_fluent_document_edit	Ctrl+Shift+E	Cmd+Shift+E	Alt R G	Review	Tracking	G2
+doc.review.accept	doc	Accept Change	ic_fluent_checkmark	-	-	Alt R A	Review	Changes	G2
+doc.review.reject	doc	Reject Change	ic_fluent_dismiss_circle	-	-	Alt R J	Review	Changes	G2
+doc.review.word_count	doc	Word Count	ic_fluent_text_word_count	Ctrl+Shift+G	Cmd+Shift+G	Alt R W	Review	Proofing	G2
+doc.view.page_layout	doc	Page View	ic_fluent_document_one_page	-	Cmd+Option+P	Alt W P	View	Views	G2
+doc.view.ruler	doc	Ruler	ic_fluent_ruler	-	-	Alt W R	View	Show	G3
+grid.edit.cell	grid	Edit Cell	ic_fluent_edit	F2	Ctrl+U	-	-	Keyboard	G2
+grid.formula.cycle_reference	grid	Toggle Absolute Reference	ic_fluent_arrow_sync	F4	Cmd+T	-	-	Keyboard	G2
+grid.calc.now	grid	Calculate Now	ic_fluent_calculator	F9	F9	Alt M B	Formulas	Calculation	G2
+grid.formula.insert_function	grid	Insert Function	ic_fluent_math_formula	Shift+F3	Shift+F3	Alt M F	Formulas	Function Library	G2
+grid.formula.autosum	grid	AutoSum	ic_fluent_autosum	Alt+=	Cmd+Shift+T	Alt M U	Formulas	Function Library	G2
+grid.formula.name_manager	grid	Name Manager	ic_fluent_tag	Ctrl+F3	Cmd+F3	Alt M N	Formulas	Defined Names	G3
+grid.view.show_formulas	grid	Show Formulas	ic_fluent_code	Ctrl+`	Ctrl+`	Alt M H	Formulas	Formula Auditing	G2
+grid.data.filter	grid	Filter	ic_fluent_filter	Ctrl+Shift+L	Cmd+Shift+F	Alt A T	Data	Sort and Filter	G2
+grid.data.sort_asc	grid	Sort Ascending	ic_fluent_arrow_sort_down_lines	-	-	Alt A S A	Data	Sort and Filter	G2
+grid.data.sort_desc	grid	Sort Descending	ic_fluent_arrow_sort_up_lines	-	-	Alt A S D	Data	Sort and Filter	G2
+grid.data.validation	grid	Data Validation	ic_fluent_checkbox_checked	-	-	Alt A V	Data	Data Tools	G3
+grid.insert.table	grid	Format as Table	ic_fluent_table	Ctrl+T	Ctrl+T	Alt N T	Insert	Tables	G2
+grid.insert.pivot	grid	Pivot Table	ic_fluent_table_calculator	-	-	Alt N V	Insert	Tables	G3
+grid.insert.chart	grid	Chart	ic_fluent_data_bar_vertical	Alt+F1	-	Alt N C	Insert	Charts	G3
+grid.insert.current_date	grid	Insert Current Date	ic_fluent_calendar_today	Ctrl+;	Ctrl+;	-	-	Keyboard	G2
+grid.cells.format	grid	Format Cells	ic_fluent_table_settings	Ctrl+1	Cmd+1	Alt H O E	Home	Cells	G2
+grid.cells.insert	grid	Insert Cells	ic_fluent_table_insert_row	Ctrl+Shift+=	Cmd+Shift+=	Alt H I	Home	Cells	G2
+grid.cells.delete	grid	Delete Cells	ic_fluent_table_delete_row	Ctrl+-	Cmd+-	Alt H D	Home	Cells	G2
+grid.cells.merge	grid	Merge and Center	ic_fluent_table_cells_merge	-	-	Alt H M	Home	Alignment	G2
+grid.cells.wrap	grid	Wrap Text	ic_fluent_text_wrap	-	-	Alt H W	Home	Alignment	G2
+grid.number.format	grid	Number Format	ic_fluent_number_symbol	-	-	Alt H N F	Home	Number	G2
+grid.number.currency	grid	Currency Style	ic_fluent_currency_dollar_euro	Ctrl+Shift+4	Ctrl+Shift+4	Alt H N C	Home	Number	G2
+grid.number.percent	grid	Percent Style	ic_fluent_text_percent	Ctrl+Shift+5	Ctrl+Shift+5	Alt H P	Home	Number	G2
+grid.style.conditional	grid	Conditional Formatting	ic_fluent_color_background	-	-	Alt H L	Home	Styles	G3
+grid.fill.down	grid	Fill Down	ic_fluent_arrow_down	Ctrl+D	Cmd+D	Alt H F J D	Home	Editing	G2
+grid.layout.print_area	grid	Print Area	ic_fluent_print	-	-	Alt P R	Page Layout	Page Setup	G5
+grid.view.freeze	grid	Freeze Panes	ic_fluent_table_freeze_column_and_row	-	-	Alt W F	View	Window	G2
+grid.sheet.new	grid	New Sheet	ic_fluent_add	Shift+F11	Shift+F11	-	-	Sheet tabs	G2
+deck.slide.new	deck	New Slide	ic_fluent_slide_add	Ctrl+M	Cmd+Shift+N	Alt H I	Home	Slides	G2
+deck.slide.layout	deck	Slide Layout	ic_fluent_slide_layout	-	-	Alt H L	Home	Slides	G2
+deck.object.duplicate	deck	Duplicate	ic_fluent_copy_add	Ctrl+D	Cmd+D	-	-	Keyboard	G2
+deck.insert.textbox	deck	Text Box	ic_fluent_textbox	-	-	Alt N X	Insert	Text	G2
+deck.insert.video	deck	Video	ic_fluent_video	-	-	Alt N V	Insert	Media	G3
+deck.draw.pen	deck	Draw Pen	ic_fluent_pen	-	-	Alt J I P	Draw	Tools	G3
+deck.design.theme	deck	Theme	ic_fluent_color	-	-	Alt G H	Design	Themes	G3
+deck.design.slide_size	deck	Slide Size	ic_fluent_slide_size	-	-	Alt G S	Design	Customize	G2
+deck.transitions.apply	deck	Slide Transition	ic_fluent_slide_transition	-	-	Alt K T	Transitions	Transition to This Slide	G3
+deck.animations.add	deck	Add Animation	ic_fluent_star_add	-	-	Alt A A	Animations	Advanced Animation	G3
+deck.show.from_start	deck	Present from Beginning	ic_fluent_play	F5	Cmd+Shift+Enter	Alt S B	Slide Show	Start Slide Show	G2
+deck.show.from_current	deck	Present from Current Slide	ic_fluent_play_circle	Shift+F5	Cmd+Enter	Alt S C	Slide Show	Start Slide Show	G2
+deck.show.black	deck	Black Screen	ic_fluent_weather_moon	B	B	-	-	Presenting	G2
+deck.show.white	deck	White Screen	ic_fluent_weather_sunny	W	W	-	-	Presenting	G2
+deck.show.end	deck	End Show	ic_fluent_dismiss	Esc	Esc	-	-	Presenting	G2
+deck.view.presenter	deck	Presenter View	ic_fluent_person_board	Alt+F5	Option+Return	Alt S P	Slide Show	Monitors	G3
+deck.view.sorter	deck	Slide Grid View	ic_fluent_grid	-	-	Alt W I	View	Presentation Views	G2
+deck.view.notes	deck	Notes	ic_fluent_notepad	-	-	Alt W T	View	Show	G2

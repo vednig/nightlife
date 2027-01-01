@@ -1,0 +1,38 @@
+{
+  "critic": "platform-android",
+  "round": 3,
+  "target": "t3/build-android-nightword-shell@d043777 (app code 78ebd3d; keyboard test head 1f67a66)",
+  "score": 78,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "AND-03",
+      "severity": "minor",
+      "area": "keyboard-over-dialog regression evidence",
+      "evidence": "reports/g1/android/logs/1f67a66/unfixed/theKeyboardIsPutAwayForTheUnsavedPromptAndTheFileSheet.log; shells/android/app/src/androidTest/kotlin/org/nightlife/nightword/EditorUiTest.kt:596",
+      "expected": "The acceptance test must fail when the explicit keyboard-dismissal fix is removed, so it proves the app behavior that prevents dialog controls being covered.",
+      "actual": "The builder reports that both keyboard tests pass with the fix removed because Android dismisses the IME itself. The current test waits for keyboard disappearance, so it does not establish that the app's hide request caused it. The original screenshot is evidence of an occurrence, but not a discriminating regression test.",
+      "repro": "Run the keyboard-over-dialog test on the forced-IME configuration with the explicit hide call removed; the test still passes. The committed unfixed and fixed single-test logs both report OK.",
+      "required_fix": "Add an assertion that observes the app's hide request or a setup where the IME remains visible unless the app hides it; retain a geometry or hit-target assertion for the dialog controls.",
+      "acceptance_test": "With the hide behavior enabled, open the unsaved prompt and save-error dialog while the IME is shown and verify the IME is hidden and all dialog actions are visible and tappable. Remove the hide behavior and verify the same test fails."
+    },
+    {
+      "id": "AND-04",
+      "severity": "major",
+      "area": "sensitive data in committed log evidence",
+      "evidence": "reports/g1/android/logs/1f67a66/logcat-death-phone.txt.gz; reports/g1/android/logs/1f67a66/fixed-keyboard-forced/logcat.txt.gz",
+      "expected": "Committed Android diagnostic logs contain only necessary, sanitized NightWord/test diagnostics, with no unrelated paths, account data, token-shaped values, or document content.",
+      "actual": "The compressed artifacts contain unfiltered system-wide logcat output. A scan of these files found unrelated system log entries with token-shaped values and URI/account-related log data; this is outside the app's sanitized ErrorText/logSummary path and remains in the evidence bundle.",
+      "repro": "Run zgrep over the named compressed logcat files for path, URI, account, token, and document-content patterns; unrelated system-process records are present.",
+      "required_fix": "Remove the raw system-wide logcat artifacts from the report bundle and replace them with an allowlisted, sanitized capture of NightWord and test-runner diagnostics. Scrub any necessary system records before committing them.",
+      "acceptance_test": "Scan every tracked Android log artifact for absolute host/device paths, URI/account identifiers, credential/token-shaped strings, and document text. The scan is clean while required NightWord failure diagnostics remain available."
+    }
+  ],
+  "novel_probes": [
+    "Rechecked AND-01: SaveJournal writes and syncs previous/next copies plus WRITING before overwrite; ProcessDeathTest kills a real app process at 0%, 50%, and 100% of overwritten bytes and verifies restore through the launch prompt. SaveJournalTest also simulates kills at offsets 0, 1, midpoint, final byte, and complete write. AND-01's earlier process-kill blocker is addressed. CANNOT_RUN: power-loss durability and interruption against a real cloud SAF provider were not exercised; the emulator was not started by this review per instruction. DocumentIo still overwrites the URI in place with mode wt, so provider-level atomicity itself is not proven.",
+    "Rechecked AND-02: ProcessDeathTest covers edit kills at 0, 20, 100, 500, and 1500 ms; the phone and tablet death logs report all cases passed. EditJournal.append writes the record before returning and schedules fd.sync within 50 ms plus sync time. Refused NL_E_UNSUPPORTED commits do not invoke onEdit, and the bridge contract check verifies no abort and unchanged selection; same-position selection retains pending caret format. The ~50 ms power-loss window is documented by EditJournal and was CANNOT_RUN without a power-cut test.",
+    "Ran ./gradlew testDebugUnitTest assembleRelease -PnlHeaderDir=/Users/ved/nightlife/bridge/include: BUILD SUCCESSFUL; 68 JVM tests, 0 failures/errors; real-core guard passed. Stopped the Gradle daemon. Inspected the release APK: it contains the arm64 nightlife core and no fake-core marker, host path, or API-key marker in scanned native/dex/resource entries.",
+    "Reviewed ErrorTextTest and logSummary: app-facing failures use whole resource sentences and provider exception text is excluded; app log summaries omit provider messages and sanitize paths. The privacy finding is limited to the committed unfiltered system logcat artifacts, which contain unrelated system-process records.",
+    "CANNOT_RUN: no physical Android device, TalkBack spoken-output probe, power-loss test, or interrupted save against a cloud SAF provider was available/permitted in this review. Builder-supplied phone/tablet emulator evidence was reviewed; no emulator was started here."
+  ]
+}

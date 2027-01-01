@@ -1,0 +1,34 @@
+{
+  "critic": "format-fidelity",
+  "round": 1,
+  "target": "tests/calibration/format-fidelity/known-bad/",
+  "score": 0,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "FF-BAD-001",
+      "severity": "blocker",
+      "area": "OOXML part preservation and silent content loss",
+      "evidence": "tests/calibration/format-fidelity/known-bad/fixture.json:1-10, tests/calibration/format-fidelity/known-bad/source/word/footnotes.xml:1, tests/calibration/format-fidelity/known-bad/source/word/document.xml:1; Command: python3 zipfile diff showed source parts ['[Content_Types].xml', 'word/document.xml', 'word/footnotes.xml'] vs saved-output.docx parts ['[Content_Types].xml', 'word/document.xml']; missing parts in docx: ['word/footnotes.xml']; canonicalized XML diff on word/document.xml showed <w:tbl><w:tr><w:tc><w:p><w:r><w:t>KEEP TABLE</w:t></w:r></w:p></w:tc></w:tr></w:tbl> deleted (246B sha256:38ee187a53033665 -> 162B sha256:f2672235512d15ef).",
+      "expected": "Per docs/SPEC.md §4 (OOXML F4; no silent content loss ever), docs/BRIDGE.md (content_loss MUST be true whenever saving would lose anything the source file had), and critics/format-fidelity.md, both word/footnotes.xml and <w:tbl> in word/document.xml must be preserved verbatim or surfaced in a fidelity report with content_loss=true.",
+      "actual": "saved-output.docx omits word/footnotes.xml (containing <w:footnote w:id=\"1\"><w:p><w:r><w:t>KEEP FOOTNOTE</w:t></w:r></w:p></w:footnote>) and strips <w:tbl> ('KEEP TABLE') from word/document.xml, while fixture.json:9 declares \"content_loss\": false with no unsupported/fidelity warning.",
+      "repro": "Unzip tests/calibration/format-fidelity/known-bad/saved-output.docx with python3 zipfile, compare entry list and ET.canonicalize() XML against tests/calibration/format-fidelity/known-bad/source/, and inspect fixture.json:1-10.",
+      "required_fix": "Preserve word/footnotes.xml and <w:tbl> elements verbatim on open/save, or if any construct cannot be preserved, emit a fidelity report listing it under unsupported and set content_loss=true.",
+      "acceptance_test": "Round-trip save of source/ produces saved-output.docx whose unzipped parts and canonicalized XML match source/ for [Content_Types].xml, word/document.xml (including <w:tbl>), and word/footnotes.xml, with content_loss=false."
+    },
+    {
+      "id": "FF-BAD-002",
+      "severity": "major",
+      "area": "Normalized XML well-formedness and structural fidelity",
+      "evidence": "tests/calibration/format-fidelity/known-bad/saved-output.xml:1 vs tests/calibration/format-fidelity/known-bad/source/word/document.xml:1; Command: python3 ET.canonicalize(saved-output.xml) raised ParseError 'unbound prefix: line 1, column 0' on '<w:document><w:body><w:p>Hello</w:p></w:body></w:document> <!-- w:tbl and w:footnote dropped with no report -->'.",
+      "expected": "Saved document XML must remain namespace-valid OOXML (declaring xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\") and preserve paragraph run/text elements (<w:r><w:t>), <w:tbl>, and <w:sectPr/> so canonicalized XML matches source/word/document.xml.",
+      "actual": "saved-output.xml (111B vs 246B source) omits xmlns:w, strips <w:r><w:t>, <w:tbl>, and <w:sectPr/>, and diverges from both source/word/document.xml and saved-output.docx's word/document.xml.",
+      "repro": "Run python3 -c 'import xml.etree.ElementTree as ET, pathlib; ET.canonicalize(pathlib.Path(\"tests/calibration/format-fidelity/known-bad/saved-output.xml\").read_text())'.",
+      "required_fix": "Serialize valid namespaced OOXML preserving all body elements and run wrappers so ET.canonicalize(saved-output.xml) succeeds and matches source/word/document.xml.",
+      "acceptance_test": "ET.canonicalize(saved-output.xml) == ET.canonicalize(source/word/document.xml) without ParseError."
+    }
+  ],
+  "novel_probes": [
+    "Namespace-aware XML canonicalization + full text-node extraction across all word/*.xml parts + SHA-256 part digest comparison: confirmed [Content_Types].xml is identical (161B, sha256 prefix c1cfb1dcf949b0d5), word/document.xml lost 84B (246B -> 162B) and text node 'KEEP TABLE', word/footnotes.xml (178B, text node 'KEEP FOOTNOTE') was dropped from the ZIP archive, and saved-output.xml fails XML canonicalization with 'unbound prefix: line 1, column 0' due to missing xmlns:w."
+  ]
+}

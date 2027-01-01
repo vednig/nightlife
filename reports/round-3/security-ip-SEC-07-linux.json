@@ -1,0 +1,25 @@
+{
+  "critic": "security-ip",
+  "round": 3,
+  "target": "t3/build-linux-gtk-shell@613f71e",
+  "score": 65,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "SEC-10",
+      "severity": "major",
+      "area": "CI build integrity / missing source inputs",
+      "evidence": ".github/workflows/linux-gtk.yml:56-60",
+      "expected": "The workflow's real-core build step can invoke a tracked bridge/build_all.sh script and verify the resulting Linux artifact.",
+      "actual": "The target commit contains no bridge/ tree or bridge/build_all.sh. The workflow's `test -x bridge/build_all.sh` therefore fails before the build; no invoked toolchain script exists in this checkout to inspect.",
+      "repro": "In the target worktree, run `git ls-tree -r --name-only HEAD bridge` (no entries) and `test -x bridge/build_all.sh` (false). The next workflow command invokes that missing path.",
+      "required_fix": "Include the bridge build inputs in this branch or change the workflow to obtain the intended tracked build script and inputs before invoking it.",
+      "acceptance_test": "On a clean checkout of this commit, confirm bridge/build_all.sh exists and is executable, then run the Linux workflow on ubuntu-24.04 through the real-core build and test steps successfully."
+    }
+  ],
+  "novel_probes": [
+    "SEC-07 re-check: inspected every file under .github/workflows/ (only linux-gtk.yml exists). Its actions/checkout use is pinned to 11d5960a326750d5838078e36cf38b85af677262; `git ls-remote https://github.com/actions/checkout.git refs/tags/v4.4.0 refs/tags/v4.4.0^{} ` returned that exact SHA for v4.4.0. Top-level `permissions: contents: read` is present.",
+    "Blood download checks use hard-coded expected SHA-256 values for both SHA256SUMS.txt and the tarball, each passed to sha256sum -c under `set -euo pipefail`; mismatch exits the step. The extracted tool runs only after both checks. The only other package installation is apt-get from the runner's configured Ubuntu repositories; no third-party repository, pip install, or curl-to-shell path was found.",
+    "Static blocker probe: target commit 613f71ee679665d6422da469b4b81ecec8524be121a698acaae9bc20807f4628 has no tracked bridge/ path, while linux-gtk.yml:56-60 requires bridge/build_all.sh and its outputs. Workflow execution was not attempted; this host reports Darwin 24.6.0 arm64, not Linux."
+  ]
+}

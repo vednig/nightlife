@@ -1,0 +1,85 @@
+{
+  "critic": "format-fidelity",
+  "round": 2,
+  "target": "t3/docx-core-bridge-slice@104c565",
+  "score": 84,
+  "verdict": "FAIL",
+  "findings": [
+    {
+      "id": "FF-007",
+      "severity": "major",
+      "area": "XML namespace round-trip on paragraph join",
+      "evidence": "core/model/paragraph.blood:310-316 (merged); core/codecs/docx/write.blood:24; core/codecs/docx/file.blood:256,269-274; command: probe del:0:0:6 on <w:p><w:r><w:t>First</w:t></w:r></w:p><w:p xmlns:z=\"urn:z\" z:para=\"1\"><w:r><w:t>Second</w:t></w:r></w:p> -> save_status=11 (NL_E_INTERNAL)",
+      "expected": "Deleting from offset 0 of a paragraph across the break into a following paragraph (`keep_last = true`) keeps the second paragraph's namespace declarations together with its attributes, so nl_doc_save_docx succeeds with NL_OK and valid namespace bindings.",
+      "actual": "merged() takes `attrs: keeper.attrs.clone()` from `parts[last]` (`z:para=\"1\"`), but sets `binds: parts[0].binds.clone()` (`\"\"`). write_paragraph emits `<w:p z:para=\"1\">` without `xmlns:z=\"urn:z\"`. Docx.read_back catches the undeclared prefix `z` and fails nl_doc_save_docx with status 11 (NL_E_INTERNAL), leaving the document unsaveable. If `parts[0]` binds `xmlns:z=\"urn:z1\"` and `parts[last]` binds `xmlns:z=\"urn:z2\"`, save returns NL_OK while silently rebinding `z:para` from `urn:z2` to `urn:z1`.",
+      "repro": "Open a DOCX with `<w:p><w:r><w:t>First</w:t></w:r></w:p><w:p xmlns:z=\"urn:z\" z:para=\"1\"><w:r><w:t>Second</w:t></w:r></w:p>`, call `nl_txn_delete_text(ctx, txn, 0, 0, 6)`, commit, and call `nl_doc_save_docx` -> returns 11 (NL_E_INTERNAL).",
+      "required_fix": "In merged(), use `keeper.binds` on `out` when `keep_last` is true (or inject any bindings required by `keeper.attrs` into `out.binds`, and emit a `.Scope` before `parts[0]`/`parts[i]` whenever active bindings differ).",
+      "acceptance_test": "Round-trip C/Python test deletes from (0, 0) across paragraph break into `<w:p xmlns:z=\"urn:z\" z:para=\"1\">` (both when `parts[0]` lacks `xmlns:z` and when `parts[0]` binds `xmlns:z` to a different URI), asserts `nl_doc_save_docx` returns NL_OK, `ET.fromstring` succeeds, and `z:para` retains `urn:z`."
+    },
+    {
+      "id": "FF-008",
+      "severity": "major",
+      "area": "default-namespace attribute prefix collision",
+      "evidence": "core/codecs/docx/names.blood:18,46-69,116-117; core/codecs/docx/read.blood:146-159; core/codecs/docx/file.blood:269-284; command: probe fmt:0:0:8:1:0 on default-ns DOCX with xmlns:nlw=\"urn:custom\" and with 70 foreign xmlns declarations -> save_status=11 (NL_E_INTERNAL)",
+      "expected": "Toggling bold, italic, or underline in a default-namespace DOCX without a prefixed WordprocessingML alias saves cleanly (`NL_OK`) and reopens with identical paragraphs, even when the document uses `xmlns:nlw` for another URI or declares more than 64 foreign namespaces.",
+      "actual": "Names.val_attr() unconditionally emits `xmlns:nlw=\"<n.uri>\" nlw:val=\"...\"` whenever `n.attr == \"\"`. Meanwhile, `find_aliases()` excludes any prefix that also appears bound to a non-WordprocessingML URI (`clash`), and returns `[]` whenever `clash.len() > MAX_ALIASES * 4` (64). On save, `Docx.read_back` re-parses the emitted XML, sees `<b xmlns:nlw=\"<n.uri>\">` where `n.means(\"nlw:\")` is false, triggers `rebinds()` on the edited `<p>`, and fails `nl_doc_save_docx` with status 11 (NL_E_INTERNAL).",
+      "repro": "Open `<document xmlns=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:nlw=\"urn:custom\"><body><p nlw:tag=\"1\"><r><rPr><b/></rPr><t>BoldText</t></r></p><p><r><t>Second</t></r></p></body></document>`, call `nl_txn_set_format(0, 0, 8, 1, 0)`, commit, and call `nl_doc_save_docx` -> returns 11 (NL_E_INTERNAL). Repeating with 70 `xmlns:x0`..`xmlns:x69` declarations instead of `xmlns:nlw` also returns 11.",
+      "required_fix": "Choose a fresh attribute prefix in `Names` that does not collide with any prefix declared in `word/document.xml` (and/or recognize any element-local `xmlns:<attr_prefix>` binding to `n.uri` on the `<b/>`/`<i/>`/`<u/>` node instead of relying on global un-clashed `find_aliases()` capped at 64).",
+      "acceptance_test": "Round-trip test unbolds and underlines paragraphs in a default-namespace DOCX containing both `xmlns:nlw=\"urn:custom\"` and >64 foreign `xmlns:*` declarations; `nl_doc_save_docx` returns NL_OK, `ET.fromstring` succeeds, and reopen preserves paragraph count, text, and formatting."
+    },
+    {
+      "id": "FF-009",
+      "severity": "minor",
+      "area": "XML namespace round-trip on split/joined sdtEndPr",
+      "evidence": "core/codecs/docx/write.blood:38-41; core/codecs/docx/read.blood:274-280,455-489; command: probe del:0:5:1 on <w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:p xmlns:z=\"urn:z\"><w:sdt>...<w:sdtEndPr z:end=\"1\"/></w:sdt></w:p> -> save_status=11 (NL_E_INTERNAL)",
+      "expected": "Joining or splitting a paragraph containing `<w:sdt>` whose `<w:sdtEndPr>` uses a namespace prefix declared on `<w:p>` preserves the namespace binding on `<w:sdt>` so save returns NL_OK.",
+      "actual": "`write_paragraph` calls `inject(start, foreign)` only on `.Open.raw` (`<w:sdt><w:sdtPr>...<w:sdtContent>`), while `close` (`</w:sdtContent><w:sdtEndPr z:end=\"1\"/></w:sdt>`) is emitted verbatim. Because `z:` appears only in `close`, `inject()` does not add `xmlns:z=\"urn:z\"` to `<w:sdt>`, and `Docx.read_back` rejects the unbound prefix with status 11 (NL_E_INTERNAL).",
+      "repro": "Open a DOCX with `<w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:p xmlns:z=\"urn:z\"><w:sdt><w:sdtPr><w:id w:val=\"10\"/></w:sdtPr><w:sdtContent><w:r><w:t>Sdt</w:t></w:r></w:sdtContent><w:sdtEndPr z:end=\"1\"/></w:sdt></w:p>`, call `nl_txn_delete_text(0, 5, 1)`, commit, and call `nl_doc_save_docx` -> returns 11.",
+      "required_fix": "Check prefix usage across both `start` and `close` when injecting `foreign` bindings onto `.Open` in `write_paragraph`.",
+      "acceptance_test": "Join a plain paragraph with a `<w:p xmlns:z=\"urn:z\">` containing `<w:sdt>...<w:sdtEndPr z:end=\"1\"/></w:sdt>`, save with NL_OK, and validate with `ET.fromstring`."
+    },
+    {
+      "id": "FF-010",
+      "severity": "minor",
+      "area": "non-WordprocessingML prefix redeclaration across join",
+      "evidence": "core/codecs/docx/read.blood:146-159,236-245; core/codecs/docx/write.blood:44; command: probe del:0:2:1 on root xmlns:z=\"urn:root\" with P0 xmlns:z=\"urn:p0\" and P1 <w:r z:attr=\"root\"> -> <w:p xmlns:z=\"urn:p0\"><w:r z:attr=\"p0\">...<w:r z:attr=\"root\">",
+      "expected": "Joining a paragraph that redeclares a non-WordprocessingML prefix `z` from `<w:document>` with a following paragraph that relies on the root `xmlns:z` binding preserves the original namespace URI of each run's attributes.",
+      "actual": "`rebinds()` only inspects WordprocessingML bindings, and `read_paragraph()` records only declarations on `<w:p>` itself. When `<w:p xmlns:z=\"urn:p0\">` is joined with `<w:p><w:r z:attr=\"root\">`, `.Scope { binds: \"\" }` resets `foreign` to empty without restoring `xmlns:z=\"urn:root\"`, so `nl_doc_save_docx` returns NL_OK while silently rebinding `z:attr=\"root\"` to `urn:p0`.",
+      "repro": "Open `<w:document xmlns:w=\"...\" xmlns:z=\"urn:root\"><w:body><w:p xmlns:z=\"urn:p0\"><w:r z:attr=\"p0\"><w:t>P0</w:t></w:r></w:p><w:p><w:r z:attr=\"root\"><w:t>P1</w:t></w:r></w:p></w:body></w:document>`, delete `(0, 2, 1)`, commit, and save; `word/document.xml` puts `<w:r z:attr=\"root\">` directly under `<w:p xmlns:z=\"urn:p0\">`.",
+      "required_fix": "Track ancestor/root namespace bindings for prefixes redeclared on `<w:p>` (or restore shadowed root bindings when `.Scope` transitions back to empty `binds`).",
+      "acceptance_test": "Join `<w:p xmlns:z=\"urn:p0\">` with `<w:p><w:r z:attr=\"root\">` under `<w:document xmlns:z=\"urn:root\">`, save, and verify `z:attr=\"root\"` resolves to `urn:root` in `ET.fromstring`."
+    },
+    {
+      "id": "FF-011",
+      "severity": "minor",
+      "area": "fidelity report completeness (aliased w:ins and w:cols)",
+      "evidence": "core/codecs/docx/file.blood:303,317; core/codecs/docx/section.blood:11; command: probe ins:0:3:NEW on <q:ins> and open on <w:cols w:equalWidth=\"0\"><w:col .../><w:col .../></w:cols>",
+      "expected": "Editing inside a tracked insertion bound via a WordprocessingML alias (`<q:ins>`) reports `w:ins-attribution` `dropped-on-edit`, and a multi-column `<w:cols>` element defined with multiple `<w:col>` children (without an explicit `w:num` attribute) reports `w:cols` `not-rendered`.",
+      "actual": "1) `tracked_text()` and `edited_insertions()` match only `<${n.w}ins` and `<${n.w}moveTo`, ignoring aliased prefixes such as `<q:ins>` so editing inside `<q:ins>` omits `w:ins-attribution` from `nl_doc_fidelity_report`. 2) `note_section()` inspects only `w:cols/@w:num` (`k != \"1\"`), so `<w:cols w:equalWidth=\"0\"><w:col w:w=\"4000\"/><w:col w:w=\"4000\"/></w:cols>` reports `\"unsupported\":[]` even though multi-column layout is not rendered.",
+      "repro": "1) Open `<w:document xmlns:w=\"...\" xmlns:q=\"...\"><w:body><w:p><q:ins w:id=\"1\" w:author=\"Alice\"><w:r><w:t>inserted</w:t></w:r></q:ins></w:p></w:body></w:document>`, insert text inside `q:ins`, and check `nl_doc_fidelity_report`. 2) Open a DOCX whose `<w:sectPr>` contains `<w:cols w:equalWidth=\"0\"><w:col w:w=\"4000\" w:space=\"720\"/><w:col w:w=\"4000\"/></w:cols>` and check `nl_doc_fidelity_report`.",
+      "required_fix": "Check `Names`-aware prefixes (including `n.aliases`) in `tracked_text()`/`edited_insertions()`, and in `note_section()` also flag `w:cols` when it has >1 `w:col` child element.",
+      "acceptance_test": "Tests assert `w:ins-attribution` is reported after editing inside aliased `<q:ins>` and `w:cols` is reported for `<w:cols>` with multiple `<w:col>` children and no `w:num` attribute."
+    },
+    {
+      "id": "FF-006",
+      "severity": "minor",
+      "area": "multi-platform verification",
+      "evidence": "bridge/tests/run_tests.sh (macOS arm64 only); command: macOS arm64 prebuilt libnightlife_core.a and scratch worktree run_tests.sh",
+      "expected": "G1 DOCX open -> edit -> save vertical slice verified on all five target platforms (macOS, Windows, Linux, Android, iOS) per critics/format-fidelity.md.",
+      "actual": "CANNOT_RUN on Windows, Linux, iOS, and Android in this macOS review environment; only macOS arm64 staticlib was built and executed in this review.",
+      "repro": "See bridge/tests/run_tests.sh and docs/decisions/DR-0002-verification-limits-g1.md.",
+      "required_fix": "Execute the C contract and DOCX round-trip/adversarial suite on Windows, Linux, iOS, and Android targets once toolchains/runners are provisioned.",
+      "acceptance_test": "All 5 targets pass the C harness round-trip and adversarial DOCX test suite with byte-identical output."
+    }
+  ],
+  "novel_probes": [
+    "Prior FF-001: FIXED. Re-ran split (`ins:1:5:\\n`) and join (`del:0:5:1`) on `<w:p xmlns:z=\"urn:z\"><w:r z:attr=\"1\"><w:t>hello world</w:t></w:r></w:p>` plus `tests/corpus/docx/13-namespaces.docx`; `nl_doc_save_docx` returned NL_OK, `ET.fromstring` and `xml.sax` passed, and reopen preserved all paragraphs and text.",
+    "Prior FF-002 / BA-02: FIXED for standard default-namespace DOCX without `nlw` collision or >64 foreign namespaces. Re-ran unbold (`1,0`), unitalic (`2,0`), and underline (`4,4`) on `14-default-no-prefix.docx`, synthetic repro, and Strict OOXML default-namespace DOCX; all returned NL_OK on save and reopen with 2 paragraphs and preserved text (see FF-008 for the `nlw`/64-namespace collision edge case).",
+    "Prior FF-003: FIXED. Re-ran edits and joins on `z:a=\"1>2\"` before `xmlns:z` and `<w:rPr\\txmlns:z=\"urn:z\">`; `nl_doc_save_docx` returned NL_OK and passed `ET.fromstring` and `xml.sax`.",
+    "Prior FF-004: FIXED. Flipped a compressed byte inside `word/footnotes.xml` of `04-footnotes.docx`; `nl_doc_open_docx` returned NL_E_FORMAT (4) via `check_parts()`. Note: secondary XML parts (headers/footers/footnotes/comments) are CRC/inflate-checked at open, not XML-parsed, and remain untouched when saving.",
+    "Prior FF-005: FIXED. Re-ran `15-container-ids.docx` plus 3-way split on negative `w:id=\"-100\"` with existing `w:id=\"1\"`, split -> save -> reopen -> split again, and nested `w:ins` inside `w:sdt`; all emitted `w:id` values were unique (`['10', '1']`, `['-100', '2', '3', '4', '1']`, `['10', '1', '2']`), fidelity report counts updated on edit/undo, and `w:ins-attribution` appeared on edited `<w:ins>` (see FF-011 for aliased `<q:ins>`).",
+    "Prior FF-006: STILL OPEN (CANNOT_RUN on Windows, Linux, iOS, Android in this macOS review environment).",
+    "Baseline checks in scratch worktree at 104c565: `blood test` (64 passed, 0 failed), `tests/corpus/build_corpus.py --check` (up to date), `bridge/tests/header_diff.sh` (28 prototypes identical), `contract_test` (772 checks, 0 failures), `roundtrip.py` (17 files, 65 parts byte-identical unedited), `trap_probe` (782 checks, 0 failures), `fuzz_api` (ASan 3x100k ops + plain 500k ops, 0 failures), `native_width` (40 widths within 0.5 pt / 0.5%, max diff 0.002 pt), and `limits.py` (22 hostile files within bounds) all passed. Note: `bridge/tests/run_tests.sh` hit a parallel race on first run because `step contract` creates `contract.status` via shell redirection before `libcore.a` finishes building, causing `native` to fail intermittently until `libcore.a` exists.",
+    "New adversarial suite via C probe linked against prebuilt `/Users/ved/nightlife/bridge/out/macos-arm64/libnightlife_core.a` (cross-checked against scratch `104c565` `libcore.a`) + `xml.etree.ElementTree`, `xml.sax`, and `zipfile.ZipFile.testzip()`: tested all 17 corpus files, `10-macros.docm` (`vbaProject.bin` byte-identical & CRC-identical unedited and after edit), unknown parts (`customXml/item1.xml`, `myVendor/blob.bin` stored, `word/vbaData.xml` byte-identical), default namespace on `<w:p>` inside `w:` doc (kept opaque & reported as `w:p` `placeholder-rendered`), `w14`/`w15` extensions + `mc:AlternateContent` inside `<w:r>`, `<w:p>`, and `w:body` with split/join/format, complex `fldChar` field split/save/reopen, 3-paragraph range delete across a `<w:tbl>` with mixed paragraph namespaces, duplicate XML attributes rejected at open (NL_E_FORMAT), and newly quieted fidelity constructs (`bookmarkStart`/`bookmarkEnd`/`proofErr`/`lastRenderedPageBreak`/`w:lang`/`w:noProof`/plain `w:sectPr` -> `unsupported:[]`; multi-section `w:sectPr`, `w:cols w:num=\"2\"`, `w:pgBorders`, `w:lnNumType` -> reported). Discovered FF-007 through FF-011."
+  ]
+}
