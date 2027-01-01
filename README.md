@@ -131,13 +131,13 @@ Earlier rounds are in [`reports/round-1`](reports/round-1), [`round-2`](reports/
 |---|---|---|
 | `main` | Initial commit | yes |
 | `g0-g1` | Specification, decision records, critic charters, calibration fixtures, critic reports, bridge contract | yes |
-| `t3/docx-core-bridge-slice` | Blood core, bridge build scripts, DOCX test corpus | not yet |
-| `t3/build-nightword-winui-shell` | Windows shell | not yet |
-| `t3/build-apple-nightword-shell` | macOS and iOS shell | not yet |
-| `t3/build-linux-gtk-shell` | Linux shell | not yet |
-| `t3/build-android-nightword-shell` | Android shell | not yet |
+| [`t3/docx-core-bridge-slice`](https://github.com/vednig/nightlife/tree/t3/docx-core-bridge-slice) | Blood core, bridge build scripts, DOCX test corpus | yes |
+| [`t3/build-nightword-winui-shell`](https://github.com/vednig/nightlife/tree/t3/build-nightword-winui-shell) | Windows shell | yes |
+| [`t3/build-apple-nightword-shell`](https://github.com/vednig/nightlife/tree/t3/build-apple-nightword-shell) | macOS and iOS shell | yes |
+| [`t3/build-linux-gtk-shell`](https://github.com/vednig/nightlife/tree/t3/build-linux-gtk-shell) | Linux shell | yes |
+| [`t3/build-android-nightword-shell`](https://github.com/vednig/nightlife/tree/t3/build-android-nightword-shell) | Android shell | yes |
 
-The code branches will be published and merged into one integration branch, core first, once each has no open
+The code branches will be merged into one integration branch, core first, once each has no open
 blocker or major finding.
 
 ---
@@ -315,7 +315,8 @@ shells/android/        Gradle project, JNI layer, tests
 ## Building from source
 
 > [!NOTE]
-> The code branches are not yet published. These steps are for when they are, and for maintainers working locally.
+> Until the integration branch exists, the core and each shell are on separate branches (see [Branches](#branches)).
+> A shell branch needs the core's `bridge/` outputs copied in, or passed by path, as its README explains.
 
 ### Requirements
 

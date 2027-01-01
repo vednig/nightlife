@@ -23,5 +23,5 @@ no releases yet, so everything is under **Unreleased**.
 
 ### Not yet released
 
-- The Blood core and the five platform shells are developed on separate branches that aren't yet published or merged
+- The Blood core and the five platform shells are developed on separate published branches that aren't merged yet
   (see the README).
