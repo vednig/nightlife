@@ -129,8 +129,8 @@ Earlier rounds are in [`reports/round-1`](reports/round-1), [`round-2`](reports/
 
 | Branch | Contents | Published |
 |---|---|---|
-| `main` | Initial commit | yes |
-| `g0-g1` | Specification, decision records, critic charters, calibration fixtures, critic reports, bridge contract | yes |
+| `main` | Project status and documentation, merged from `g0-g1` | yes |
+| `g0-g1` | Working branch for G0/G1 docs: specification, decision records, critic charters, calibration fixtures, critic reports, bridge contract | yes |
 | [`t3/docx-core-bridge-slice`](https://github.com/vednig/nightlife/tree/t3/docx-core-bridge-slice) | Blood core, bridge build scripts, DOCX test corpus | yes |
 | [`t3/build-nightword-winui-shell`](https://github.com/vednig/nightlife/tree/t3/build-nightword-winui-shell) | Windows shell | yes |
 | [`t3/build-apple-nightword-shell`](https://github.com/vednig/nightlife/tree/t3/build-apple-nightword-shell) | macOS and iOS shell | yes |
