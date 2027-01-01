@@ -1,0 +1,74 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Security problems go through SECURITY.md, not here.**
+        Please don't attach documents that contain private or personal information.
+  - type: dropdown
+    id: app
+    attributes:
+      label: App
+      options: [NightWord, NightGrid, NightDeck, Core / bridge, Build or CI, Documentation]
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options: [Windows, macOS, iOS / iPadOS, Linux, Android, Not platform-specific]
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS version, architecture, device or emulator, and, on Linux, the desktop and Wayland or X11.
+      placeholder: "Android 16, arm64 emulator (Pixel Tablet)"
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Build or commit
+      description: The commit of the shell and of the core (from bridge/include/nightlife.h or the About screen).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Type ...
+        3. Save ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Exact error messages, screenshots, and filtered logs. Never paste raw device-wide logs.
+    validations:
+      required: true
+  - type: dropdown
+    id: data-loss
+    attributes:
+      label: Was any document content lost or changed without a warning?
+      options: ["No", "Yes", "Not sure"]
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Test document
+      description: If possible, attach a minimal document that you made yourself and that reproduces the problem.

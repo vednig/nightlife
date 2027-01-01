@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# Build outputs
+build/
+build-*/
+*.o
+*.a.tmp
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Local configuration
+local.properties
+.env
